@@ -13,13 +13,18 @@ runs, skids and rolls. Hanumān's tail is the swing line.
 
 ## Play
 
+Play it in the browser: **https://dmdhrumilmistry.github.io/ramayana/**
+
+Or run it locally:
+
 ```bash
 npm install
-npm run characters   # once: generates the rigged cast (see below)
 npm run dev
 ```
 
 Open the printed address. `npm run build` writes a static site to `dist/`.
+Every push to the branch rebuilds and redeploys the site through GitHub
+Pages (`.github/workflows/pages.yml`).
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
@@ -63,8 +68,9 @@ Touch screens get a floating stick and buttons.
 
 Like swing city, which re-dresses a rigged human scan in code, the cast here
 is made from real rigged human meshes with motion-captured animation, and
-dressed in code. `npm run characters` uses the [ara3d](https://ara3dgen.com)
-command line tool to export five rigged GLB files to `public/characters/`:
+dressed in code. The five rigged GLB files in `public/characters/` were
+exported with the [ara3d](https://ara3dgen.com) command line tool
+(`npm run characters` makes them again):
 bodies from CC0 MakeHuman data, motion from the CMU Graphics Lab Motion
 Capture Database. The game then repaints and dresses them:
 
@@ -77,13 +83,15 @@ Capture Database. The game then repaints and dresses them:
   blue-shining sword.
 - **Rākṣasa guards and Rākṣasīs**: horns, spears and lanterns.
 
-The first run downloads the character data (about 50 MB) and caches it. If
-the files are missing the game still runs and says so; the missing cast is
-left out rather than replaced with stand-ins.
+The exports come dressed in modern clothes. The game repaints each part by
+its material name: suits become crimson and gold, the gown the yellow
+garment, uniforms bronze-buckled leather; sunglasses, earpieces, watches and
+badges are hidden. If a file is missing the game still runs and says so; the
+missing cast is left out rather than replaced with stand-ins.
 
 ## How it is built
 
-Three.js and Vite, no textures: everything is drawn by shaders.
+Three.js and Vite. The world uses no textures: everything is drawn by shaders.
 
 - `src/render`: the painterly look. Standard materials are patched with
   world-space patterns (stone, gold, plaster with lit windows, tile, leaf,
@@ -104,5 +112,6 @@ Three.js and Vite, no textures: everything is drawn by shaders.
 
 ## Licence
 
-Code: MIT. Narration: quoted from Krishna Dharma's *Rāmāyaṇa*. Characters: see
-above.
+Code: MIT. Narration: quoted from Krishna Dharma's *Rāmāyaṇa*. Characters:
+bodies from CC0 MakeHuman data via ara3d (MIT), animation from the CMU
+Graphics Lab Motion Capture Database.

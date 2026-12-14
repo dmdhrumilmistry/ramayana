@@ -136,14 +136,33 @@ function bindHeight(bones) {
 
 function classify(name) {
   const n = name.toLowerCase();
-  if (/eye|cornea|iris/.test(n)) return 'eye';
   if (/lash|brow/.test(n)) return 'brow';
-  if (/teeth|tongue/.test(n)) return 'mouth';
-  if (/hair/.test(n)) return 'hair';
-  if (/skin|body|head|base|human/.test(n)) return 'skin';
-  if (/shoe|boot|sandal/.test(n)) return 'shoe';
+  if (/sunglass|earpiece|watch|badge|lenses/.test(n)) return 'gear';
+  if (/eye|cornea|iris/.test(n)) return 'eye';
+  if (/teeth|tongue|mouth/.test(n)) return 'mouth';
+  if (/hair|buzz cut/.test(n)) return 'hair';
+  if (/skin|^body|human/.test(n)) return 'skin';
+  if (/shoe|boot|sandal|flip-flop|heel|oxford|sole/.test(n)) return 'shoe';
+  if (/pearl|silver|gold|brass|bangle|comb|buckle|button|epaulette/.test(n)) return 'metal';
   return 'cloth';
 }
+
+/** The material's own name decides; the mesh name is only a fallback. */
+function partName(o, m) {
+  return m?.name ? m.name : o.name;
+}
+
+function specFor(look, name) {
+  for (const [re, spec] of look.parts || []) if (re.test(name)) return spec;
+  const kind = classify(name);
+  if (kind === 'gear') return look.gear ?? 'hide';
+  if (kind === 'metal') return look.metal ?? GOLD;
+  return look[kind] ?? look.cloth;
+}
+
+const WHITE = new THREE.Color(1, 1, 1);
+const HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
+const GOLD = { color: 0xffc35a, metalness: 0.85, roughness: 0.3, pattern: 'gold', ink: 0.4 };
 
 function repaint(root, look) {
   root.traverse((o) => {
@@ -153,20 +172,22 @@ function repaint(root, look) {
     o.frustumCulled = false;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     const out = mats.map((m) => {
-      const kind = classify(`${o.name} ${m.name}`);
-      const spec = look[kind] ?? look.cloth;
-      if (spec === 'hide') { o.visible = false; return m; }
+      const spec = specFor(look, partName(o, m));
+      if (spec === 'hide') return HIDDEN;
       const nm = new THREE.MeshStandardMaterial({
         map: spec.keepMap ? m.map : null,
-        color: spec.color ?? 0xffffff,
+        color: new THREE.Color(spec.color ?? 0xffffff).multiply(spec.keepColor && m.color ? m.color : WHITE),
         roughness: spec.roughness ?? 0.8,
         metalness: spec.metalness ?? 0,
         emissive: spec.emissive ?? 0x000000,
         emissiveIntensity: spec.emissiveIntensity ?? 1,
-        transparent: m.transparent,
+        transparent: m.transparent || spec.opacity != null,
+        opacity: spec.opacity ?? m.opacity,
+        depthWrite: spec.opacity != null ? false : m.depthWrite,
         alphaTest: m.alphaTest || (m.transparent ? 0.3 : 0),
         side: m.side,
       });
+      if (spec.opacity != null) nm.alphaTest = 0;
       if (m.normalMap && spec.keepNormal !== false) nm.normalMap = m.normalMap;
       paint(nm, { pattern: spec.pattern ?? 'none', ink: spec.ink ?? 0.6 });
       return nm;
@@ -186,18 +207,29 @@ function sculptMuzzle(root, bones, amount = 1, unit = 1) {
   root.updateMatrixWorld(true);
   const headPos = new THREE.Vector3();
   head.getWorldPosition(headPos);
+  // glTF primitives of one mesh share a vertex buffer: sculpt each buffer
+  // once, and rebuild normals from every primitive that uses it.
+  const groups = new Map();
   root.traverse((o) => {
     if (!o.isSkinnedMesh) return;
-    const kind = classify(`${o.name} ${o.material?.name || ''}`);
-    if (kind !== 'skin' && kind !== 'mouth' && kind !== 'brow') return;
+    const pos = o.geometry.attributes.position;
+    if (!groups.has(pos)) groups.set(pos, { meshes: [], skin: null });
+    const grp = groups.get(pos);
+    grp.meshes.push(o);
+    const kind = classify(partName(o, Array.isArray(o.material) ? o.material[0] : o.material));
+    if (!grp.skin && kind === 'skin') grp.skin = o;
+  });
+  const v = new THREE.Vector3();
+  for (const [pos, grp] of groups) {
+    const o = grp.skin;
+    if (!o) continue;
     const geo = o.geometry;
-    const pos = geo.attributes.position, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
-    if (!si) return;
+    const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+    if (!si) continue;
     const headIdx = o.skeleton.bones.indexOf(head);
-    if (headIdx < 0) return;
-    const bind = o.bindMatrix;
-    const inv = o.bindMatrixInverse;
-    const v = new THREE.Vector3();
+    if (headIdx < 0) continue;
+    const bind = o.bindMatrix, inv = o.bindMatrixInverse;
+    const moved = new Uint8Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
       let w = 0;
       for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === headIdx) w += sw.getComponent(i, k);
@@ -216,10 +248,35 @@ function sculptMuzzle(root, bones, amount = 1, unit = 1) {
       v.y -= 0.008 * unit * k;
       v.applyMatrix4(inv);
       pos.setXYZ(i, v.x, v.y, v.z);
+      moved[i] = 1;
     }
     pos.needsUpdate = true;
-    geo.computeVertexNormals();
-  });
+    // Normals: accumulate face normals over all primitives, then write only
+    // the vertices that moved so authored normals and seams elsewhere stay.
+    const nrm = geo.attributes.normal;
+    if (!nrm) continue;
+    const acc = new Float32Array(pos.count * 3);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (const mesh of grp.meshes) {
+      const idx = mesh.geometry.index;
+      if (!idx) continue;
+      for (let f = 0; f < idx.count; f += 3) {
+        const i0 = idx.getX(f), i1 = idx.getX(f + 1), i2 = idx.getX(f + 2);
+        if (!moved[i0] && !moved[i1] && !moved[i2]) continue;
+        a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
+        c.sub(b); a.sub(b); c.cross(a);
+        for (const i of [i0, i1, i2]) { acc[i * 3] += c.x; acc[i * 3 + 1] += c.y; acc[i * 3 + 2] += c.z; }
+      }
+    }
+    for (let i = 0; i < pos.count; i++) {
+      if (!moved[i]) continue;
+      v.set(acc[i * 3], acc[i * 3 + 1], acc[i * 3 + 2]);
+      if (v.lengthSq() < 1e-20) continue;
+      v.normalize();
+      nrm.setXYZ(i, v.x, v.y, v.z);
+    }
+    nrm.needsUpdate = true;
+  }
 }
 
 // --------------------------------------------------------------------------
@@ -336,43 +393,63 @@ export const LOOKS = {
     hair: 'hide',
     brow: { color: 0x5a2a12, keepMap: true },
     eye: { color: 0xffffff, keepMap: true, roughness: 0.2 },
-    mouth: { color: 0xffffff, keepMap: true },
+    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
     cloth: { color: 0xe8781e, roughness: 0.9, pattern: 'cloth' }, // saffron dhoti
     shoe: 'hide',
+    parts: [
+      // The export has no torso under the singlet: paint it as his own fur so he reads bare-chested.
+      [/singlet/i, { color: 0xc97a45, roughness: 0.9, pattern: 'skin', ink: 0.8 }],
+      [/drawstring/i, 'hide'],
+      [/waistband|stitching/i, { color: 0xb8401a, roughness: 0.8, pattern: 'cloth' }], // the sash
+    ],
   },
   sita: {
     skin: { color: 0xf2c49a, keepMap: true, roughness: 0.7 }, // "golden lustre"
-    hair: { color: 0x1a1210, keepMap: true },
-    brow: { color: 0x1a1210, keepMap: true },
+    hair: { color: 0xffffff, keepMap: true, keepColor: true },
+    brow: { color: 0xffffff, keepMap: true, keepColor: true },
     eye: { color: 0xffffff, keepMap: true },
-    mouth: { color: 0xffffff, keepMap: true },
-    cloth: { color: 0xe0b23a, roughness: 0.95, pattern: 'cloth' }, // the yellow garment, soiled
-    shoe: 'hide',
+    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
+    cloth: { color: 0xe0b23a, roughness: 0.95, pattern: 'cloth', keepNormal: true }, // the yellow garment, soiled
+    shoe: { color: 0xc8963a, metalness: 0.6, roughness: 0.4 },
+    parts: [
+      [/veil edging/i, { color: 0xc8963a, metalness: 0.6, roughness: 0.4 }],
+      [/veil/i, { color: 0xd89a2a, roughness: 0.9, opacity: 0.55 }], // the end of her sari over her head
+      [/skirt/i, { color: 0xcf9a2a, roughness: 0.95, pattern: 'cloth' }],
+    ],
   },
   ravana: {
     skin: { color: 0x4a5272, keepMap: true, roughness: 0.6 }, // "a complexion like a dark cloud"
     hair: { color: 0x0e0a10, keepMap: true },
     brow: { color: 0x0e0a10, keepMap: true },
     eye: { color: 0xffd0a0, keepMap: true },
-    mouth: { color: 0xffffff, keepMap: true },
+    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
     cloth: { color: 0xa01828, roughness: 0.5, metalness: 0.1, pattern: 'cloth' }, // robes of gold and crimson
     shoe: { color: 0xffc35a, metalness: 0.8, roughness: 0.3, pattern: 'gold' },
+    parts: [
+      [/shirt|tie/i, { color: 0xe0a83a, metalness: 0.5, roughness: 0.35, pattern: 'gold' }],
+      [/trousers/i, { color: 0x3a0c14, roughness: 0.6, pattern: 'cloth' }],
+    ],
   },
   guard: {
-    skin: { color: 0x3a4a3e, keepMap: true, roughness: 0.75 },
+    skin: { color: 0x627a64, keepMap: true, roughness: 0.75 },
     hair: { color: 0x120c08, keepMap: true },
     brow: { color: 0x120c08, keepMap: true },
     eye: { color: 0xff6a20, emissive: 0x401000, keepMap: true },
-    mouth: { color: 0xffffff, keepMap: true },
+    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
     cloth: { color: 0x5a1a14, roughness: 0.7, pattern: 'cloth' },
     shoe: { color: 0x2a1a12 },
+    metal: { color: 0x9a7a4a, metalness: 0.7, roughness: 0.45 }, // bronze
+    parts: [
+      [/trousers/i, { color: 0x2a1c16, roughness: 0.8, pattern: 'cloth' }],
+      [/belt|pouch|pocket/i, { color: 0x3a2414, roughness: 0.6 }],
+    ],
   },
   rakshasi: {
-    skin: { color: 0x5a3a52, keepMap: true, roughness: 0.75 },
+    skin: { color: 0x86607c, keepMap: true, roughness: 0.75 },
     hair: { color: 0x140a10, keepMap: true },
     brow: { color: 0x140a10, keepMap: true },
     eye: { color: 0xffe040, emissive: 0x402000, keepMap: true },
-    mouth: { color: 0xffffff, keepMap: true },
+    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
     cloth: { color: 0x2a3a6a, roughness: 0.8, pattern: 'cloth' },
     shoe: 'hide',
   },
@@ -406,20 +483,20 @@ export class Character {
       idle: ['idle', 'stand', 'breath'],
       walk: ['walk'],
       run: ['run', 'jog'],
-      jump: ['jump_start', 'jump'],
-      air: ['jump_air', 'fall'],
-      fall: ['fall', 'jump_air'],
-      land: ['jump_land', 'land'],
-      roll: ['roll_forward', 'roll'],
-      hang: ['ledge_hang', 'hang'],
+      jump: ['jump start', 'jump_start', 'jump'],
+      air: ['jump (in air)', 'in air', 'jump_air', 'fall'],
+      fall: ['fall', 'in air'],
+      land: ['jump land', 'jump_land', 'land'],
+      roll: ['forward roll', 'roll_forward', 'roll'],
+      hang: ['ledge hang', 'ledge_hang', 'hang'],
       swim: ['swim_freestyle', 'swim_breaststroke', 'swim'],
       punch: ['punch', 'punch_combo', 'strike', 'attack'],
       crouch: ['crouch'],
-      look: ['look_around'],
-      fight: ['fight_idle', 'sword_idle'],
-      talk: ['talk_gestures', 'talk'],
+      look: ['look around', 'look_around'],
+      fight: ['fighting stance', 'fight_idle', 'fighting', 'sword_idle'],
+      talk: ['talk with gestures', 'talk_gestures', 'talk'],
       sit: ['sit_idle', 'sit idle', 'sit'],
-      cry: ['crying', 'cry', 'sad'],
+      cry: ['cry', 'crying', 'sad'],
       bow: ['bow'],
     };
     for (const [k, keys] of Object.entries(want)) {
