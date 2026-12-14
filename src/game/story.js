@@ -1,0 +1,641 @@
+// The Sundara Kāṇḍa as eight playable chapters, from Mount Mahendra to the
+// return leap. Every quoted line is from Krishna Dharma's retelling; the
+// objectives in between are the game's own words.
+
+import * as THREE from 'three';
+import { heightAt } from '../world/terrain.js';
+import { LANKA, GROVE, MAHENDRA, ARISTA, MAINAKA, SURASA, SIMHIKA } from '../world/layout.js';
+import { clamp, rng } from '../core/math.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const Q = {
+  leap: 'With a great cry of “Victory to Rāma!” Hanumān sprang upwards with tremendous force, pressing the mountain deep into the earth.',
+  sky: 'Hanumān flew forcefully into the morning sky.',
+  mainaka: 'The golden-peaked mountain rose swiftly and shone beautifully, with Nāgas and Kinnaras sporting on its slopes.',
+  surasa: 'As the Nāga grew even further Hanumān suddenly contracted himself down to the size of a thumb.',
+  boon: '“I have honored Brahmā’s boon. Now let me pass and fulfill my mission. I wish you well.”',
+  shadow: 'Desiring to devour him, she used her mystic power to suddenly seize his shadow as it sped over the water. Hanumān felt his progress arrested.',
+  island: 'Soon he saw in the distance a large island which appeared like a mass of clouds on the horizon.',
+  normal: 'Hanumān returned to his normal size in order to avoid being seen.',
+  sailing: 'The city gave off a roaring sound and appeared like the capital of the gods. To Hanumān it seemed to be sailing in the air.',
+  gate: 'Reaching the northern gate Hanumān sat in thought.',
+  moon: 'That night the full moon rose in a clear sky, appearing like a swan swimming in a lake.',
+  deity: 'As he approached the wall, however, the presiding deity of Lanka came before him. She was fierce and ugly and she gave out a horrible yell.',
+  blow: 'Unmoved by that blow and becoming furious, Hanumān clenched his fist and hit her but without his full force, as she was a woman. Nevertheless, struck by Hanumān, the demon goddess fell prostrate to the ground.',
+  pass: 'The Rākṣasī told Hanumān to proceed into the city and then she disappeared.',
+  cat: 'Hanumān assumed a form no bigger than a cat.',
+  road: 'He moved along the main road, which was lit by celestial gems studding the golden archways along its sides.',
+  pushpaka: 'Hanumān was astonished to see the mountain-like chariot, which hung suspended in the air.',
+  snoring: 'Hanumān looked with disgust upon the great demon, who lay snoring like an elephant.',
+  flowers: 'Those trees, with their thousands of bright red blossoms appearing in every season, seemed as though made entirely of flowers.',
+  diamond: 'The woman was clad in soiled garments, but She was beautiful, like a diamond covered in dust.',
+  ring: 'He handed it to Sītā and She immediately recognized it. She was now convinced by Hanumān.',
+  veil: 'She sat lost in thought of Rāma for some time, looking like the bright moon seen through a veil of clouds.',
+  jewel: '“Give this gem to Rāma and say to Him, ‘Even as Viṣṇu rescued the Goddess Earth from the depths of the ocean, You should descend into the midst of the Rākṣasas and save Me.’”',
+  thousand: '“Victory to Rāma and Lakṣman! I am Hanumān, the son of the wind-god, and I am here as Rāma’s servant. Not even a thousand Rāvaṇas can withstand me.”',
+  brahmastra: 'Indrajit fitted to his bow the special arrow he reserved for the brahmāstra. He chanted the mantras sacred to Brahmā and released the missile.',
+  boonB: 'Hanumān had been given a boon by Brahmā that the brahmāstra would only be effective upon him for a short while. He knew he would soon be released.',
+  cold: 'At once Hanumān felt the fire on his tail to be cold.',
+  rooftops: 'He bounded across the rooftops and made his way toward the city’s northern gate.',
+  molten: 'Molten gold and silver flowed in rivulets carrying sparkling gems of every description.',
+  ablaze: 'It seemed as if the whole of the Trikuta mountain was ablaze. Huge scarlet and orange flames leapt up and dense palls of black smoke hung like clouds around the mountain.',
+  charanas: '“Hanumān has achieved a great and marvelous feat. This city of Lanka, thickly crowded with demons, has been burnt on all sides. It now stands as if shrieking and yet the gentle Sītā has not been harmed in the least.”',
+  accomplished: 'Hanumān rose high into the sky and soared away from Lanka, his mission accomplished.',
+};
+
+/** A tiny step machine shared by the chapters. */
+class Steps {
+  constructor() { this.i = 0; this.t = 0; this.entered = false; }
+  go(i) { this.i = i; this.t = 0; this.entered = false; }
+  enter() { if (this.entered) return false; this.entered = true; return true; }
+}
+
+const northGate = () => V(0, LANKA.plateauY, -LANKA.wallR - 30);
+const northRampart = () => V(0, LANKA.plateauY + 14, -LANKA.wallR);
+
+export const CHAPTERS = [
+  // ------------------------------------------------------------------ 1
+  {
+    title: 'Mount Mahendra',
+    line: 'Hanumān bounds to Mahendra, whose peak pierces the clouds.',
+    hour: 0.12,
+    start(g) {
+      const p = g.P.mahendra.clone().add(V(-30, 0, 70));
+      p.y = heightAt(p.x, p.z) + 2;
+      g.m.place(p, Math.PI);
+      g.m.canFly = false;
+      g.sizes = [1];
+      g.cam.yaw = 0;
+    },
+    update(g, s) {
+      switch (s.i) {
+        case 0:
+          if (s.enter()) g.goal('Swing through the trees on Mahendra’s slopes', 'Hold <kbd>E</kbd> or right mouse near a treetop; let go on the upswing.');
+          if (g.ev.catch || s.t > 40) s.go(1);
+          break;
+        case 1:
+          if (s.enter()) g.goal('Climb to the launch rock on the summit', 'Run up walls and trees; <kbd>Space</kbd> again in mid-air dashes to a perch.', g.P.mahendra, 'Summit');
+          if (g.m.pos.distanceTo(g.P.mahendra) < 12 && g.m.mode === 'ground') s.go(2);
+          break;
+        case 2:
+          if (s.enter()) {
+            g.m.canFly = true;
+            g.cam.faceTo(V(0, 0, 0), g.m.pos);
+            g.goal('The great leap: face Lanka, to the south', 'Stand still, hold <kbd>Space</kbd> until the ring is full, then let go.', V(0, 60, 0), 'Lanka');
+          }
+          if (g.ev.flight) {
+            g.say(Q.leap, '', 6);
+            g.say(Q.sky, '', 4);
+            g.fx.burst('petal', g.m.pos, 400, 22, 7, 0.5, 1);
+            g.audio.play('conch', 0.8);
+            g.cam.shake = 1;
+            g.next();
+          }
+          break;
+      }
+    },
+  },
+  // ------------------------------------------------------------------ 2
+  {
+    title: 'The Great Leap',
+    line: 'Eight hundred miles of open sea between Mahendra and Lanka.',
+    hour: 0.2,
+    start(g, fromPrev) {
+      g.m.canFly = true;
+      g.sizes = [1];
+      if (!fromPrev) {
+        const p = g.P.mahendra.clone().add(V(0, 60, 80));
+        g.m.place(p, 0);
+        g.m.startFlight(V(0, 0, 1));
+        g.cam.yaw = Math.PI;
+      }
+      const pts = [];
+      for (let z = MAHENDRA.z + 500; z < MAINAKA.z - 300; z += 260) pts.push({ p: V(MAHENDRA.x + (z - MAHENDRA.z) * -0.03, 150 - (z - MAHENDRA.z) * 0.02, z), r: 16 });
+      g.rings.set(pts);
+      g.mainaka.start();
+    },
+    update(g, s) {
+      g.setHour(0.2 + 0.15 * clamp((g.m.pos.z - MAHENDRA.z) / (MAHENDRA.z * -1), 0, 1), 0.3);
+      switch (s.i) {
+        case 0:
+          if (s.enter()) g.goal('Fly south through the rings', 'Steer with the view. <kbd>Shift</kbd> to speed, <kbd>Q</kbd> to dive.', null);
+          g.target = g.rings.target;
+          g.targetLabel = `${g.rings.remaining} rings`;
+          if (g.rings.remaining === 0) s.go(1);
+          if (g.m.mode !== 'fly' && g.m.mode !== 'air') g.hud.setPrompt('In the air, <kbd>Shift</kbd> + <kbd>Space</kbd> takes flight again.');
+          break;
+        case 1:
+          if (s.enter()) { g.say(Q.mainaka); g.goal('Maināka rises from the sea', 'Touch his golden peak respectfully, then fly on. Do not rest.', g.mainaka.peak, 'Peak'); }
+          g.target = g.mainaka.peak;
+          if (g.m.pos.distanceTo(g.mainaka.peak) < 45) {
+            g.audio.play('bell', 0.8);
+            g.fx.burst('spark', g.mainaka.peak, 120, 20, 1.5, 0.5, 1);
+            s.go(2);
+          }
+          break;
+        case 2:
+          if (s.enter()) {
+            g.surasa.start();
+            g.sizes = [1, 0.3];
+            g.goal('Surasa, mother of the Nāgas, blocks the sky', 'Her jaws only widen. Shrink (<kbd>X</kbd>) to the size of a thumb and fly through.', g.surasa.centre, 'Surasa');
+          }
+          g.target = g.surasa.centre;
+          if (g.setEv === 'bounce') g.hud.setStrip('She opens her mouth wider than you can grow. Become small.');
+          if (g.setEv === 'through') {
+            g.say(Q.surasa, '', 4);
+            g.say(Q.boon, 'Hanumān', 5);
+            g.m.sizeTarget = 1;
+            g.sizes = [1];
+            g.audio.play('bell', 0.8, 1.5);
+            s.go(3);
+          }
+          break;
+        case 3:
+          if (s.enter()) { g.simhika.start(); g.goal('Fly on toward Lanka', '', V(SIMHIKA.x, 90, SIMHIKA.z), 'South'); }
+          if (g.setEv === 'seize') {
+            g.say(Q.shadow, '', 6);
+            g.audio.play('roar', 0.8, 0.7);
+            g.goal('Simhika holds your shadow', 'Dive (<kbd>Q</kbd>) straight into her open mouth and tear your way out.', g.simhika.mouth, 'Simhika');
+          }
+          if (g.simhika.grip > 0) g.target = g.simhika.mouth;
+          if (g.setEv === 'burst') {
+            g.m.startFlight(V(0, 0, 1));
+            g.m.vel.y = 45;
+            g.audio.play('strike', 1, 0.6);
+            g.cam.shake = 1.2;
+            g.hud.setStrip('He tore her apart and burst out from her side; she fell dead into the sea.');
+            s.go(4);
+          }
+          break;
+        case 4:
+          if (s.enter()) { g.say(Q.island, '', 5); g.say(Q.normal, '', 4); g.goal('Land on the shore of Lanka', 'Lose height near the coast, or press <kbd>E</kbd> to drop out of flight.', V(0, 10, -LANKA.islandR + 40), 'Lanka'); }
+          if (g.m.mode === 'ground' && Math.hypot(g.m.pos.x, g.m.pos.z) < LANKA.islandR) { g.mainaka.stop(); g.next(); }
+          break;
+      }
+    },
+    end(g) { g.mainaka.stop(); g.surasa.stop(); g.simhika.stop(g.m); g.rings.clear(); },
+  },
+  // ------------------------------------------------------------------ 3
+  {
+    title: 'The Golden City',
+    line: 'Trikuta’s summit, ringed by a golden wall hung with small golden bells.',
+    hour: 0.42,
+    start(g, fromPrev) {
+      g.m.canFly = false;
+      g.sizes = [1];
+      if (!fromPrev) {
+        const p = V(20, 0, -LANKA.islandR + 90);
+        p.y = heightAt(p.x, p.z) + 1;
+        g.m.place(p, Math.PI);
+        g.cam.yaw = 0;
+      }
+    },
+    update(g, s) {
+      switch (s.i) {
+        case 0:
+          if (s.enter()) { g.say(Q.sailing, '', 6); g.goal('Make your way up Trikuta to the northern gate', 'Swing from the forest canopy; climb what you can’t run.', northGate(), 'Northern gate'); }
+          if (g.m.pos.distanceTo(northGate()) < 30) s.go(1);
+          break;
+        case 1:
+          if (s.enter()) { g.say(Q.gate, '', 3); g.goal('Wait for nightfall', 'Rest here a moment.'); }
+          g.setHour(1, 0.09);
+          if (s.t > 2 && !s.moon && g.hour > 0.8) { s.moon = true; g.say(Q.moon, '', 6); g.audio.play('bellLow', 0.6); }
+          if (g.hour > 0.97 && s.t > 6) s.go(2);
+          break;
+        case 2:
+          if (s.enter()) {
+            g.say(Q.deity, '', 6);
+            g.audio.play('roar', 1);
+            const at = northGate().add(V(0, 0, 14));
+            s.deity = g.cast.add('rakshasi', { at, yaw: Math.PI, scale: 1.9, clip: 'fight' });
+            g.goal('The presiding deity of Lanka bars the way', 'Strike her once with <kbd>F</kbd>. Not with your full force.', at, 'Lanka');
+          }
+          if (!s.deity) { if (s.t > 7) s.go(3); break; }
+          g.target = s.deity.pos;
+          if (g.ev.strike && g.m.pos.distanceTo(s.deity.pos) < 4.5) {
+            s.deity.fling(g.m.pos, 0.3);
+            s.deity.hp = 0;
+            g.audio.play('thud', 1, 0.7);
+            g.cam.shake = 0.6;
+            s.go(3);
+          }
+          break;
+        case 3:
+          if (s.enter()) { g.say(Q.blow, '', 7); g.say(Q.pass, '', 4); }
+          if (s.t > 9) g.next();
+          break;
+      }
+    },
+  },
+  // ------------------------------------------------------------------ 4
+  {
+    title: 'Search by Moonlight',
+    line: 'House after house, under a full moon, no bigger than a cat.',
+    hour: 1,
+    start(g) {
+      g.sizes = [0.35, 1];
+      g.m.sizeTarget = 0.35;
+      g.m.size = 0.35;
+      const p = V(0, 0, -LANKA.wallR + 18);
+      p.y = heightAt(p.x, p.z) + 1;
+      g.m.place(p, Math.PI);
+      g.cam.yaw = 0;
+      g.stealth = true;
+      // Patrols along the avenues and around the palace.
+      const R = rng(77);
+      const avenues = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+      for (const a of avenues) {
+        for (const [r0, r1] of [[170, 260], [290, 400]]) {
+          const off = R.range(-6, 6);
+          const p0 = V(Math.cos(a) * r0 + Math.cos(a + 1.57) * off, 0, Math.sin(a) * r0 + Math.sin(a + 1.57) * off);
+          const p1 = V(Math.cos(a) * r1 + Math.cos(a + 1.57) * off, 0, Math.sin(a) * r1 + Math.sin(a + 1.57) * off);
+          g.cast.add('guard', { at: p0, path: [p1, p0], behave: 'patrol', speed: 1.5 });
+        }
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const path = [0, 1, 2].map((k) => { const b = a + k * 0.35; return V(Math.cos(b) * 112, 0, Math.sin(b) * 112); });
+        g.cast.add('guard', { at: path[0], path: [...path, path[1]], behave: 'patrol', speed: 1.3 });
+      }
+      // Rāvaṇa asleep in his apartments.
+      const bx = 0, bz = 34;
+      const by = g.world.collider.floorAt(bx, bz, heightAt(0, 0) + 60);
+      s_bed.copy(V(bx, Math.max(by, heightAt(bx, bz)), bz));
+      g.cast.add('ravana', { at: s_bed.clone(), yaw: 0, clip: 'sit' });
+    },
+    update(g, s) {
+      const palace = V(0, heightAt(0, 0), -110);
+      const tree = simshapaTop(g);
+      switch (s.i) {
+        case 0:
+          if (s.enter()) { g.say(Q.cat, '', 3); g.say(Q.road, '', 5); g.goal('Search the city for Sītā', 'Keep to the shadows. Lantern-bearers see far; a cat-sized monkey is hard to see.', palace, 'Rāvaṇa’s palace'); }
+          if (g.m.pos.distanceTo(palace) < 30) { g.checkpoint = 1; s.go(1); }
+          break;
+        case 1:
+          if (s.enter()) g.goal('Rise to the Pushpaka above the palace', 'Climb the terraces to the golden crown, then swing or dash (<kbd>Space</kbd> in mid-air) up to its deck.', g.P.pushpaka, 'Pushpaka');
+          if (g.m.pos.distanceTo(g.P.pushpaka) < 30) { g.say(Q.pushpaka, '', 5); g.checkpoint = 2; s.go(2); }
+          break;
+        case 2:
+          if (s.enter()) g.goal('Search Rāvaṇa’s apartments', 'Move softly.', s_bed, 'Apartments');
+          if (g.m.pos.distanceTo(s_bed) < 14) { g.say(Q.snoring, '', 4); g.hud.setStrip('Not here. The palace gardens have not been searched.'); g.checkpoint = 3; s.go(3); }
+          break;
+        case 3:
+          if (s.enter()) g.goal('Run along the wall of the Aśoka grove', 'Its gate faces the palace.', g.P.groveGate, 'Grove');
+          if (Math.hypot(g.m.pos.x - GROVE.x, g.m.pos.z - GROVE.z) < GROVE.r + 4) { g.say(Q.flowers, '', 6); g.checkpoint = 4; s.go(4); }
+          break;
+        case 4:
+          if (s.enter()) g.goal('Climb the simshapa tree at the heart of the grove', '', tree, 'Simshapa');
+          if (g.m.pos.distanceTo(tree) < 9) g.next();
+          break;
+      }
+    },
+    checkpoint(g, n) {
+      const spots = [null, V(0, 0, -150), V(0, 0, -100), g.P.pushpaka.clone().add(V(0, 0, -20)), g.P.groveGate.clone()];
+      const p = spots[n];
+      if (!p) return false;
+      p.y = Math.max(p.y, heightAt(p.x, p.z)) + 1;
+      g.m.place(p, Math.PI);
+      return true;
+    },
+    end(g) { g.stealth = false; },
+  },
+  // ------------------------------------------------------------------ 5
+  {
+    title: 'Sītā',
+    line: 'Dawn in the Aśoka grove. Rāvaṇa comes, illumined by torches.',
+    hour: 0.85,
+    start(g, fromPrev) {
+      g.sizes = [0.35, 1];
+      g.m.sizeTarget = 0.35;
+      if (!fromPrev) g.m.place(simshapaTop(g), 0);
+      g.sita = g.cast.add('sita', { at: g.P.sita, yaw: Math.PI * 0.8, clip: 'sit' });
+      const R = rng(5);
+      for (let i = 0; i < 4; i++) {
+        const a = i * 1.6 + 0.4;
+        g.cast.add('rakshasi', { at: g.P.sita.clone().add(V(Math.cos(a) * 9, 0, Math.sin(a) * 9)), yaw: R() * 6, clip: i % 2 ? 'look' : 'idle' });
+      }
+    },
+    update(g, s) {
+      g.setHour(0.62, 0.05);
+      const sp = g.P.sita;
+      switch (s.i) {
+        case 0:
+          if (s.enter()) { g.say(Q.diamond, '', 6); g.goal('Stay hidden in the simshapa', 'Someone is coming.'); }
+          if (s.t > 6) s.go(1);
+          break;
+        case 1:
+          if (s.enter()) {
+            // They come in through the golden arches; we join them on the path.
+            const from = g.P.groveGate.clone().lerp(sp, 0.75);
+            const dir = sp.clone().sub(from).setY(0).normalize();
+            const side = V(-dir.z, 0, dir.x);
+            const yaw = Math.atan2(dir.x, dir.z);
+            s.ravana = g.cast.add('ravana', { at: from.clone(), yaw });
+            s.train = [];
+            for (let i = 0; i < 6; i++) {
+              const at = from.clone().addScaledVector(dir, -3 - Math.floor(i / 2) * 2.5).addScaledVector(side, i % 2 ? 1.6 : -1.6);
+              s.train.push(g.cast.add('guard', { at, yaw }));
+            }
+            s.ravana?.walkTo(sp.clone().addScaledVector(dir, -4.5), 1.6);
+            s.train.forEach((n, i) => n?.walkTo(sp.clone().addScaledVector(dir, -9 - Math.floor(i / 2) * 2.5).addScaledVector(side, (i % 2 ? 1 : -1) * (3 + i)), 1.6));
+            g.hud.setStrip('Rāvaṇa comes to the grove at dawn, illumined on all sides by bright torches.');
+          }
+          if (s.ravana) {
+            const r = s.ravana.pos;
+            g.cam.cinematic = { pos: V(r.x + 10, r.y + 7, r.z + 14), look: V(r.x, r.y + 1.6, r.z), rate: 1.5, fov: 45 };
+            if (s.ravana.behave === 'idle') s.ravana.clip = 'talk';
+          }
+          if (s.t > (s.ravana ? 24 : 4)) s.go(2);
+          break;
+        case 2:
+          if (s.enter()) {
+            g.cam.cinematic = null;
+            g.cam.cut = true;
+            const gate = g.P.groveGate;
+            if (s.ravana) { s.ravana.clip = null; s.ravana.walkTo(gate, 1.6); }
+            for (const n of s.train || []) n?.walkTo(gate, 1.6);
+            g.goal('Climb down and show Sītā Rāma’s ring', 'Go to her and press <kbd>F</kbd>.', sp, 'Sītā');
+          }
+          if (s.t > 18) { if (s.ravana) g.cast.remove(s.ravana); for (const n of s.train || []) if (n) g.cast.remove(n); s.train = []; s.ravana = null; }
+          if (g.m.pos.distanceTo(sp) < 3.5 && g.pressed.act) s.go(3);
+          else if (g.m.pos.distanceTo(sp) < 3.5) g.hud.setPrompt('<kbd>F</kbd> Give Rāma’s ring');
+          break;
+        case 3:
+          if (s.enter()) {
+            g.m.locked = true;
+            g.say(Q.ring, '', 5);
+            g.say(Q.veil, '', 6);
+            g.say(Q.jewel, 'Sītā', 9);
+            if (g.sita) g.sita.clip = 'cry';
+            g.audio.play('bell', 0.7, 1.25);
+            g.cam.cinematic = { pos: sp.clone().add(V(3.5, 1.6, 3.5)), look: sp.clone().add(V(0, 0.8, 0)), rate: 1.2, fov: 40 };
+          }
+          if (s.t > 20) { g.m.locked = false; g.cam.cinematic = null; g.cam.cut = true; g.flags.jewel = true; g.next(); }
+          break;
+      }
+    },
+    end(g) { g.m.locked = false; g.cam.cinematic = null; },
+  },
+  // ------------------------------------------------------------------ 6
+  {
+    title: 'Havoc in the Grove',
+    line: 'Before leaving, Hanumān tests the Rākṣasas’ strength.',
+    hour: 0.05,
+    start(g) {
+      g.sizes = [2.6];
+      g.m.sizeTarget = 2.6;
+      // Stand just outside the garden gate, facing out toward the city.
+      const out = g.P.groveGate.clone().sub(V(GROVE.x, 0, GROVE.z)).setY(0).normalize();
+      g.gateOut = out;
+      const p = g.P.groveGate.clone().addScaledVector(out, 20);
+      p.y = heightAt(p.x, p.z) + 2;
+      g.m.place(p, Math.atan2(out.x, out.z));
+      g.cam.yaw = Math.atan2(-out.x, -out.z);
+      g.cam.pitch = 0.35;
+      g.defeated = 0;
+      g.waveT = 0;
+    },
+    update(g, s) {
+      const gate = g.P.groveGate;
+      switch (s.i) {
+        case 0:
+          if (s.enter()) {
+            g.say(Q.thousand, 'Hanumān', 7);
+            g.audio.play('roar', 1, 1.2);
+            g.cam.shake = 0.8;
+            if (!g.cast.has('guard')) { s.go(1); break; }
+            g.goal('Hold the garden gate against the Kiṅkarās', 'Strike with the iron bar: <kbd>F</kbd> or left mouse.', null);
+          }
+          g.waveT -= g.dt;
+          if (g.waveT <= 0 && g.cast.list.filter((n) => n.behave === 'chase').length < 10) {
+            g.waveT = 1.2;
+            const base = Math.atan2(g.gateOut.z, g.gateOut.x);
+            const a = base + (Math.random() - 0.5) * 2.4, r = 45 + Math.random() * 35;
+            const p = gate.clone().add(V(Math.cos(a) * r, 0, Math.sin(a) * r));
+            g.cast.add('guard', { at: p, behave: 'chase', speed: 3.6 + Math.random() * 1.5, hp: 1 });
+          }
+          if (g.ev.strike) {
+            const reach = 3.2 * g.m.size;
+            const fx = Math.sin(g.m.heading), fz = Math.cos(g.m.heading);
+            for (const n of g.cast.list) {
+              if (n.behave !== 'chase') continue;
+              const dx = n.pos.x - g.m.pos.x, dz = n.pos.z - g.m.pos.z;
+              const d = Math.hypot(dx, dz);
+              if (d < reach && (dx * fx + dz * fz) / Math.max(0.01, d) > -0.2) {
+                n.fling(g.m.pos, 1.2);
+                g.defeated++;
+                g.fx.burst('spark', n.pos, 20, 10, 0.6, 0.3, 1);
+                g.audio.play('thud', 0.9, 0.8 + Math.random() * 0.3);
+              }
+            }
+          }
+          g.objectiveSub(`${g.defeated} / 24 Kiṅkarās`);
+          if (g.defeated >= 24) s.go(1);
+          break;
+        case 1:
+          if (s.enter()) {
+            for (const n of g.cast.list) if (n.behave === 'chase') n.behave = 'idle';
+            g.say(Q.brahmastra, '', 6);
+            g.say(Q.boonB, '', 6);
+            g.audio.play('ignite', 1, 0.5);
+            g.flash = 1;
+            g.m.locked = true;
+          }
+          if (s.t > 10) { g.m.locked = false; g.next(); }
+          break;
+      }
+    },
+    end(g) { g.m.locked = false; },
+  },
+  // ------------------------------------------------------------------ 7
+  {
+    title: 'Lanka Ablaze',
+    line: '“Set his tail alight. Then parade him around the city.”',
+    hour: 0.3,
+    start(g) {
+      g.sizes = [1, 2.2];
+      g.m.sizeTarget = 1;
+      g.m.canFly = false;
+      const p = V(0, 0, 300);
+      p.y = heightAt(p.x, p.z) + 1;
+      g.m.place(p, Math.PI);
+      g.cam.yaw = 0;
+      g.fire.reset();
+      g.tailFire = true;
+      g.timeLeft = 240;
+    },
+    update(g, s) {
+      g.setHour(0.42, 0.01);
+      switch (s.i) {
+        case 0:
+          if (s.enter()) { g.say(Q.cold, '', 4); g.say(Q.rooftops, '', 5); g.goal('Set Lanka ablaze', 'Run, leap and swing across the roofs: the flaming tail lights them. <kbd>X</kbd> to grow.', V(0, 0, -LANKA.wallR)); }
+          g.timeLeft -= g.dt;
+          g.objectiveSub(`${g.fire.count} / 30 mansions burning`);
+          g.hud.setTimer(`${Math.floor(g.timeLeft / 60)}:${String(Math.floor(g.timeLeft % 60)).padStart(2, '0')}`);
+          if (g.fire.count >= 30) { g.hud.setTimer(''); s.go(1); }
+          else if (g.timeLeft <= 0) { g.hud.setTimer(''); g.fail('The fire did not take hold. Try again.'); }
+          break;
+        case 1:
+          if (s.enter()) { g.say(Q.molten, '', 5); g.say(Q.ablaze, '', 7); g.goal('Stand on the northern rampart', '', northRampart(), 'Rampart'); }
+          if (g.m.pos.distanceTo(northRampart()) < 22 && g.m.pos.y > LANKA.plateauY + 6) s.go(2);
+          break;
+        case 2:
+          if (s.enter()) { g.hud.setStrip('Struck with dread: what if Sītā has burned?'); }
+          if (s.t > 3 && !s.said) { s.said = true; g.say(Q.charanas, 'The Cāraṇas', 9); }
+          if (s.t > 12) s.go(3);
+          break;
+        case 3:
+          if (s.enter()) g.goal('Quench your tail in the sea', 'Arista rises on the northern shore.', V(0, 0, -LANKA.islandR - 40), 'Sea');
+          if (g.m.mode === 'swim' && g.m.waterY <= 0.01) {
+            g.tailFire = false;
+            g.fx.burst('smoke', g.m.pos, 60, 6, 4, 4, 1);
+            g.audio.play('splash', 1);
+            g.next();
+          }
+          break;
+      }
+    },
+    end(g) { g.hud.setTimer(''); },
+  },
+  // ------------------------------------------------------------------ 8
+  {
+    title: 'Return',
+    line: 'From Arista, back across the sea to the waiting monkeys.',
+    hour: 0.18,
+    start(g) {
+      g.tailFire = false;
+      g.m.canFly = true;
+      g.sizes = [0.35, 1, 2.6];
+      g.m.sizeTarget = 1;
+      const p = g.P.arista.clone().add(V(14, 0, -10));
+      p.y = Math.max(heightAt(p.x, p.z), g.world.collider.floorAt(p.x, p.z, p.y + 30)) + 1;
+      g.m.place(p, Math.PI);
+      g.cam.yaw = 0;
+      const pts = [];
+      const a = g.P.arista, b = g.P.mahendra;
+      for (let i = 1; i <= 12; i++) {
+        const t = i / 13;
+        const p = a.clone().lerp(b, t);
+        p.y = 120 + Math.sin(t * Math.PI) * 80 + Math.sin(i * 1.7) * 25;
+        p.x += Math.sin(i * 0.9) * 90;
+        pts.push({ p, r: 18 });
+      }
+      pts.push({ p: b.clone().add(V(0, 20, 0)), r: 26 });
+      g.rings.set(pts);
+      g.raceT = null;
+      g.splits = [];
+    },
+    update(g, s) {
+      g.setHour(0.12, 0.02);
+      switch (s.i) {
+        case 0:
+          if (s.enter()) g.goal('Leap from the summit of Arista', 'Hold <kbd>Space</kbd> standing still, release at full charge.');
+          if (g.ev.flight) { g.say(Q.accomplished, '', 5); g.raceT = 0; s.go(1); }
+          break;
+        case 1: {
+          if (s.enter()) g.goal('Race home to Mahendra', 'Thread every ring.');
+          g.raceT += g.dt;
+          g.target = g.rings.target;
+          g.targetLabel = `${g.rings.remaining} rings`;
+          const best = JSON.parse(localStorage.getItem('sundara.best') || 'null');
+          if (g.ringPassed) {
+            g.splits.push(g.raceT);
+            const k = g.splits.length - 1;
+            if (best && best[k] != null) {
+              const d = g.raceT - best[k];
+              g.hud.setTimer(`${fmt(g.raceT)} <span class="delta ${d < 0 ? 'ahead' : 'behind'}">${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}</span>`);
+            }
+          } else if (!g.splits.length || g.raceT - g.splits[g.splits.length - 1] > 2.5) g.hud.setTimer(fmt(g.raceT));
+          if (g.rings.remaining === 0) {
+            if (!best || g.raceT < best[best.length - 1]) localStorage.setItem('sundara.best', JSON.stringify(g.splits));
+            g.hud.setTimer(`${fmt(g.raceT)}${best ? ` · best ${fmt(Math.min(g.raceT, best[best.length - 1]))}` : ''}`);
+            s.go(2);
+          }
+          break;
+        }
+        case 2:
+          if (s.enter()) {
+            g.hud.setStrip('The Vanaras stood with joined palms in respect and appreciation of their compatriot as he descended upon the Mahendra mountain, which shook with the force of his landing.');
+            g.goal('The search is done', 'Fly freely. <kbd>X</kbd> changes size. <kbd>Esc</kbd> for chapters.');
+            g.unlock(8);
+          }
+          break;
+      }
+    },
+    end(g) { g.rings.clear(); g.hud.setTimer(''); },
+  },
+];
+
+const s_bed = new THREE.Vector3();
+
+function simshapaTop(g) {
+  let best = null, bd = 1e9;
+  for (const a of g.world.anchors) {
+    if (a.kind !== 'tree') continue;
+    const d = Math.hypot(a.x - GROVE.simshapa.x, a.z - GROVE.simshapa.z);
+    if (d < bd) { bd = d; best = a; }
+  }
+  return best ? V(best.x, best.y - 2, best.z) : g.P.simshapa.clone().add(V(0, 18, 0));
+}
+
+function fmt(t) {
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return `${m}:${s.toFixed(2).padStart(5, '0')}`;
+}
+
+/** Runs the current chapter. */
+export class Story {
+  constructor(g) {
+    this.g = g;
+    this.index = -1;
+    this.steps = new Steps();
+  }
+
+  get chapter() { return CHAPTERS[this.index]; }
+
+  begin(i, fromPrev = false) {
+    const g = this.g;
+    const prev = this.chapter;
+    prev?.end?.(g);
+    g.cast.clear();
+    g.rings.clear();
+    g.hud.clearSay();
+    g.hud.setStrip('');
+    g.hud.setTimer('');
+    g.target = null;
+    g.checkpoint = 0;
+    g.seen = 0;
+    g.stealth = false;
+    if (i < 6) g.fire.reset();
+    g.tailFire = false;
+    g.m.locked = false;
+    g.cam.cinematic = null;
+    this.index = i;
+    this.steps = new Steps();
+    const c = this.chapter;
+    if (!fromPrev) g.setHour(c.hour, 0);
+    c.start(g, fromPrev);
+    g.cam.cut = true;
+    g.hud.showCard(`Chapter ${i + 1}`, c.title, c.line);
+    g.unlock(i);
+  }
+
+  update(dt) {
+    const c = this.chapter;
+    if (!c) return;
+    this.steps.t += dt;
+    c.update(this.g, this.steps);
+  }
+
+  /** Restart at the chapter's last checkpoint (or its start). */
+  retry() {
+    const g = this.g;
+    const c = this.chapter;
+    const cp = g.checkpoint;
+    if (cp && c.checkpoint) {
+      g.seen = 0;
+      if (c.checkpoint(g, cp)) { this.steps.go(cp); g.cam.cut = true; return; }
+    }
+    this.begin(this.index);
+  }
+}

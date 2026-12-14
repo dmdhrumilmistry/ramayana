@@ -1,0 +1,93 @@
+// A painted sky dome: graded bands, a sun that bleeds into the horizon,
+// brushy cloud streaks, stars and a haloed moon. Drawn first, behind all.
+
+import * as THREE from 'three';
+import { U } from './look.js';
+
+export const NOISE_GLSL = /* glsl */ `
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float hash13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
+  return mix(mix(hash12(i), hash12(i+vec2(1,0)), u.x), mix(hash12(i+vec2(0,1)), hash12(i+vec2(1,1)), u.x), u.y); }
+float vnoise3(vec3 p){ vec3 i = floor(p), f = fract(p); vec3 u = f*f*(3.-2.*f);
+  float a = mix(mix(hash13(i), hash13(i+vec3(1,0,0)), u.x), mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), u.x), u.y);
+  float b = mix(mix(hash13(i+vec3(0,0,1)), hash13(i+vec3(1,0,1)), u.x), mix(hash13(i+vec3(0,1,1)), hash13(i+vec3(1,1,1)), u.x), u.y);
+  return mix(a, b, u.z); }
+float fbm2(vec2 p){ float s = 0., a = .5; for(int i=0;i<5;i++){ s += a*vnoise(p); p = p*2.03 + 17.1; a *= .5; } return s; }
+float fbm3(vec3 p){ float s = 0., a = .5; for(int i=0;i<4;i++){ s += a*vnoise3(p); p = p*2.01 + 11.7; a *= .5; } return s; }
+`;
+
+export function makeSky() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U,
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main(){
+        vDir = normalize(position);
+        vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = p.xyww;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uSunDir, uMoonDir, uSkyTop, uSkyHorizon, uSkyGlow, uSunColor;
+      uniform float uNight, uStars, uTime, uFire;
+      varying vec3 vDir;
+      ${NOISE_GLSL}
+      void main(){
+        vec3 d = normalize(vDir);
+        float h = d.y;
+        float up = clamp(h, 0., 1.);
+        // Painted gradient: horizon wash fading into the zenith in soft bands.
+        float band = pow(up, .45);
+        band += (fbm2(vec2(atan(d.z, d.x) * 3., h * 14.)) - .5) * .06;
+        vec3 col = mix(uSkyHorizon, uSkyTop, clamp(band, 0., 1.));
+        // Below the horizon the sea haze holds the horizon colour.
+        col = mix(col, uSkyHorizon * .7, smoothstep(0., -.15, h));
+
+        // Sun glow bleeding into the horizon.
+        float sd = max(dot(d, uSunDir), 0.);
+        float horizonBand = exp(-abs(h - uSunDir.y * .5) * 6.);
+        col += uSkyGlow * (pow(sd, 6.) * .9 + pow(sd, 2.) * .25 * horizonBand);
+        col += uSunColor * smoothstep(.9993, .99965, sd) * 6. * (1. - uNight);
+
+        // Clouds: long brushy streaks, lit from the sun side.
+        vec2 cp = d.xz / (h + .18) * 1.4;
+        cp.x += uTime * .004;
+        float c = fbm2(cp * vec2(1., 3.2) + vec2(3.1, 0.));
+        c = smoothstep(.52, .78, c) * smoothstep(.0, .25, h) * smoothstep(.9, .3, h);
+        vec3 cloudLit = mix(uSkyHorizon * 1.15, uSkyGlow * 1.3, pow(sd, 3.));
+        vec3 cloudDark = mix(uSkyTop, uSkyHorizon, .35) * .85;
+        float edge = fbm2(cp * 2.3 + 5.);
+        vec3 cloud = mix(cloudDark, cloudLit, clamp(edge * 1.4 - .2 + pow(sd, 4.), 0., 1.));
+        col = mix(col, cloud, c * .85);
+
+        // Stars, twinkling, thinned near the horizon.
+        vec3 sp = d * 220.;
+        vec3 cell = floor(sp);
+        float star = hash13(cell);
+        float tw = .6 + .4 * sin(uTime * 2. + star * 60.);
+        float sz = smoothstep(.85, .0, length(fract(sp) - .5) * 2.4);
+        col += vec3(.9, .9, 1.) * step(.992, star) * sz * tw * uStars * smoothstep(.05, .35, h) * (1. - c);
+
+        // The moon with a broad halo.
+        float md = max(dot(d, uMoonDir), 0.);
+        float disc = smoothstep(.99935, .9996, md);
+        float mare = fbm2((d.xy - uMoonDir.xy) * 900.) * .35;
+        col += vec3(1.25, 1.2, 1.05) * disc * (1. - mare) * 2.2 * uNight;
+        col += vec3(.35, .38, .55) * pow(md, 90.) * .7 * uNight;
+        col += vec3(.18, .2, .3) * pow(md, 12.) * .3 * uNight;
+
+        // A burning city reddens the low sky.
+        col += vec3(1.2, .35, .08) * uFire * exp(-max(h, 0.) * 7.) * .9;
+        gl_FragColor = vec4(col, 1.);
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -10;
+  mesh.scale.setScalar(9000);
+  mesh.onBeforeRender = (r, s, cam) => mesh.position.copy(cam.position);
+  return mesh;
+}

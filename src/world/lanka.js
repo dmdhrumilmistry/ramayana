@@ -1,0 +1,333 @@
+// Assemble the world: Laṅkā on Trikūṭa, the Aśoka grove, Arista, Mahendra,
+// the moats, the forests, the lamps. Returns everything gameplay needs to
+// know about it: colliders, grip anchors, burnable roofs, named places.
+
+import * as THREE from 'three';
+import { Kit, geo } from './kit.js';
+import { Collider } from './collide.js';
+import { heightAt } from './terrain.js';
+import { plantTrees, scatterRocks } from './nature.js';
+import { mansion, torana, gopura, goldenWall, palace, pushpaka, groveTemple, guardianTemple, chhatri, PAL, seeded } from './architecture.js';
+import { LANKA, GROVE, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, WORLD } from './layout.js';
+import { rng, angleDelta } from '../core/math.js';
+import { painted } from '../render/paint.js';
+
+const AVENUES = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+const DIAGONALS = [-Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4];
+const RING_ROAD = 272;
+
+function onAvenue(a, r, w = 13) {
+  for (const av of AVENUES) if (Math.abs(angleDelta(a, av)) * r < w) return true;
+  for (const av of DIAGONALS) if (Math.abs(angleDelta(a, av)) * r < 8 && r > 150) return true;
+  return false;
+}
+
+function inGrove(x, z, pad = 0) {
+  return Math.hypot(x - GROVE.x, z - GROVE.z) < GROVE.r + pad;
+}
+
+export function buildWorld(mats) {
+  const collider = new Collider();
+  const kit = new Kit(mats, collider);
+  const group = new THREE.Group();
+  const roofs = [];
+  const places = {};
+  const R = rng(1234);
+  const Y = LANKA.plateauY;
+
+  // ---- The golden wall and its four gate towers ----
+  goldenWall(kit, LANKA.x, LANKA.z, LANKA.wallR, Y, LANKA.gates);
+  for (const g of LANKA.gates) {
+    const x = LANKA.x + Math.cos(g.a) * LANKA.wallR, z = LANKA.z + Math.sin(g.a) * LANKA.wallR;
+    roofs.push(gopura(kit, x, Y, z, -g.a + Math.PI / 2, 1, g.name));
+    places[g.name] = new THREE.Vector3(Math.cos(g.a) * (LANKA.wallR + 40), Y, Math.sin(g.a) * (LANKA.wallR + 40));
+    // Drawbridge over the moat.
+    kit.site(x, z);
+    kit.push(x, Y, z, -g.a + Math.PI / 2);
+    kit.box('stone', PAL.darkStone, 0, -0.6, 20, 12, 1.2, 34, true);
+    kit.pop();
+  }
+
+  // ---- Avenues: raised white-tiled roads lined with golden archways ----
+  for (const a of AVENUES) {
+    for (let r = 150; r < LANKA.wallR - 20; r += 46) {
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      torana(kit, x, heightAt(x, z), z, -a - Math.PI / 2, 16);
+    }
+    for (let r = 140; r < LANKA.wallR - 6; r += 12) {
+      for (const s of [-1, 1]) {
+        const x = Math.cos(a) * r + Math.cos(a + Math.PI / 2) * s * 10;
+        const z = Math.sin(a) * r + Math.sin(a + Math.PI / 2) * s * 10;
+        kit.lamp(x, heightAt(x, z) + 3.4, z, 0.4);
+        if ((r / 12) % 2 < 1) {
+          kit.site(x, z);
+          kit.push(x, heightAt(x, z), z, 0);
+          kit.cyl('gold', PAL.gold, 0, 1.6, 0, 0.12, 3.2, 6, false);
+          kit.pop();
+        }
+      }
+    }
+  }
+
+  // ---- Mansions on a polar grid of lots ----
+  const rows = [
+    { r0: 158, r1: 210, h: [5, 7] },
+    { r0: 214, r1: 264, h: [4, 6] },
+    { r0: 282, r1: 342, h: [3, 5] },
+    { r0: 348, r1: 410, h: [2, 4] },
+  ];
+  const squares = [];
+  for (const row of rows) {
+    const rm = (row.r0 + row.r1) / 2;
+    const depth = row.r1 - row.r0;
+    let a = R() * 0.2;
+    while (a < Math.PI * 2) {
+      const lotW = R.range(26, 40);
+      const da = lotW / rm;
+      const am = a + da / 2;
+      a += da;
+      const x = Math.cos(am) * rm, z = Math.sin(am) * rm;
+      if (onAvenue(am, rm, 15)) continue;
+      if (inGrove(x, z, 22)) continue;
+      if (Math.hypot(x - TEMPLE_HILL.x, z - TEMPLE_HILL.z) < TEMPLE_HILL.r + 14) continue;
+      if (R() < 0.08) { squares.push({ x, z, a: am }); continue; }
+      const storeys = R.int(row.h[0], row.h[1]);
+      const roof = mansion(kit, {
+        x, z, y: heightAt(x, z), yaw: -am - Math.PI / 2,
+        w: lotW - R.range(5, 9), d: depth - R.range(10, 18), storeys, rnd: seeded(Math.floor(am * 1000) + row.r0),
+        gold: R() < 0.22, name: 'mansion', district: 'city',
+      });
+      roofs.push(roof);
+    }
+  }
+  places.squares = squares;
+  // Public squares: wrestling grounds lit by lamps.
+  for (const sq of squares) {
+    const y = heightAt(sq.x, sq.z);
+    kit.site(sq.x, sq.z);
+    kit.push(sq.x, y, sq.z, -sq.a);
+    kit.box('stone', PAL.stone, 0, 0.25, 0, 18, 0.5, 18, true);
+    for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      kit.cyl('gold', PAL.gold, u * 9, 3, v * 9, 0.25, 6, 8, true);
+      kit.lamp(u * 9, 6.4, v * 9, 0.6);
+      kit.anchor(u * 9, 6.4, v * 9, 'pole');
+    }
+    kit.pop();
+  }
+
+  // ---- Rāvaṇa's palace, its moats, and the Pushpaka ----
+  const py = heightAt(0, 0);
+  roofs.push(...palace(kit, 0, py - 0.5, 0).map((r) => ((r.district = 'palace'), r)));
+  places.palace = new THREE.Vector3(0, py, 0);
+  // "Hung suspended in the air" at the palace centre, just above its crown.
+  const pushY = py + 122;
+  roofs.push(pushpaka(kit, 0, pushY, 0));
+  places.pushpaka = new THREE.Vector3(0, pushY + 2, 0);
+  // Moats "adorned with lotuses and lilies": two rings with stone kerbs.
+  const moats = [];
+  for (const [r0, r1] of [[124, 134], [142, 150]]) {
+    const ym = heightAt(r0, 0) + 0.2;
+    moats.push({ r0, r1, y: ym + 0.6 });
+    for (let i = 0; i < 48; i++) {
+      const am = ((i + 0.5) / 48) * Math.PI * 2;
+      if (onAvenue(am, (r0 + r1) / 2, 7)) continue;
+      for (const rr of [r0 - 0.6, r1 + 0.6]) {
+        const x = Math.cos(am) * rr, z = Math.sin(am) * rr;
+        kit.site(x, z);
+        kit.push(x, heightAt(x, z), z, -am + Math.PI / 2);
+        kit.box('stone', PAL.moon, 0, 0.6, 0, (2 * Math.PI * rr) / 48 + 0.4, 1.2, 1.2, true);
+        kit.pop();
+      }
+    }
+  }
+  places.moats = moats;
+
+  // ---- The guardian deity's temple on its hill ----
+  guardianTemple(kit, TEMPLE_HILL.x, heightAt(TEMPLE_HILL.x, TEMPLE_HILL.z), TEMPLE_HILL.z);
+  places.guardianTemple = new THREE.Vector3(TEMPLE_HILL.x, heightAt(TEMPLE_HILL.x, TEMPLE_HILL.z), TEMPLE_HILL.z);
+
+  // ---- The Aśoka grove ----
+  const gy = heightAt(GROVE.x, GROVE.z);
+  // Its surrounding wall, which Hanumān ran along in the moonlight.
+  for (let i = 0; i < 44; i++) {
+    const am = ((i + 0.5) / 44) * Math.PI * 2;
+    const x = GROVE.x + Math.cos(am) * GROVE.r, z = GROVE.z + Math.sin(am) * GROVE.r;
+    kit.site(x, z);
+    kit.push(x, heightAt(x, z), z, -am + Math.PI / 2);
+    if (i === 33) {
+      // Golden, gem-encrusted arches at the entrance.
+      for (const s of [-1, 1]) kit.box('gold', PAL.gold, s * 5, 5, 0, 2, 10, 2.4);
+      kit.put(geo.arch(), 'gold', PAL.gold, 0, 9, 0, 10, 5, 4);
+      kit.lamp(0, 9.5, 1.3, 0.5);
+      kit.anchor(0, 12, 0, 'arch');
+      places.groveGate = kit.world(0, 0, -6);
+    } else {
+      kit.box('plain', PAL.cream, 0, 3.5, 0, (2 * Math.PI * GROVE.r) / 44 + 0.3, 7, 1.6, true, 'gardenwall');
+      kit.box('gold', PAL.gold, 0, 7.2, 0, (2 * Math.PI * GROVE.r) / 44 + 0.3, 0.4, 2, false);
+    }
+    kit.pop();
+  }
+  groveTemple(kit, GROVE.temple.x, heightAt(GROVE.temple.x, GROVE.temple.z), GROVE.temple.z, 0.5);
+  places.groveTemple = new THREE.Vector3(GROVE.temple.x, gy, GROVE.temple.z);
+  // Bathing pools with golden steps.
+  const pools = [];
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.7 + 0.4;
+    const x = GROVE.x + Math.cos(a) * 58, z = GROVE.z + Math.sin(a) * 58;
+    if (Math.hypot(x - GROVE.temple.x, z - GROVE.temple.z) < 30) continue;
+    pools.push({ x, z, r: 9 + i, y: heightAt(x, z) + 0.15 });
+    kit.site(x, z);
+    kit.push(x, heightAt(x, z), z, a);
+    for (let s = 0; s < 16; s++) {
+      const b = (s / 16) * Math.PI * 2;
+      kit.box('gold', PAL.gold, Math.cos(b) * (9.5 + i), 0.25, Math.sin(b) * (9.5 + i), 4.2, 0.5, 1, true);
+    }
+    kit.pop();
+  }
+  places.pools = pools;
+  places.simshapa = new THREE.Vector3(GROVE.simshapa.x, gy, GROVE.simshapa.z);
+  places.sita = new THREE.Vector3(GROVE.simshapa.x + 7, heightAt(GROVE.simshapa.x + 7, GROVE.simshapa.z + 5), GROVE.simshapa.z + 5);
+
+  // ---- Trees ----
+  const trees = [];
+  const addTree = (type, x, z, s = 1) => trees.push({ type, x, y: heightAt(x, z) - 0.3, z, s, yaw: R() * 6.28 });
+  // The grove: silver trees with golden flowers, ashokas "made entirely of flowers".
+  addTree('simshapa', GROVE.simshapa.x, GROVE.simshapa.z, 1);
+  for (let i = 0; i < 140; i++) {
+    const a = R() * Math.PI * 2, r = Math.sqrt(R()) * (GROVE.r - 8);
+    const x = GROVE.x + Math.cos(a) * r, z = GROVE.z + Math.sin(a) * r;
+    if (Math.hypot(x - GROVE.simshapa.x, z - GROVE.simshapa.z) < 22) continue;
+    if (Math.hypot(x - GROVE.temple.x, z - GROVE.temple.z) < 26) continue;
+    if (pools.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 4)) continue;
+    const t = R();
+    addTree(t < 0.5 ? 'ashoka' : t < 0.8 ? 'silver' : 'golden', x, z, R.range(0.85, 1.25));
+  }
+  // Palms along the avenues inside the walls; trees in palace court gardens.
+  for (const a of AVENUES) for (let r = 168; r < 410; r += 23) for (const s of [-1, 1]) {
+    const x = Math.cos(a) * r + Math.cos(a + Math.PI / 2) * s * 14, z = Math.sin(a) * r + Math.sin(a + Math.PI / 2) * s * 14;
+    if (!inGrove(x, z, 4)) addTree('palm', x, z, R.range(0.9, 1.15));
+  }
+  // Forest on Trikūṭa's slopes outside the wall.
+  for (let i = 0; i < 1300; i++) {
+    const a = R() * Math.PI * 2, r = R.range(LANKA.moatR1 + 18, LANKA.islandR - 40);
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const h = heightAt(x, z);
+    if (h < 3) continue;
+    if (Math.abs(angleDelta(a, -Math.PI / 2)) * r < 14 && r < 700) continue; // keep the north road clear
+    const t = R();
+    addTree(h < 14 ? 'palm' : t < 0.5 ? 'banyan' : t < 0.75 ? 'ashoka' : 'palm', x, z, R.range(0.8, 1.4));
+  }
+  // Arista's slopes.
+  for (let i = 0; i < 260; i++) {
+    const a = R() * Math.PI * 2, r = Math.sqrt(R()) * ARISTA.r * 1.1;
+    const x = ARISTA.x + Math.cos(a) * r, z = ARISTA.z + Math.sin(a) * r;
+    if (heightAt(x, z) < 4 || r < 30) continue;
+    addTree(R() < 0.6 ? 'pine' : 'banyan', x, z, R.range(0.8, 1.3));
+  }
+  // Mahendra and the mainland coast.
+  for (let i = 0; i < 1500; i++) {
+    const a = R() * Math.PI * 2, r = R.range(50, MAHENDRA.r * 1.9);
+    const x = MAHENDRA.x + Math.cos(a) * r, z = MAHENDRA.z + Math.sin(a) * r;
+    const h = heightAt(x, z);
+    if (h < 3) continue;
+    addTree(h > 220 ? 'pine' : R() < 0.5 ? 'banyan' : R() < 0.6 ? 'palm' : 'ashoka', x, z, R.range(0.8, 1.5));
+  }
+  for (let i = 0; i < 900; i++) {
+    const x = R.range(-WORLD.size / 2.2, WORLD.size / 2.2), z = R.range(MAINLAND_Z - 1800, MAINLAND_Z + 200);
+    const h = heightAt(x, z);
+    if (h < 3 || Math.hypot(x - MAHENDRA.x, z - MAHENDRA.z) < MAHENDRA.r * 1.9) continue;
+    addTree(h < 12 ? 'palm' : 'banyan', x, z, R.range(0.9, 1.6));
+  }
+  const anchors = kit.anchors;
+  group.add(plantTrees(trees, mats, collider, anchors));
+
+  // Rocks on Arista and Mahendra.
+  const rocks = [];
+  for (const [c, n] of [[ARISTA, 140], [MAHENDRA, 220]]) {
+    for (let i = 0; i < n; i++) {
+      const a = R() * Math.PI * 2, r = Math.sqrt(R()) * c.r;
+      const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+      const s = R.range(1.5, 6);
+      rocks.push({ x, y: heightAt(x, z) + s * 0.2, z, s, yaw: R() * 6 });
+    }
+  }
+  group.add(scatterRocks(rocks, mats.rock, collider));
+
+  // The launch rock on Mahendra's summit.
+  const my = heightAt(MAHENDRA.x, MAHENDRA.z);
+  kit.site(MAHENDRA.x, MAHENDRA.z);
+  kit.push(MAHENDRA.x, my, MAHENDRA.z, 0);
+  kit.box('stone', PAL.darkStone, 0, 0.8, 0, 14, 1.6, 14, true);
+  chhatri(kit, -9, 0, -9, 5, false);
+  kit.pop();
+  places.mahendra = new THREE.Vector3(MAHENDRA.x, my + 1.6, MAHENDRA.z);
+  places.arista = new THREE.Vector3(ARISTA.x, heightAt(ARISTA.x, ARISTA.z), ARISTA.z);
+
+  kit.build(group);
+
+  // Lamps: one instanced mesh of glowing gems; they bloom at night.
+  const lampGeo = new THREE.IcosahedronGeometry(1, 1);
+  const lamps = new THREE.InstancedMesh(lampGeo, mats.lamp, kit.lamps.length);
+  const m = new THREE.Matrix4();
+  kit.lamps.forEach((l, i) => { m.makeScale(l.s, l.s * 1.3, l.s); m.setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, m); });
+  lamps.computeBoundingSphere();
+  group.add(lamps);
+
+  return { group, collider, anchors, roofs, places, lamps: kit.lamps, moats, pools };
+}
+
+/** Flat water rings for the palace moats and discs for the grove pools. */
+export function buildMoatWater(moats, pools, makeWaterMesh) {
+  const g = new THREE.Group();
+  for (const m of moats) {
+    const geo = new THREE.RingGeometry(m.r0, m.r1, 96, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = makeWaterMesh(geo, m.y);
+    g.add(mesh);
+  }
+  for (const p of pools) {
+    const geo = new THREE.CircleGeometry(p.r, 32);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(p.x, 0, p.z);
+    g.add(makeWaterMesh(geo, p.y));
+  }
+  return g;
+}
+
+/** Lotus pads and blossoms on the moats. */
+export function lotuses(moats, pools, mat) {
+  const pad = new THREE.CylinderGeometry(0.9, 0.9, 0.08, 10);
+  const flower = new THREE.ConeGeometry(0.45, 0.6, 7);
+  flower.translate(0, 0.35, 0);
+  const pts = [];
+  const R = rng(99);
+  for (const m of moats) for (let i = 0; i < 160; i++) {
+    const a = R() * Math.PI * 2, r = R.range(m.r0 + 1.5, m.r1 - 1.5);
+    pts.push([Math.cos(a) * r, m.y + 0.05, Math.sin(a) * r, R()]);
+  }
+  for (const p of pools) for (let i = 0; i < 18; i++) {
+    const a = R() * Math.PI * 2, r = Math.sqrt(R()) * (p.r - 1.5);
+    pts.push([p.x + Math.cos(a) * r, p.y + 0.05, p.z + Math.sin(a) * r, R()]);
+  }
+  const g = new THREE.Group();
+  const padMesh = new THREE.InstancedMesh(pad, mat.pad, pts.length);
+  const flowers = pts.filter((p) => p[3] < 0.45);
+  const flMesh = new THREE.InstancedMesh(flower, mat.flower, flowers.length);
+  const m = new THREE.Matrix4();
+  pts.forEach((p, i) => { m.makeRotationY(p[3] * 20); m.setPosition(p[0], p[1], p[2]); padMesh.setMatrixAt(i, m); });
+  flowers.forEach((p, i) => { m.makeRotationY(p[3] * 9); m.setPosition(p[0] + 0.2, p[1], p[2]); flMesh.setMatrixAt(i, m); });
+  padMesh.computeBoundingSphere();
+  flMesh.computeBoundingSphere();
+  g.add(padMesh, flMesh);
+  return g;
+}
+
+export function natureMaterials(base) {
+  return {
+    ...base,
+    goldLeaf: painted({ vertexColors: true, metalness: 0.7, roughness: 0.35, emissive: 0x332200, emissiveIntensity: 0.4 }, { pattern: 'leaf', sway: 1, ink: 0.5 }),
+    rock: painted({ vertexColors: true, roughness: 0.95 }, { pattern: 'stone' }),
+    pad: painted({ color: 0x2f6a30, roughness: 0.6 }, { pattern: 'leaf' }),
+    flower: painted({ color: 0xff8fb0, roughness: 0.5, emissive: 0x401020, emissiveIntensity: 0.6 }, { pattern: 'none' }),
+  };
+}
