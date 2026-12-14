@@ -21,8 +21,8 @@ const ARA = 'ara3d@0.28.0';
 const ANIMATIONS = [
   'idle', 'walk', 'run', 'jump_start', 'jump_air', 'jump_land', 'fall', 'roll_forward',
   'ledge_hang', 'swim_freestyle', 'punch', 'crouch', 'look_around', 'fight_idle',
-  'talk_gestures', 'sit_idle', 'crying', 'bow',
-].join(',');
+  'talk_gestures', 'sit_idle', 'cry', 'bow',
+];
 
 // A body for each role. Clothing colours are repainted in the game.
 const CAST = {
@@ -41,7 +41,20 @@ for (const [name, preset] of Object.entries(CAST)) {
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
   console.log(`\n${name}: ${preset}`);
-  execFileSync('npx', ['--yes', ARA, 'export', '--preset', preset, '--animations', ANIMATIONS, '--out', tmp], { stdio: 'inherit' });
+  // Drop any clip this version of ara3d doesn't know, and try again.
+  for (;;) {
+    try {
+      const log = execFileSync('npx', ['--yes', ARA, 'export', '--preset', preset, '--animations', ANIMATIONS.join(','), '--out', tmp], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      process.stdout.write(log);
+      break;
+    } catch (e) {
+      const text = `${e.stdout || ''}${e.stderr || ''}`;
+      const bad = text.match(/Unknown animation "([^"]+)"/);
+      if (!bad || !ANIMATIONS.includes(bad[1])) { process.stderr.write(text); throw new Error(`ara3d export failed for ${name}.`); }
+      console.log(`  (skipping unknown clip "${bad[1]}")`);
+      ANIMATIONS.splice(ANIMATIONS.indexOf(bad[1]), 1);
+    }
+  }
   const glbs = readdirSync(tmp).filter((f) => f.endsWith('.glb')).map((f) => join(tmp, f));
   if (!glbs.length) throw new Error(`No GLB was written for ${name}.`);
   glbs.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
