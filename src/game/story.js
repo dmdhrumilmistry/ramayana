@@ -325,12 +325,19 @@ export const CHAPTERS = [
           break;
         case 1:
           if (s.enter()) {
-            const gate = g.P.groveGate;
-            s.ravana = g.cast.add('ravana', { at: gate.clone(), yaw: 0 });
+            // They come in through the golden arches; we join them on the path.
+            const from = g.P.groveGate.clone().lerp(sp, 0.75);
+            const dir = sp.clone().sub(from).setY(0).normalize();
+            const side = V(-dir.z, 0, dir.x);
+            const yaw = Math.atan2(dir.x, dir.z);
+            s.ravana = g.cast.add('ravana', { at: from.clone(), yaw });
             s.train = [];
-            for (let i = 0; i < 6; i++) s.train.push(g.cast.add('guard', { at: gate.clone().add(V((i % 2 ? 2 : -2), 0, -3 - i * 2)), yaw: 0 }));
-            s.ravana?.walkTo(sp.clone().add(V(-4, 0, -4)), 1.4);
-            s.train.forEach((n, i) => n?.walkTo(sp.clone().add(V((i % 2 ? 6 : -9), 0, -8 - i * 1.5)), 1.4));
+            for (let i = 0; i < 6; i++) {
+              const at = from.clone().addScaledVector(dir, -3 - Math.floor(i / 2) * 2.5).addScaledVector(side, i % 2 ? 1.6 : -1.6);
+              s.train.push(g.cast.add('guard', { at, yaw }));
+            }
+            s.ravana?.walkTo(sp.clone().addScaledVector(dir, -4.5), 1.6);
+            s.train.forEach((n, i) => n?.walkTo(sp.clone().addScaledVector(dir, -9 - Math.floor(i / 2) * 2.5).addScaledVector(side, (i % 2 ? 1 : -1) * (3 + i)), 1.6));
             g.hud.setStrip('Rāvaṇa comes to the grove at dawn, illumined on all sides by bright torches.');
           }
           if (s.ravana) {
@@ -377,9 +384,14 @@ export const CHAPTERS = [
     start(g) {
       g.sizes = [2.6];
       g.m.sizeTarget = 2.6;
-      const p = g.P.groveGate.clone();
+      // Stand just outside the garden gate, facing out toward the city.
+      const out = g.P.groveGate.clone().sub(V(GROVE.x, 0, GROVE.z)).setY(0).normalize();
+      g.gateOut = out;
+      const p = g.P.groveGate.clone().addScaledVector(out, 20);
       p.y = heightAt(p.x, p.z) + 2;
-      g.m.place(p, 0);
+      g.m.place(p, Math.atan2(out.x, out.z));
+      g.cam.yaw = Math.atan2(-out.x, -out.z);
+      g.cam.pitch = 0.35;
       g.defeated = 0;
       g.waveT = 0;
     },
@@ -397,7 +409,8 @@ export const CHAPTERS = [
           g.waveT -= g.dt;
           if (g.waveT <= 0 && g.cast.list.filter((n) => n.behave === 'chase').length < 10) {
             g.waveT = 1.2;
-            const a = Math.random() * Math.PI * 2, r = 50 + Math.random() * 40;
+            const base = Math.atan2(g.gateOut.z, g.gateOut.x);
+            const a = base + (Math.random() - 0.5) * 2.4, r = 45 + Math.random() * 35;
             const p = gate.clone().add(V(Math.cos(a) * r, 0, Math.sin(a) * r));
             g.cast.add('guard', { at: p, behave: 'chase', speed: 3.6 + Math.random() * 1.5, hp: 1 });
           }

@@ -60,7 +60,7 @@ async function boot() {
   const base = import.meta.env.BASE_URL + 'characters/';
   const kinds = ['hanuman', 'sita', 'ravana', 'guard', 'rakshasi'];
   const models = {};
-  const modelsReady = Promise.all(kinds.map((k) => loadGLB(base + k + '.glb').then((m) => (models[k] = m), () => (models[k] = null))));
+  const modelsReady = Promise.all(kinds.map((k) => loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; })));
 
   hud.progress(0.05, 'Painting the sky…');
   await nextFrame();
