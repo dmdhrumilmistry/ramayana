@@ -1,0 +1,867 @@
+// Hanumān's body. A capsule (two spheres) moving through the analytic world,
+// with these modes:
+//   ground  run, sprint, the charged leap of the son of Vāyu
+//   air     ballistic flight that the stick can only bend
+//   swing   the tail caught on a finial, tree or archway: a one-way rope
+//   zip     Vāyu's dash to a perch, with a timed spring off it
+//   climb   up palace walls and gate towers
+//   wallrun along a wall met at a glance
+//   swim    the sea and the moats
+//   fly     the great leap across the ocean
+// The rope, release, flow and air-control rules follow the techniques of
+// swing city, retuned for a smaller, golden city and a much stronger hero.
+
+import * as THREE from 'three';
+import { clamp, smoothstep, lerp, damp } from '../core/math.js';
+import { heightAt, normalAt } from '../world/terrain.js';
+import { SEA } from '../world/layout.js';
+
+const G = 23.5;
+const UP = new THREE.Vector3(0, 1, 0);
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
+const _n = new THREE.Vector3();
+
+/** Spatial hash for anchor points so the search stays local. */
+export class AnchorIndex {
+  constructor(list, cell = 40) {
+    this.cell = cell;
+    this.map = new Map();
+    this.list = list;
+    for (const a of list) {
+      const k = this.key(Math.floor(a.x / cell), Math.floor(a.z / cell));
+      if (!this.map.has(k)) this.map.set(k, []);
+      this.map.get(k).push(a);
+    }
+  }
+  key(i, j) { return i * 92821 + j; }
+  near(x, z, r, out = []) {
+    out.length = 0;
+    const c = this.cell;
+    for (let i = Math.floor((x - r) / c); i <= Math.floor((x + r) / c); i++) {
+      for (let j = Math.floor((z - r) / c); j <= Math.floor((z + r) / c); j++) {
+        const l = this.map.get(this.key(i, j));
+        if (l) for (const a of l) out.push(a);
+      }
+    }
+    return out;
+  }
+}
+
+export class Motor {
+  constructor(world) {
+    this.world = world;
+    this.collider = world.collider;
+    this.anchors = new AnchorIndex(world.anchors);
+    this.perches = world.roofs;
+    this.pos = new THREE.Vector3();
+    this.vel = new THREE.Vector3();
+    this.heading = 0; // facing yaw
+    this.mode = 'ground';
+    this.age = 0; // time in mode
+    this.size = 1; // 0.4 cat-sized, 1 normal, up to 4 colossal
+    this.sizeTarget = 1;
+    this.flow = 0;
+    this.tension = 0;
+    this.anchor = null;
+    this.ropeLen = 0;
+    this.hang = 0;
+    this.releaseQuality = 0;
+    this.zipCharges = 2;
+    this.zip = null;
+    this.charge = 0; // leap charge 0..1
+    this.grounded = false;
+    this.groundNormal = new THREE.Vector3(0, 1, 0);
+    this.wall = null;
+    this.impact = 0;
+    this.event = null; // last one-shot event for audio/fx: catch, release, land, zip, spring, splash
+    this.events = [];
+    this.coyote = 0;
+    this.jumpBuffer = 0;
+    this.recast = 0;
+    this.skid = 0;
+    this.roll = 0;
+    this.canFly = false;
+    this.flying = false;
+    this.flightBoost = 0;
+    this.shadowGrabbed = 0;
+    this.pull = null; // { yaw, pitch, rad, t } scripted pulls (Simhika)
+    this.contacts = [];
+    this.lastAnchor = null;
+    this.waterY = -Infinity;
+    this.airTime = 0;
+    this.clearance = 0;
+    this.speed = 0;
+    this.locked = false;
+    this.strike = 0;
+    this.strikeCool = 0;
+  }
+
+  get radius() { return 0.42 * this.size; }
+  get height() { return 1.95 * this.size; }
+
+  emit(name, k = 1) { this.events.push({ name, k }); }
+
+  place(p, yaw = 0) {
+    this.pos.copy(p);
+    this.vel.set(0, 0, 0);
+    this.heading = yaw;
+    this.setMode('air');
+    this.anchor = null;
+    this.zip = null;
+    this.flow = 0;
+    this.flying = false;
+  }
+
+  setMode(m) {
+    if (this.mode !== m) { this.mode = m; this.age = 0; }
+  }
+
+  groundAt(x, z, y) {
+    return Math.max(heightAt(x, z), this.collider.floorAt(x, z, y));
+  }
+
+  waterAt(x, z) {
+    let w = SEA;
+    for (const m of this.world.moats) {
+      const r = Math.hypot(x, z);
+      if (r > m.r0 && r < m.r1) w = Math.max(w, m.y);
+    }
+    for (const p of this.world.pools) if (Math.hypot(x - p.x, z - p.z) < p.r) w = Math.max(w, p.y);
+    return w;
+  }
+
+  /**
+   * Advance one fixed tick. `intent` = { move: {x,y} camera-relative,
+   * camYaw, camPitch, held, pressed, released }.
+   */
+  step(dt, I) {
+    this.age += dt;
+    this.events.length = 0;
+    this.recast = Math.max(0, this.recast - dt);
+    this.strikeCool = Math.max(0, this.strikeCool - dt);
+    this.size = damp(this.size, this.sizeTarget, 6, dt);
+    if (this.locked) { this.vel.set(0, 0, 0); return; }
+
+    // Desired direction in world space from the camera-relative stick.
+    // Camera forward is (-sin yaw, -cos yaw) in three.js convention.
+    const fx = -Math.sin(I.camYaw), fz = -Math.cos(I.camYaw);
+    const rx = Math.cos(I.camYaw), rz = -Math.sin(I.camYaw);
+    const wx = fx * I.move.y + rx * I.move.x;
+    const wz = fz * I.move.y + rz * I.move.x;
+    const wishLen = Math.min(1, Math.hypot(wx, wz));
+    I.wish = { x: wx, z: wz, len: wishLen };
+
+    if (I.pressed.jump) this.jumpBuffer = 0.14;
+    else this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+
+    // Strike with the mace (the "iron bar" of the book).
+    if (I.pressed.act && this.strikeCool <= 0) {
+      this.strike = 0.35;
+      this.strikeCool = 0.45;
+      this.emit('strike');
+    }
+    this.strike = Math.max(0, this.strike - dt);
+
+    // Water.
+    this.waterY = this.waterAt(this.pos.x, this.pos.z);
+    if (this.mode !== 'fly' && this.pos.y < this.waterY - 0.9 * this.size && this.mode !== 'swim') {
+      this.dropLine();
+      this.setMode('swim');
+      this.emit('splash', clamp(-this.vel.y / 30, 0.2, 1));
+      this.vel.multiplyScalar(0.35);
+    }
+
+    switch (this.mode) {
+      case 'ground': this.stepGround(dt, I); break;
+      case 'air': this.stepAir(dt, I); break;
+      case 'swing': this.stepSwing(dt, I); break;
+      case 'zip': this.stepZip(dt, I); break;
+      case 'climb': this.stepClimb(dt, I); break;
+      case 'wallrun': this.stepWallRun(dt, I); break;
+      case 'swim': this.stepSwim(dt, I); break;
+      case 'fly': this.stepFly(dt, I); break;
+    }
+
+    // Scripted pulls (a demoness seizing your shadow).
+    if (this.pull) {
+      const pl = this.pull;
+      _a.set(pl.x - this.pos.x, pl.y - this.pos.y, pl.z - this.pos.z);
+      const d = _a.length();
+      if (d > 0.1) this.vel.addScaledVector(_a.normalize(), pl.force * dt);
+      this.vel.multiplyScalar(1 - pl.drag * dt);
+    }
+
+    this.integrate(dt, I);
+    this.speed = this.vel.length();
+    // Facing follows horizontal travel.
+    const hs = Math.hypot(this.vel.x, this.vel.z);
+    if (this.mode === 'climb' && this.wall) {
+      this.heading = Math.atan2(-this.wall.nx, -this.wall.nz);
+    } else if (hs > 0.6) {
+      const target = Math.atan2(this.vel.x, this.vel.z);
+      let d = target - this.heading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.heading += d * Math.min(1, dt * (this.mode === 'ground' ? 14 : 6));
+    } else if (wishLen > 0.1 && this.mode === 'ground') {
+      this.heading = Math.atan2(wx, wz);
+    }
+  }
+
+  // ---------------- ground ----------------
+  stepGround(dt, I) {
+    const W = I.wish;
+    const sprint = I.held.sprint;
+    const walk = I.held.walk;
+    const sz = Math.sqrt(this.size);
+    const top = (walk ? 2.6 : sprint ? 19 : 8.5) * sz;
+    const want = _a.set(W.x, 0, W.z).multiplyScalar(top * (W.len > 0.05 ? 1 : 0));
+    const hv = _b.set(this.vel.x, 0, this.vel.z);
+    if (this.skid > 0) {
+      this.skid -= dt;
+      const speed = hv.length();
+      const brake = this.roll > 0 ? 26 : 34;
+      const ns = Math.max(0, speed - brake * dt);
+      if (speed > 0.01) hv.multiplyScalar(ns / speed);
+      // A lean of the stick bends the slide.
+      if (W.len > 0.1 && speed > 1) {
+        const ang = Math.atan2(W.x, W.z) - Math.atan2(hv.x, hv.z);
+        const turn = clamp(Math.atan2(Math.sin(ang), Math.cos(ang)), -1.7 * dt, 1.7 * dt);
+        hv.applyAxisAngle(UP, turn);
+      }
+      this.roll = Math.max(0, this.roll - dt);
+    } else {
+      const accel = sprint ? 70 : 42;
+      _c.copy(want).sub(hv);
+      const l = _c.length();
+      const maxd = (W.len > 0.05 ? accel : Math.max(44, Math.min(146, 8.3 * hv.length()))) * dt;
+      if (l > maxd) _c.multiplyScalar(maxd / l);
+      hv.add(_c);
+    }
+    this.vel.x = hv.x; this.vel.z = hv.z;
+    this.vel.y = -2; // stick to the ground
+
+    // The leap of the son of the wind: hold jump while standing to charge.
+    if (I.held.jump && hv.length() < 3 && this.age > 0.05) {
+      this.charge = Math.min(1, this.charge + dt / 0.9);
+    }
+    const jumpNow = (I.released.jump && this.charge > 0.25) || (this.jumpBuffer > 0 && hv.length() >= 3) || (I.released.jump && this.charge <= 0.25 && this.charge > 0);
+    if (jumpNow) {
+      const c = this.charge;
+      const run = hv.length() > 10;
+      let vy = (run ? 21 : 18.5) * sz;
+      const fwd = _d.set(Math.sin(this.heading), 0, Math.cos(this.heading));
+      if (c > 0.25) {
+        // A charged leap: up to a 40 m/s launch with a forward throw.
+        vy = lerp(22, 44, smoothstep(0.25, 1, c)) * sz;
+        const throwF = lerp(8, 30, smoothstep(0.25, 1, c));
+        const d = W.len > 0.1 ? _c.set(W.x, 0, W.z).normalize() : fwd;
+        this.vel.x += d.x * throwF; this.vel.z += d.z * throwF;
+        this.emit('leap', c);
+        if (c > 0.95 && this.canFly) {
+          // The great leap goes where the player is looking.
+          this.startFlight(W.len > 0.1 ? d : _c.set(-Math.sin(I.camYaw), 0, -Math.cos(I.camYaw)));
+          this.charge = 0;
+          this.jumpBuffer = 0;
+          return;
+        }
+      } else {
+        this.emit('jump');
+      }
+      this.vel.y = vy;
+      this.charge = 0;
+      this.jumpBuffer = 0;
+      this.setMode('air');
+      this.grounded = false;
+      return;
+    }
+    if (!I.held.jump) this.charge = 0;
+
+    // Tail swing straight from the ground, if something high is near.
+    if (I.held.swing && this.recast <= 0) this.tryCatch(I, true);
+
+    // Walk off an edge: coyote time, then air.
+    if (!this.grounded) {
+      this.coyote += dt;
+      if (this.coyote > 0.11) this.setMode('air');
+    } else this.coyote = 0;
+  }
+
+  // ---------------- air ----------------
+  stepAir(dt, I) {
+    this.airTime += dt;
+    const W = I.wish;
+    const hs = Math.hypot(this.vel.x, this.vel.z);
+    // Gravity, with the floating crest after a good release.
+    const hangK = this.hang > 0 ? this.releaseQuality * (1 - smoothstep(1.5, 7.5, Math.abs(this.vel.y))) : 0;
+    this.hang = Math.max(0, this.hang - dt);
+    let g = G * (1 - 0.5 * hangK);
+    if (I.held.dive) { g *= 2.15; this.vel.y -= Math.min(190 * dt, Math.max(0, this.vel.y + 108) * dt * 2); }
+    // Drag to terminal.
+    const term = I.held.dive ? 108 : 95;
+    const drag = clamp((this.vel.y * this.vel.y - 900) / (term * term - 900), 0, 1);
+    if (this.vel.y < -30) g *= 1 - drag;
+    this.vel.y -= g * dt;
+
+    // Air control: steer a hop like a stride, but only bend a fast flight.
+    const carry = smoothstep(9, 17, hs);
+    if (W.len > 0.05) {
+      const want = _a.set(W.x, 0, W.z).multiplyScalar(Math.max(8, hs));
+      _b.set(this.vel.x, 0, this.vel.z);
+      _c.copy(want).sub(_b);
+      const lim = dt * W.len * (1 - carry) * 26;
+      if (_c.length() > lim) _c.setLength(lim);
+      this.vel.x += _c.x; this.vel.z += _c.z;
+      if (carry > 0 && hs > 1) {
+        const ang = Math.atan2(W.x, W.z) - Math.atan2(this.vel.x, this.vel.z);
+        const turn = clamp(Math.atan2(Math.sin(ang), Math.cos(ang)), -1, 1) * Math.min(0.85, 14 / hs) * W.len * dt * carry * 3;
+        _b.set(this.vel.x, 0, this.vel.z).applyAxisAngle(UP, turn);
+        this.vel.x = _b.x; this.vel.z = _b.z;
+      }
+      // Lean forward on a long fall: trade drop for distance.
+      if (this.vel.y < -15 && this.clearance > 50) {
+        const drive = 9 * dt;
+        const vy2 = this.vel.y * this.vel.y - drive * (2 * hs + drive);
+        if (vy2 > 0) {
+          this.vel.y = -Math.sqrt(vy2);
+          const f = (hs + drive) / Math.max(hs, 0.01);
+          this.vel.x *= f; this.vel.z *= f;
+        }
+      }
+    }
+    this.capPace(dt);
+    this.flow = Math.max(0, this.flow - (this.airTime > 3.2 ? 0.22 : 0) * dt);
+
+    // Catch a line.
+    if (I.held.swing && this.recast <= 0) this.tryCatch(I, false);
+    // Jump in mid-air: Vāyu's dash, or the great flight.
+    if (this.jumpBuffer > 0 && this.mode === 'air' && this.airTime > 0.12) {
+      if (this.canFly && I.held.sprint) {
+        this.startFlight(_a.set(Math.sin(this.heading), 0, Math.cos(this.heading)));
+      } else if (this.zipCharges > 0) {
+        this.startZip(I);
+      }
+      this.jumpBuffer = 0;
+    }
+  }
+
+  capPace(dt) {
+    const hs = Math.hypot(this.vel.x, this.vel.z);
+    const limit = 36 + 26 * this.flow;
+    if (hs > limit) {
+      const ns = Math.max(limit, hs - 8 * dt);
+      this.vel.x *= ns / hs; this.vel.z *= ns / hs;
+    }
+    if (this.vel.length() > 120) this.vel.setLength(120);
+  }
+
+  // ---------------- tail swing ----------------
+  shoulder(out) {
+    return out.set(this.pos.x, this.pos.y + 1.4 * this.size, this.pos.z);
+  }
+
+  /** Scored anchor search: no aim ray, a predicted ideal point instead. */
+  findAnchor(I, fromGround) {
+    const s = Math.min(50, Math.hypot(this.vel.x, this.vel.z));
+    const sh = this.shoulder(_a);
+    // Aim: the view direction, flattened, biased by stick.
+    let ax = -Math.sin(I.camYaw), az = -Math.cos(I.camYaw);
+    if (I.wish.len > 0.2) { ax = ax * 0.4 + I.wish.x * 0.6; az = az * 0.4 + I.wish.z * 0.6; }
+    if (s > 8) {
+      const vx = this.vel.x / s, vz = this.vel.z / s;
+      ax = ax * 0.6 + vx * 0.4; az = az * 0.6 + vz * 0.4;
+    }
+    const al = Math.hypot(ax, az) || 1;
+    ax /= al; az /= al;
+    const pitch = clamp(I.camPitch, -0.9, 0.9);
+    const run = 16 + 0.45 * s - 4 * pitch;
+    const width = 6 + 0.04 * s;
+    const lift = 16 + 0.18 * s + 8 * pitch + (fromGround ? -4 : 0);
+    const reach = 72 + 0.36 * s;
+    const list = this.anchors.near(sh.x + ax * run * 0.6, sh.z + az * run * 0.6, reach, this._near || (this._near = []));
+    let best = null, bestCost = Infinity;
+    const cands = [];
+    for (const a of list) {
+      const dx = a.x - sh.x, dy = a.y - sh.y, dz = a.z - sh.z;
+      const ahead = dx * ax + dz * az;
+      const across = -dx * az + dz * ax;
+      const hd = Math.hypot(dx, dz);
+      const d = Math.hypot(hd, dy);
+      if (ahead < -6 || dy < 4 || d < 6 || d > reach) continue;
+      if (this.vel.y < -12 && this.clearance > 30 && dy < Math.max(10, 0.5 * Math.abs(across))) continue;
+      const sq = (x) => x * x;
+      let cost = sq((ahead - run) / 14) + sq((Math.abs(across) - width) / 11) + sq((dy - lift) / 18)
+        + sq(Math.max(0, 7 - ahead) / 6) + sq(Math.max(0, hd - 1.2 * dy) / 18);
+      if (this.lastAnchor) {
+        const ld = (a.x - this.lastAnchor.x) ** 2 + (a.y - this.lastAnchor.y) ** 2 + (a.z - this.lastAnchor.z) ** 2;
+        cost += 3 * Math.max(0, 1 - ld / 144);
+      }
+      if (a.kind === 'tree') cost += 0.15;
+      cands.push({ a, cost });
+    }
+    cands.sort((p, q) => p.cost - q.cost);
+    for (let i = 0; i < Math.min(10, cands.length); i++) {
+      const { a, cost } = cands[i];
+      if (cost >= bestCost) break;
+      // Line of sight to just short of the anchor.
+      const dx = a.x - sh.x, dy = a.y - sh.y, dz = a.z - sh.z;
+      const d = Math.hypot(dx, dy, dz);
+      const hit = this.collider.raycast(sh.x, sh.y, sh.z, dx / d, dy / d, dz / d, d - 2.2);
+      if (hit) continue;
+      // A short forecast: penalise lines that swing you into a wall or the ground.
+      const fc = this.forecast(a);
+      const total = cost + fc;
+      if (total < bestCost) { bestCost = total; best = a; }
+    }
+    return best;
+  }
+
+  forecast(a) {
+    const p = _b.copy(this.pos);
+    const v = _c.copy(this.vel);
+    const L = Math.hypot(a.x - p.x, a.y - p.y - 1.4, a.z - p.z);
+    let cost = 0;
+    const dt = 0.19;
+    for (let i = 0; i < 6; i++) {
+      v.y -= G * dt;
+      p.addScaledVector(v, dt);
+      _d.set(a.x - p.x, a.y - p.y - 1.4, a.z - p.z);
+      const d = _d.length();
+      if (d > L) {
+        _d.normalize();
+        p.addScaledVector(_d, d - L);
+        const r = v.dot(_d);
+        if (r < 0) v.addScaledVector(_d, -r);
+      }
+      const gy = heightAt(p.x, p.z);
+      if (p.y < gy + 0.5) { cost += 15 * (1 - 0.114 * i); break; }
+      const hit = this.collider.raycast(p.x, p.y + 1, p.z, v.x / (v.length() + 1e-6), v.y / (v.length() + 1e-6), v.z / (v.length() + 1e-6), Math.min(4, v.length() * dt));
+      if (hit) { cost += 12 * (1 - 0.114 * i); break; }
+    }
+    return cost;
+  }
+
+  tryCatch(I, fromGround) {
+    const a = this.findAnchor(I, fromGround);
+    if (!a) return false;
+    this.anchor = a;
+    const sh = this.shoulder(_a);
+    this.ropeLen = sh.distanceTo(_b.set(a.x, a.y, a.z));
+    this.setMode('swing');
+    this.tension = 0;
+    this.peak = 0;
+    this.airTime = 0;
+    this.zipCharges = 2;
+    this.emit('catch', clamp(this.speed / 50, 0.2, 1));
+    if (fromGround) this.vel.y = Math.max(this.vel.y, 9);
+    return true;
+  }
+
+  dropLine() {
+    if (this.anchor) this.lastAnchor = this.anchor;
+    this.anchor = null;
+  }
+
+  stepSwing(dt, I) {
+    const a = this.anchor;
+    const sh = this.shoulder(_a);
+    const axis = _b.set(a.x - sh.x, a.y - sh.y, a.z - sh.z);
+    const dist = axis.length();
+    axis.divideScalar(dist);
+    // The line breaks if we pass above it or come too close.
+    if (dist < 3.5 || a.y < sh.y - 0.5) { this.release(I, false); return; }
+    if (!I.held.swing) { this.release(I, true); return; }
+
+    const taut = smoothstep(0.03, 0.14, this.age);
+    const v = this.vel;
+    const hs = Math.hypot(v.x, v.z);
+    const W = I.wish;
+    // Gravity, heavier on the way down.
+    const down = v.y < 0;
+    v.y -= G * dt;
+    if (down) v.y -= G * (0.5 + 0.25 * this.flow) * taut * dt;
+    // Pump: a push along the swing plane on the first pass.
+    const help = 1 - smoothstep(0.9, 2.5, this.age);
+    const tx = W.len > 0.1 ? W.x : Math.sin(this.heading), tz = W.len > 0.1 ? W.z : Math.cos(this.heading);
+    _c.set(tx, 0, tz).normalize();
+    _c.addScaledVector(axis, -_c.dot(axis)).normalize();
+    const power = (I.held.sprint ? 6 : 4) + 15 * (1 - smoothstep(13, I.held.sprint ? 40 : 35, hs));
+    v.addScaledVector(_c, power * help * taut * dt);
+    // Steer on the line: rotate horizontal velocity toward the stick.
+    if (W.len > 0.1 && hs > 2) {
+      const ang = Math.atan2(W.x, W.z) - Math.atan2(v.x, v.z);
+      const d = Math.atan2(Math.sin(ang), Math.cos(ang));
+      const cap = 1.05 + 0.75 * this.tension;
+      const turn = clamp(d * 6, -cap, cap) * W.len * dt;
+      _d.set(v.x, 0, v.z).applyAxisAngle(UP, turn);
+      v.x = _d.x; v.z = _d.z;
+    }
+    // Reel in near the ground.
+    const ground = this.groundAt(this.pos.x + v.x * 0.5, this.pos.z + v.z * 0.5, this.pos.y + 1);
+    const margin = this.pos.y + v.y * 0.52 - ground;
+    let reel = 0;
+    if (margin < 4.6) reel = clamp((4.6 - margin) * 8, 0, 31);
+    if (I.held.sprint) reel += 1.8;
+    this.ropeLen = Math.max(3, Math.min(this.ropeLen, dist) - reel * dt);
+
+    // The constraint: inward-only, predictive, capped.
+    const radial = v.dot(axis);
+    const side2 = Math.max(0, v.lengthSq() - radial * radial);
+    const radius = Math.sqrt(Math.max(0.01, this.ropeLen * this.ropeLen - side2 * dt * dt));
+    const fast = smoothstep(51, 80, this.speed);
+    const base = Math.min(I.held.sprint ? 175 : 150, 84 + side2 / dist);
+    const cap = base + fast * (260 + side2 / dist - base);
+    // radial > 0 means moving toward the anchor. Predict next step's distance
+    // and add just enough inward velocity to stay on the sphere.
+    const pull = clamp((dist - radius) / dt - radial, 0, dt * cap) * taut;
+    v.addScaledVector(axis, pull);
+    // Feed some absorbed energy back along the tangent on fast catches.
+    if (fast > 0 && pull > 0) {
+      _d.copy(v).addScaledVector(axis, -v.dot(axis));
+      const along = _d.length();
+      if (along > 0.1) {
+        const work = -pull * (2 * radial + pull);
+        const gain = Math.min(dt * 340, Math.max(0, Math.sqrt(Math.max(0, along * along + 0.9 * fast * Math.max(0, work))) - along));
+        v.addScaledVector(_d.normalize(), gain);
+      }
+    }
+    const tns = clamp((pull / dt + reel) * 0.022, 0, 1);
+    this.tension = damp(this.tension, tns, 14, dt);
+    this.peak = Math.max(this.peak * Math.exp(-1.4 * dt), this.tension);
+    this.capPace(dt);
+  }
+
+  /** Graded release: early throws you forward, late throws you up. */
+  release(I, manual) {
+    const v = this.vel;
+    const hs = Math.hypot(v.x, v.z);
+    const angle = Math.atan2(v.y, hs);
+    const loaded = smoothstep(0.1, 0.28, this.age) * smoothstep(0.08, 0.54, Math.max(this.tension, this.peak || 0)) * smoothstep(13, 31, this.speed) * smoothstep(8, 19, hs);
+    const timing = smoothstep(0.02, 0.2, angle) * (1 - 0.45 * smoothstep(0.8, 1.2, angle));
+    let quality = loaded * timing * (manual ? 1 : 0.55);
+    const late = smoothstep(0.16, 0.42, angle);
+    const rush = smoothstep(57, 97, this.speed);
+    const kick = quality * (2 + 0.1 * Math.min(this.speed, 60)) * (1 - 0.6 * late) * (1 - rush);
+    if (this.speed > 0.1) v.multiplyScalar((this.speed + kick) / this.speed);
+    // Tilt the flight upward a little.
+    const tilt = (0.04 + 0.29 * late) * loaded * smoothstep(-0.22, 0.195, angle);
+    if (tilt > 0 && hs > 1) {
+      const sp = Math.hypot(hs, v.y);
+      const na = Math.min(angle + tilt, 0.99 - 0.246 * rush);
+      const nh = Math.cos(na) * sp, nv = Math.sin(na) * sp;
+      v.x *= nh / hs; v.z *= nh / hs; v.y = nv;
+    }
+    this.flow = clamp(this.flow + (quality - 0.42) * 0.46, 0, manual ? 1 : 0.35);
+    this.releaseQuality = quality;
+    this.hang = 2.4;
+    this.recast = manual ? clamp((Math.max(0, v.y) + 8) / G, 0.22, 0.9) * (I.held.swing ? 1 : 0.3) : 0.15;
+    this.dropLine();
+    this.setMode('air');
+    this.airTime = 0;
+    this.emit('release', quality);
+  }
+
+  // ---------------- Vāyu's dash: zip to a perch ----------------
+  startZip(I) {
+    this.zipCharges--;
+    const hx = -Math.sin(I.camYaw), hz = -Math.cos(I.camYaw);
+    let best = null, bestCost = Infinity;
+    for (const r of this.perches) {
+      const dx = r.x - this.pos.x, dz = r.z - this.pos.z;
+      const ahead = dx * hx + dz * hz;
+      if (ahead < 9 || ahead > 70) continue;
+      const across = Math.abs(-dx * hz + dz * hx);
+      if (across > 2 + 0.25 * ahead + Math.min(r.w, r.d) * 0.4) continue;
+      const rise = r.y - this.pos.y;
+      if (rise < -(6 + 0.9 * ahead) || rise > 4 + 0.55 * ahead) continue;
+      const cost = 0.5 * across + 0.08 * ahead + 0.11 * Math.abs(rise + 4);
+      if (cost < bestCost) { bestCost = cost; best = r; }
+    }
+    const pace = clamp(Math.max(this.speed, 40) + 8, 48, 78);
+    if (best) {
+      // Aim for the near edge of the roof, a little inside.
+      const to = new THREE.Vector3(best.x, best.y + 0.2, best.z);
+      const dir = _a.set(to.x - this.pos.x, 0, to.z - this.pos.z);
+      const hd = dir.length();
+      const inset = Math.min(hd * 0.5, Math.min(best.w, best.d) * 0.3);
+      to.x -= (dir.x / hd) * inset * 0.5; to.z -= (dir.z / hd) * inset * 0.5;
+      this.zip = { to, pace, arrived: false, t: 0, press: -1, roof: best };
+    } else {
+      this.zip = { to: null, pace: clamp(Math.max(36, this.speed) + 6, 0, 66), dir: new THREE.Vector3(hx, 0.12, hz).normalize(), t: 0 };
+    }
+    this.setMode('zip');
+    this.emit('zip');
+  }
+
+  stepZip(dt, I) {
+    const z = this.zip;
+    z.t += dt;
+    if (!z.to) {
+      // A burst of wind along the view.
+      const surge = 1 + 0.32 * Math.sin((Math.PI * Math.min(z.t, 0.3)) / 0.3);
+      _a.copy(z.dir).multiplyScalar(z.pace * surge);
+      this.vel.lerp(_a, 1 - Math.exp(-26 * dt));
+      this.vel.y = damp(this.vel.y, 2.5, 10, dt);
+      if (z.t > 0.3) { this.releaseQuality = 0.45; this.hang = 1.2; this.setMode('air'); this.airTime = 0; }
+      return;
+    }
+    if (!z.arrived) {
+      _a.subVectors(z.to, this.pos);
+      const d = _a.length();
+      const lift = Math.min(d * 0.5, 1.3);
+      _a.y += lift;
+      _a.normalize().multiplyScalar(z.pace);
+      this.vel.lerp(_a, 1 - Math.exp(-20 * dt));
+      if (I.pressed.jump) z.press = z.t;
+      if (d < Math.max(2, z.pace * dt * 1.5) || z.t > 2.2) {
+        z.arrived = true;
+        z.arriveT = z.t;
+        this.pos.copy(z.to);
+        this.entry = this.vel.length();
+        this.vel.set(0, 0, 0);
+      }
+    } else {
+      this.vel.set(0, 0, 0);
+      const since = z.t - z.arriveT;
+      if (I.pressed.jump) z.press = z.t;
+      const pressedNear = z.press >= 0 && z.arriveT - z.press < 0.3;
+      if (pressedNear || (z.press >= z.arriveT && since < 0.3)) {
+        const q = pressedNear ? 1 - 0.5 * smoothstep(0.1, 0.3, z.arriveT - z.press) : 0.5 + 0.5 * (1 - since / 0.3);
+        this.spring(q, I);
+      } else if (since > 0.3) {
+        this.setMode('ground');
+        this.grounded = true;
+        this.zipCharges = 2;
+      }
+    }
+  }
+
+  spring(q, I) {
+    const pace = this.zip.pace;
+    const carry = clamp(Math.max(pace * (0.35 + 0.3 * q) + 10 + 14 * q, (this.entry || pace) * (0.9 + 0.25 * q)), 26, 70);
+    const hx = -Math.sin(I.camYaw), hz = -Math.cos(I.camYaw);
+    this.vel.set(hx * carry, 13 + 11 * q, hz * carry);
+    this.flow = clamp(this.flow + 0.25 * q, 0, 1);
+    this.releaseQuality = q;
+    this.hang = 2;
+    this.zipCharges = 2;
+    this.setMode('air');
+    this.airTime = 0;
+    this.emit('spring', q);
+  }
+
+  // ---------------- walls ----------------
+  stepClimb(dt, I) {
+    const w = this.wall;
+    if (!w) { this.setMode('air'); return; }
+    const rise = 7.8 + ((this.climbV0 ?? 7.8) - 7.8) * Math.exp(-1.18 * this.age);
+    const W = I.wish;
+    // Lateral input along the wall.
+    const ax = -w.nz, az = w.nx; // along the wall
+    const lat = (W.x * ax + W.z * az) * 6;
+    const into = -(W.x * w.nx + W.z * w.nz);
+    this.vel.set(ax * lat - w.nx * 2, into > -0.3 ? rise * Math.max(0.35, into + 0.3) * this.size ** 0.5 : -2, az * lat - w.nz * 2);
+    // Lost the wall?
+    if (this.age > 0.12 && !this.touchingWall) {
+      // Mantle over the top.
+      this.vel.set(-w.nx * 6, 9, -w.nz * 6);
+      this.setMode('air');
+      this.airTime = 0;
+      this.emit('mantle');
+      return;
+    }
+    if (this.jumpBuffer > 0) {
+      this.vel.set(w.nx * 10, 12.4, w.nz * 10);
+      this.jumpBuffer = 0;
+      this.setMode('air');
+      this.emit('jump');
+      return;
+    }
+    if (I.held.swing && this.recast <= 0) this.tryCatch(I, false);
+    if (into < -0.5 || I.held.dive) { this.vel.set(w.nx * 4, 0, w.nz * 4); this.setMode('air'); }
+  }
+
+  stepWallRun(dt, I) {
+    const w = this.wall;
+    if (!w || !this.touchingWall || this.age > 3) { this.setMode('air'); return; }
+    const ax = this.runDir.x, az = this.runDir.z;
+    this.runSpeed = Math.max(8, this.runSpeed - (1 + 0.05 * this.runSpeed) * dt);
+    this.vel.set(ax * this.runSpeed - w.nx * 1.5, damp(this.vel.y, -1.5, 3, dt), az * this.runSpeed - w.nz * 1.5);
+    if (this.jumpBuffer > 0) {
+      this.vel.set(ax * this.runSpeed + w.nx * 10, 14, az * this.runSpeed + w.nz * 10);
+      this.jumpBuffer = 0;
+      this.setMode('air');
+      this.airTime = 0;
+      this.emit('spring', 0.6);
+    }
+    if (I.held.swing && this.recast <= 0) this.tryCatch(I, false);
+  }
+
+  // ---------------- water ----------------
+  stepSwim(dt, I) {
+    const W = I.wish;
+    const surface = this.waterY - 0.75 * this.size;
+    this.vel.y = damp(this.vel.y, (surface - this.pos.y) * 4, 6, dt);
+    const sp = (I.held.sprint ? 8 : 5) * Math.sqrt(this.size);
+    this.vel.x = damp(this.vel.x, W.x * sp, 3, dt);
+    this.vel.z = damp(this.vel.z, W.z * sp, 3, dt);
+    if (this.jumpBuffer > 0) {
+      this.vel.y = 13;
+      this.jumpBuffer = 0;
+      this.setMode('air');
+      this.pos.y = Math.max(this.pos.y, this.waterY - 0.2);
+      this.emit('jump');
+    }
+    if (this.canFly && I.held.sprint && I.pressed.jump) this.startFlight(_a.set(Math.sin(this.heading), 0, Math.cos(this.heading)));
+    if (this.pos.y > this.waterY + 0.2) this.setMode('air');
+  }
+
+  // ---------------- the great leap ----------------
+  startFlight(dir) {
+    this.dropLine();
+    this.setMode('fly');
+    this.flying = true;
+    const sp = Math.max(this.speed, 55);
+    this.vel.set(dir.x * sp, 24, dir.z * sp);
+    this.emit('flight');
+  }
+
+  stepFly(dt, I) {
+    // Steer toward the view: the camera is the rudder.
+    const pitch = clamp(I.camPitch, -1, 1);
+    const yaw = I.camYaw;
+    const dx = -Math.sin(yaw) * Math.cos(pitch * 0.9), dy = -Math.sin(pitch * 0.9) * 1, dz = -Math.cos(yaw) * Math.cos(pitch * 0.9);
+    const want = _a.set(dx, dy, dz).normalize();
+    const W = I.wish;
+    if (W.len > 0.1) {
+      // The stick banks the flight sideways relative to the view.
+      _b.set(W.x, 0, W.z);
+      want.addScaledVector(_b, 0.35).normalize();
+    }
+    const sp = this.vel.length() || 1;
+    const dir = _c.copy(this.vel).divideScalar(sp);
+    const turn = Math.min(1, dt * 1.6);
+    dir.lerp(want, turn).normalize();
+    const boost = I.held.sprint ? 1 : 0;
+    this.flightBoost = damp(this.flightBoost, boost, 3, dt);
+    let target = 62 + 34 * this.flightBoost;
+    if (I.held.dive) target += 25;
+    // Climbing costs speed, diving earns it.
+    target -= dir.y * 18;
+    const ns = damp(sp, target, 1.2, dt);
+    this.vel.copy(dir).multiplyScalar(ns);
+    this.vel.y -= 3 * dt; // the wind holds him up
+    if (this.shadowGrabbed > 0) this.vel.multiplyScalar(1 - Math.min(0.9, this.shadowGrabbed) * dt * 3);
+    // Leaving flight: touching ground slowly, or the swing button.
+    if (I.pressed.swing) { this.flying = false; this.setMode('air'); this.airTime = 0; }
+  }
+
+  // ---------------- integration and collision ----------------
+  integrate(dt, I) {
+    const v = this.vel;
+    const steps = Math.min(8, Math.ceil((v.length() * dt) / (this.radius * 0.9)) || 1);
+    const h = dt / steps;
+    const r = this.radius;
+    const wasGrounded = this.grounded;
+    let ground = false;
+    let wallHit = null;
+    let impactV = 0;
+    for (let s = 0; s < steps; s++) {
+      this.pos.addScaledVector(v, h);
+      // Two spheres: feet and chest.
+      for (const off of [r, this.height - r]) {
+        _a.set(this.pos.x, this.pos.y + off, this.pos.z);
+        const cs = this.collider.resolveSphere(_a, r, this.contacts);
+        if (cs.length) {
+          this.pos.set(_a.x, _a.y - off, _a.z);
+          for (const c of cs) {
+            const vn = v.x * c.nx + v.y * c.ny + v.z * c.nz;
+            if (c.ny > 0.55) {
+              ground = true;
+              if (vn < 0) { impactV = Math.max(impactV, -vn); v.x -= c.nx * vn; v.y -= c.ny * vn; v.z -= c.nz * vn; }
+              this.groundNormal.set(c.nx, c.ny, c.nz);
+              this.groundTag = c.box.tag;
+              this.groundBox = c.box;
+            } else if (c.ny < -0.55) {
+              if (vn < 0) { v.y -= c.ny * vn; }
+            } else {
+              // Step up onto low ledges while on foot.
+              const top = c.box.cy + c.box.hy;
+              if ((wasGrounded || this.mode === 'ground') && top - this.pos.y < 0.65 * this.size && top > this.pos.y) {
+                this.pos.y = top + 0.02;
+                ground = true;
+                continue;
+              }
+              if (vn < 0) {
+                wallHit = { nx: c.nx, nz: c.nz, vn: -vn, box: c.box };
+                v.x -= c.nx * vn; v.z -= c.nz * vn;
+                if (this.mode === 'swing') { v.y -= c.ny * vn; }
+              } else if (!wallHit) wallHit = { nx: c.nx, nz: c.nz, vn: 0, box: c.box };
+            }
+          }
+        }
+      }
+      // Terrain.
+      const th = heightAt(this.pos.x, this.pos.z);
+      if (this.pos.y < th) {
+        normalAt(this.pos.x, this.pos.z, _n);
+        this.pos.y = th;
+        const vn = v.dot(_n);
+        if (vn < 0) { impactV = Math.max(impactV, -vn); v.addScaledVector(_n, -vn); }
+        ground = true;
+        this.groundNormal.copy(_n);
+        this.groundTag = 'earth';
+        this.groundBox = null;
+      }
+    }
+    this.touchingWall = !!wallHit;
+    if (wallHit) this.wall = wallHit;
+    this.clearance = this.pos.y - this.groundAt(this.pos.x + v.x * 0.3, this.pos.z + v.z * 0.3, this.pos.y);
+
+    // Mode transitions on contact.
+    if (ground && this.mode !== 'ground' && this.mode !== 'swim' && !(this.mode === 'zip' && this.zip && !this.zip.arrived && this.zip.to) && this.mode !== 'climb') {
+      const hs = Math.hypot(v.x, v.z);
+      if (this.mode === 'fly' && hs > 25 && this.pos.y > this.waterY + 3) {
+        // Skim and pull up rather than land at full flight speed.
+        v.y = Math.max(v.y, 8);
+      } else if (this.mode !== 'swing' || this.age > 0.2) {
+        if (this.mode === 'swing') this.dropLine();
+        this.flying = false;
+        this.impact = impactV;
+        if (hs > 24) { this.roll = 0.66; this.skid = 0.66; this.emit('roll', clamp(hs / 50, 0, 1)); }
+        else if (hs > 12.5) { this.skid = 0.38; this.emit('skid', clamp(hs / 30, 0, 1)); }
+        this.emit('land', clamp(impactV / 30, 0, 1));
+        this.setMode('ground');
+        this.zipCharges = 2;
+        this.airTime = 0;
+        this.flow = Math.max(0, this.flow - 0.3);
+      }
+    }
+    this.grounded = ground;
+    if (this.mode === 'ground' && !ground) {
+      // Keep coyote time running in stepGround.
+    }
+
+    // Wall interactions from the air.
+    if (wallHit && (this.mode === 'air' || this.mode === 'ground') && !this.flying) {
+      const into = I.wish ? -(I.wish.x * wallHit.nx + I.wish.z * wallHit.nz) : 0;
+      const hv = Math.hypot(this.vel.x, this.vel.z) + wallHit.vn;
+      const tall = (wallHit.box.cy + wallHit.box.hy) - this.pos.y > 2.5;
+      if (into > 0.6 && tall && (this.mode === 'air' || hv > 2)) {
+        this.climbV0 = clamp(0.9 * wallHit.vn + 0.55 * Math.max(0, this.vel.y), 7.8, 30);
+        this.setMode('climb');
+        this.emit('grab');
+      } else if (this.mode === 'air' && tall && into > -0.1 && into < 0.6) {
+        // Glancing contact: run along it.
+        const ax = -wallHit.nz, az = wallHit.nx;
+        const along = this.vel.x * ax + this.vel.z * az;
+        if (Math.abs(along) > 6 && Math.abs(along) < 34) {
+          const sgn = Math.sign(along);
+          this.runDir = { x: ax * sgn, z: az * sgn };
+          this.runSpeed = clamp(Math.abs(along), 8, 30);
+          this.setMode('wallrun');
+          this.emit('grab');
+        }
+      }
+    }
+  }
+}

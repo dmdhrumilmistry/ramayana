@@ -1,0 +1,120 @@
+// A sprung chase camera. Intent (yaw, pitch, zoom) belongs to the player;
+// the rendered angle adds the camera's own moods on top: the boom stretches
+// with speed, the lens widens in flight, the view banks into turns, comes
+// round behind the travel when left alone, and never sinks into a wall.
+
+import * as THREE from 'three';
+import { clamp, damp, smoothstep, angleDelta } from '../core/math.js';
+import { heightAt } from '../world/terrain.js';
+
+export class ChaseCam {
+  constructor(camera, collider) {
+    this.cam = camera;
+    this.collider = collider;
+    this.yaw = Math.PI;
+    this.pitch = 0.18;
+    this.zoom = 6;
+    this.arm = 6;
+    this.fov = 55;
+    this.roll = 0;
+    this.rest = 0;
+    this.pivot = new THREE.Vector3();
+    this.shake = 0;
+    this.face = null; // { yaw, t } a timed turn toward a target
+    this.cut = true;
+    this.cinematic = null; // { pos, look, t } overrides
+  }
+
+  faceTo(target, from) {
+    const yaw = Math.atan2(-(target.x - from.x), -(target.z - from.z));
+    this.face = { from: this.yaw, to: this.yaw + angleDelta(this.yaw, yaw), t: 0 };
+  }
+
+  update(dt, look, zoom, m) {
+    const flying = m.mode === 'fly';
+    if (Math.abs(look.x) + Math.abs(look.y) > 1e-5) this.rest = 0; else this.rest += dt;
+    this.yaw -= look.x;
+    this.pitch = clamp(this.pitch + look.y, -1.0, 1.25);
+    this.zoom = clamp(this.zoom + zoom * 0.6, 2.5, 14);
+
+    if (this.face) {
+      this.face.t += dt / 0.3;
+      const k = smoothstep(0, 1, this.face.t);
+      this.yaw = this.face.from + (this.face.to - this.face.from) * k;
+      if (this.face.t >= 1) this.face = null;
+      this.rest = 0;
+    }
+
+    const v = m.vel;
+    const hs = Math.hypot(v.x, v.z);
+    const speed = v.length();
+    const flight = smoothstep(4, 21, speed) * (m.mode === 'ground' ? 0.3 : 1);
+    const rush = smoothstep(35, 100, speed);
+
+    // Come round behind the travel when the player leaves the view alone.
+    if (!flying && this.rest > 0.9 && hs > 6 && m.mode !== 'climb') {
+      const behind = Math.atan2(-v.x, -v.z);
+      const d = angleDelta(this.yaw, behind);
+      this.yaw += clamp(d * 1.85, -1.42, 1.42) * smoothstep(0.9, 1.9, this.rest) * smoothstep(6, 18, hs) * dt;
+    }
+    // In the air, tip the view with the fall.
+    if (!flying && this.rest > 0.8 && m.mode !== 'ground') {
+      const want = 0.22 + 0.3 * clamp(-v.y / 29, -0.78, 1);
+      this.pitch = damp(this.pitch, want, 1.6 * flight, dt);
+    }
+
+    // Pivot: the chest, lagging a little so steps and catches don't jolt.
+    const s = m.size;
+    const target = new THREE.Vector3(m.pos.x, m.pos.y + 1.55 * s, m.pos.z);
+    if (this.cut) { this.pivot.copy(target); this.cut = false; }
+    const lag = 1 - Math.exp(-dt * (16 + 14 * flight));
+    this.pivot.lerp(target, lag);
+
+    // Boom length: longer with speed and with size.
+    const want = (this.zoom + 2.2 * flight + 3 * rush + (flying ? 5 : 0)) * Math.max(0.55, Math.pow(s, 0.85));
+    // Collision: pull in to just short of whatever is between.
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const dir = new THREE.Vector3(Math.sin(this.yaw) * cp, sp, Math.cos(this.yaw) * cp);
+    const hit = this.collider.raycast(this.pivot.x, this.pivot.y, this.pivot.z, dir.x, dir.y, dir.z, want + 0.5);
+    let limit = want;
+    if (hit) limit = Math.max(1.1, hit.t - 0.45);
+    if (limit < this.arm) this.arm = damp(this.arm, limit, 30, dt);
+    else this.arm = damp(this.arm, limit, 3.5, dt);
+    if (hit && this.arm > limit) this.arm = limit;
+
+    const eye = this.pivot.clone().addScaledVector(dir, this.arm);
+    // Shoulder offset.
+    const side = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    eye.addScaledVector(side, 0.45 * Math.min(1, s));
+    const gy = heightAt(eye.x, eye.z) + 0.6;
+    if (eye.y < gy) eye.y = gy;
+    if (eye.y < 0.6 && m.pos.y > -0.5) eye.y = 0.6; // never below the sea surface
+
+    // Lens and bank.
+    const lateral = m.mode === 'swing' || flying ? clamp(-angleDelta(Math.atan2(v.x, v.z), this.yaw + Math.PI) * hs / 20, -1, 1) : 0;
+    this.roll = damp(this.roll, clamp(-0.09 * flight * lateral, -0.14, 0.14), 6, dt);
+    const fov = 52 + 8 * flight + 12 * rush + 4 * (m.tension || 0) + (flying ? 6 : 0);
+    this.fov = damp(this.fov, fov, 6, dt);
+
+    this.shake = Math.max(0, this.shake - dt * 2.5);
+    const sh = this.shake * this.shake;
+    const t = performance.now() / 1000;
+
+    const cam = this.cam;
+    if (this.cinematic) {
+      const c = this.cinematic;
+      c.t = (c.t || 0) + dt;
+      cam.position.lerp(c.pos, 1 - Math.exp(-dt * (c.rate || 2)));
+      cam.lookAt(c.look);
+      cam.fov = damp(cam.fov, c.fov || 50, 3, dt);
+      cam.updateProjectionMatrix();
+      return;
+    }
+    cam.position.copy(eye);
+    cam.position.x += Math.sin(t * 37) * sh * 0.4;
+    cam.position.y += Math.sin(t * 41 + 1) * sh * 0.4;
+    cam.rotation.set(-this.pitch + 0.06, this.yaw, this.roll, 'YXZ');
+    cam.fov = this.fov;
+    cam.updateProjectionMatrix();
+  }
+}

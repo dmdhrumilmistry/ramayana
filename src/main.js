@@ -1,0 +1,508 @@
+// Sundara: Hanumān's Leap. Boot, world, cast, the fixed-step loop.
+
+import * as THREE from 'three';
+import { U, lighting, setHour } from './render/look.js';
+import { makeSky } from './render/sky.js';
+import { makeMaterials } from './render/paint.js';
+import { Post } from './render/post.js';
+import { makeWater, bakeHeightTexture } from './render/water.js';
+import { buildTerrain, heightAt } from './world/terrain.js';
+import { buildWorld, buildMoatWater, lotuses, natureMaterials } from './world/lanka.js';
+import { Input } from './core/input.js';
+import { clamp, damp, smoothstep } from './core/math.js';
+import { Motor } from './player/motor.js';
+import { ChaseCam } from './player/camera.js';
+import { Character, Tail, loadGLB } from './player/character.js';
+import { Particles, makeFlecks } from './fx/particles.js';
+import { Audio } from './audio/audio.js';
+import { Hud } from './ui/hud.js';
+import { Cast } from './game/npcs.js';
+import { Fire } from './game/fire.js';
+import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
+import { Story, CHAPTERS } from './game/story.js';
+import { paint } from './render/paint.js';
+
+const canvas = document.getElementById('game');
+const hud = new Hud(document.getElementById('ui'));
+const params = new URLSearchParams(location.search);
+const coarse = matchMedia('(pointer: coarse)').matches;
+const QUALITY = {
+  high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4 },
+  medium: { ratio: 1, shadow: 1536, terrain: 0.75, samples: 2 },
+  low: { ratio: 0.75, shadow: 1024, terrain: 0.5, samples: 0 },
+};
+let qualityName = params.get('q') || localStorage.getItem('sundara.quality') || (coarse ? 'medium' : 'high');
+if (!QUALITY[qualityName]) qualityName = 'high';
+const Qs = QUALITY[qualityName];
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+const unlocked = () => Number(localStorage.getItem('sundara.unlocked') || 0);
+
+let startChapter = null;
+hud.title({ onPlay: (i) => { startChapter = i; tryStart(); }, chapters: CHAPTERS, unlocked: unlocked() });
+
+// ------------------------------------------------------------------ boot
+const g = { hud, flags: {}, sizes: [1], hour: 0.3, hourTarget: 0.3, hourRate: 0, ev: {}, pressed: {}, flash: 0, seen: 0, dt: 1 / 60 };
+let ready = false;
+
+async function boot() {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, Qs.ratio));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.NoToneMapping;
+  g.renderer = renderer;
+  const scene = (g.scene = new THREE.Scene());
+  const camera = (g.camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.25, 14000));
+  const post = (g.post = new Post(renderer, { samples: Qs.samples }));
+
+  // Characters load while the world builds.
+  const base = import.meta.env.BASE_URL + 'characters/';
+  const kinds = ['hanuman', 'sita', 'ravana', 'guard', 'rakshasi'];
+  const models = {};
+  const modelsReady = Promise.all(kinds.map((k) => loadGLB(base + k + '.glb').then((m) => (models[k] = m), () => (models[k] = null))));
+
+  hud.progress(0.05, 'Painting the sky…');
+  await nextFrame();
+  const sky = makeSky();
+  scene.add(sky);
+
+  hud.progress(0.12, 'Raising Trikuta and Mahendra…');
+  await nextFrame();
+  scene.add(buildTerrain(Qs.terrain));
+
+  hud.progress(0.3, 'Building Lanka…');
+  await nextFrame();
+  const mats = natureMaterials(makeMaterials());
+  const world = (g.world = buildWorld(mats));
+  scene.add(world.group);
+  g.P = world.places;
+
+  hud.progress(0.62, 'Filling the ocean…');
+  await nextFrame();
+  const heightTex = bakeHeightTexture(coarse ? 512 : 768);
+  const ocean = makeWater({ level: 0, heightTex });
+  scene.add(ocean);
+  // A calm far sea out to the horizon, under the near waves.
+  const farSea = makeWater({ level: -1.2, size: 40000, seg: 80, amp: 0, heightTex });
+  farSea.renderOrder = -1;
+  scene.add(farSea);
+  scene.add(buildMoatWater(world.moats, world.pools, (geo, y) => {
+    const m = makeWater({ level: y, size: 1, seg: 1, heightTex, still: true });
+    m.geometry.dispose();
+    m.geometry = geo;
+    return m;
+  }));
+  scene.add(lotuses(world.moats, world.pools, mats));
+
+  hud.progress(0.72, 'Mapping the city…');
+  await nextFrame();
+  hud.buildMap(world);
+
+  // Light.
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+  const sun = new THREE.DirectionalLight(0xffffff, 3);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(Qs.shadow, Qs.shadow);
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.04;
+  const sc = sun.shadow.camera;
+  sc.left = -70; sc.right = 70; sc.top = 70; sc.bottom = -70; sc.near = 1; sc.far = 900;
+  scene.add(hemi, sun, sun.target);
+  g.lights = { hemi, sun };
+
+  // Image-based light from the painted sky, for gold and water.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  const envSky = makeSky();
+  envSky.material = sky.material;
+  envScene.add(envSky);
+  g.refreshEnv = () => {
+    g.env?.dispose();
+    g.env = pmrem.fromScene(envScene, 0, 0.1, 20000);
+    scene.environment = g.env.texture;
+    g.envHour = g.hour;
+  };
+  scene.environmentIntensity = 0.3;
+
+  hud.progress(0.8, 'Waking Hanumān…');
+  await modelsReady;
+  const missing = kinds.filter((k) => !models[k]);
+  g.missing = missing;
+
+  // The player.
+  const m = (g.m = new Motor(world));
+  m.place(g.P.mahendra.clone(), 0);
+  const cam = (g.cam = new ChaseCam(camera, world.collider));
+  const hero = (g.hero = { char: null, tail: null });
+  if (models.hanuman) {
+    hero.char = new Character(models.hanuman, 'hanuman');
+    hero.char.root.rotation.order = 'YXZ';
+    scene.add(hero.char.root);
+    hero.tail = hero.char.tail;
+  } else {
+    hero.tail = new Tail(paint(new THREE.MeshStandardMaterial({ color: 0xc27840, roughness: 0.9 }), { pattern: 'skin', ink: 0.8 }));
+  }
+  scene.add(hero.tail.mesh);
+  hero.tailMat = hero.tail.mesh.material;
+
+  g.fx = new Particles(coarse ? 3000 : 6000);
+  scene.add(g.fx.mesh);
+  const flecks = makeFlecks(coarse ? 400 : 900);
+  scene.add(flecks);
+  g.flecks = flecks;
+  g.audio = new Audio();
+  g.cast = new Cast(g, models);
+  g.fire = new Fire(g);
+  g.rings = new Rings(scene);
+  g.mainaka = new Mainaka(scene);
+  g.surasa = new Surasa(scene);
+  g.simhika = new Simhika(scene);
+  g.input = new Input(canvas, document.getElementById('ui'));
+  if (coarse) hud.enableTouch(g.input);
+
+  // Story hooks.
+  g.story = new Story(g);
+  g.goal = (text, sub = '', target = null, label = '') => {
+    const c = g.story.chapter;
+    hud.objective(`${g.story.index + 1} · ${c.title}`, text, sub);
+    g.goalTarget = target;
+    g.goalLabel = label;
+  };
+  g.objectiveSub = (t) => { const e = hud.obj.querySelector('.sub'); if (e.textContent !== t) e.textContent = t; };
+  g.say = (text, who, time) => hud.say(text, who, time);
+  g.setHour = (h, rate = 0) => { g.hourTarget = h; g.hourRate = rate; if (!rate) g.hour = h; };
+  g.next = () => { if (g.story.index < CHAPTERS.length - 1) g.story.begin(g.story.index + 1, true); };
+  g.unlock = (i) => { if (i > unlocked()) localStorage.setItem('sundara.unlocked', String(i)); };
+  g.fail = (msg) => {
+    if (g.failing) return;
+    g.failing = true;
+    hud.fadeTo(true);
+    hud.setStrip(msg);
+    setTimeout(() => { g.story.retry(); g.failing = false; hud.fadeTo(false); }, 900);
+  };
+
+  g.setHour(0.12);
+  applyLight();
+  g.refreshEnv();
+
+  // Warm up shaders so the first frame of play doesn't hitch.
+  hud.progress(0.92, 'Mixing paint…');
+  await nextFrame();
+  camera.position.set(g.P.mahendra.x + 60, g.P.mahendra.y + 30, g.P.mahendra.z + 90);
+  camera.lookAt(g.P.mahendra);
+  resize();
+  renderer.compile(scene, camera);
+  post.render(scene, camera);
+
+  hud.progress(1, '');
+  g.notice = () => {
+    if (!missing.length) return;
+    hud.showNotice(`The character models (${missing.join(', ')}) haven’t been generated yet. Run <kbd>npm run characters</kbd> once, then reload. Until then the story plays without ${missing.includes('hanuman') ? 'a body for Hanumān (only his tail) and ' : ''}the missing cast.`);
+    setTimeout(() => hud.showNotice(''), 14000);
+  };
+  ready = true;
+  hud.ready(unlocked() > 0 ? 'Continue' : 'Begin');
+  addEventListener('resize', resize);
+  if (params.has('chapter')) { startChapter = Number(params.get('chapter')) - 1; }
+  tryStart();
+  requestAnimationFrame(frame);
+}
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  g.renderer.setSize(w, h, false);
+  g.camera.aspect = w / h;
+  g.camera.updateProjectionMatrix();
+  const pr = g.renderer.getPixelRatio();
+  g.post.setSize(Math.floor(w * pr), Math.floor(h * pr));
+}
+
+let playing = false, paused = false;
+function tryStart() {
+  if (!ready || startChapter == null) return;
+  const i = clamp(startChapter, 0, CHAPTERS.length - 1);
+  startChapter = null;
+  hud.hideTitle();
+  g.audio.start();
+  playing = true;
+  hud.layer.classList.add('on');
+  g.notice();
+  g.story.begin(i === 0 && unlocked() > 0 && !params.has('chapter') ? Math.min(unlocked(), CHAPTERS.length - 1) : i);
+}
+
+hud.onPause = (a) => {
+  if (a === 'resume') setPaused(false);
+  if (a === 'sound') { g.audio.setOn(!g.audio.on); hud.showPause(true, pauseState()); }
+  if (a === 'quality') {
+    const order = ['high', 'medium', 'low'];
+    localStorage.setItem('sundara.quality', order[(order.indexOf(qualityName) + 1) % 3]);
+    location.reload();
+  }
+  if (a === 'restart') { setPaused(false); g.story.begin(g.story.index); }
+  if (a === 'title') { localStorage.setItem('sundara.unlocked', String(unlocked())); location.reload(); }
+};
+const pauseState = () => ({ sound: g.audio.on, quality: qualityName });
+function setPaused(v) {
+  paused = v;
+  hud.showPause(v, pauseState());
+  if (v) document.exitPointerLock?.();
+  g.input.clearAll();
+}
+
+// ------------------------------------------------------------------ light
+function applyLight() {
+  setHour(g.hour);
+  const { hemi, sun } = g.lights;
+  hemi.color.copy(lighting.hemiSky);
+  hemi.groundColor.copy(lighting.hemiGround);
+  hemi.intensity = lighting.ambient * Math.PI * 0.55;
+  sun.color.copy(lighting.keyColor);
+  sun.intensity = Math.PI * 0.46;
+}
+
+// ------------------------------------------------------------------ loop
+const STEP = 1 / 60;
+let acc = 0, last = performance.now(), mapT = 0;
+const prev = new THREE.Vector3();
+const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _a = new THREE.Vector3(), _t = new THREE.Vector3();
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  U.uTime.value += dt;
+  const I = g.input;
+  I.poll(dt);
+  if (I.pressed.pause && playing) { setPaused(!paused); I.consume(); }
+  if (playing && !paused) tick(dt);
+  else I.consume();
+  render(dt);
+}
+
+function tick(dt) {
+  const I = g.input, m = g.m, cam = g.cam;
+  g.dt = dt;
+  hud.setPrompt('');
+  // Size, face, restart.
+  if (I.pressed.size) {
+    if (g.sizes.length > 1) {
+      const i = g.sizes.findIndex((s) => Math.abs(s - m.sizeTarget) < 0.05);
+      m.sizeTarget = g.sizes[(i + 1) % g.sizes.length];
+      g.audio.play('whip', 0.5, m.sizeTarget < 1 ? 1.6 : 0.6);
+    } else hud.setStrip('Not now: this is no moment to change size.');
+  }
+  if (I.pressed.face && g.target) cam.faceTo(g.target, m.pos);
+  if (I.pressed.restart) { g.story.retry(); }
+
+  // Physics at a fixed 60 Hz.
+  acc += dt;
+  g.ev = {};
+  g.setEv = null;
+  g.ringPassed = false;
+  g.pressed = { ...I.pressed };
+  const intent = { move: I.move, camYaw: cam.yaw, camPitch: cam.pitch, held: I.held, pressed: I.pressed, released: I.released };
+  let first = true;
+  while (acc >= STEP) {
+    acc -= STEP;
+    prev.copy(m.pos);
+    m.step(STEP, intent);
+    for (const e of m.events) g.ev[e.name] = Math.max(g.ev[e.name] || 0, e.k);
+    if (first) { I.consume(); first = false; }
+    // Set pieces.
+    g.mainaka.update(STEP, m, g.fx);
+    const se = g.surasa.update(STEP, m, prev, U.uTime.value);
+    const sh = g.simhika.update(STEP, m, g.fx);
+    g.setEv = se || sh || g.setEv;
+    if (g.rings.update(STEP, prev, m.pos, U.uTime.value)) {
+      g.ringPassed = true;
+      g.audio.chime(g.rings.next);
+      g.fx.burst('spark', m.pos, 30, 14, 0.8, 0.3, 1);
+    }
+  }
+  if (first) I.consume();
+
+  // Story first, so it can set the target and hour.
+  g.target = null;
+  g.targetLabel = '';
+  g.story.update(dt);
+  if (!g.target && g.goalTarget) { g.target = g.goalTarget; g.targetLabel = g.goalLabel; }
+
+  // Hour.
+  if (g.hourRate) g.hour = g.hour + clamp(g.hourTarget - g.hour, -g.hourRate * dt, g.hourRate * dt);
+  else g.hour = g.hourTarget;
+  applyLight();
+  if (Math.abs(g.hour - g.envHour) > 0.04) g.refreshEnv();
+
+  // Stealth.
+  if (g.stealth) {
+    let rate = 0;
+    const night = g.hour > 0.7;
+    for (const n of g.cast.list) if (n.kind === 'guard') rate += n.notice(m.pos, m.size, night);
+    g.seen = rate > 0 ? Math.min(1.2, g.seen + rate * dt * 0.9) : Math.max(0, g.seen - dt * 0.3);
+    if (g.seen >= 1) { g.seen = 0; g.audio.play('roar', 0.6, 1.3); g.fail('A Rākṣasa guard saw you. Keep to the shadows, and stay small.'); }
+  } else g.seen = Math.max(0, g.seen - dt);
+
+  // Fell off the world.
+  if (m.pos.y < -80) g.story.retry();
+
+  // Audio for what happened.
+  const A = g.audio, ev = g.ev;
+  if (ev.catch) { A.play('whip', 0.35 + 0.4 * ev.catch, 0.9 + ev.catch * 0.3); I.rumble(0.3, 50); }
+  if (ev.release) A.play('whip', 0.25, 1.4 + ev.release * 0.4);
+  if (ev.land) { A.play('thud', 0.3 + ev.land * 0.7, 1.1 - ev.land * 0.3); if (ev.land > 0.5) { cam.shake = ev.land * 0.6; I.rumble(ev.land, 120); } }
+  if (ev.splash) { A.play('splash', 0.5 + ev.splash * 0.5); g.fx.burst('splash', m.pos, 40, 8 * ev.splash + 3, 1.6, 2, 1); }
+  if (ev.strike) A.play('whip', 0.5, 0.7);
+  if (ev.leap) { A.play('thud', 0.9, 0.6); cam.shake = 0.5 * ev.leap; }
+  if (ev.flight) A.play('conch', 0.5, 1);
+  if (ev.zip || ev.spring) A.play('whip', 0.3, 1.8);
+  A.mix({ speed: m.speed, flow: m.flow, fire: U.uFire.value, music: 1, calm: g.stealth || g.story.index === 4 });
+
+  // The burning tail.
+  const tail = g.hero.tail;
+  tail.fire = damp(tail.fire, g.tailFire ? 1 : 0, 3, dt);
+  g.hero.tailMat.emissive?.setRGB(2.2 * tail.fire, 0.8 * tail.fire, 0.15 * tail.fire);
+  if (tail.fire > 0.3) {
+    for (let i = 6; i < tail.n; i += 3) {
+      if (Math.random() < 0.6) {
+        const p = tail.p[i];
+        g.fx.spawn('flame', p.x, p.y, p.z, (Math.random() - 0.5) * 1.5, 2 + Math.random() * 2, (Math.random() - 0.5) * 1.5, 0.5 + Math.random() * 0.3, 0.35 * m.size, 0.2);
+      }
+    }
+    g.fire.touch(tail.tip, 2.5 * m.size);
+    g.fire.touch(m.pos, 1.5 * m.size);
+  }
+  if (g.fire.count > 0) g.fire.update(dt);
+
+  g.cast.update(dt, { player: m.pos, playerSize: m.size });
+
+  // Camera.
+  cam.update(dt, I.takeLook(), I.zoom, m);
+  I.zoom = 0;
+  g.flash = Math.max(0, g.flash - dt * 1.5);
+}
+
+function poseHero(dt) {
+  const m = g.m, hero = g.hero;
+  const h = m.heading;
+  _f.set(Math.sin(h), 0, Math.cos(h));
+  _r.set(-Math.cos(h), 0, Math.sin(h));
+  const c = hero.char;
+  let root;
+  if (c) {
+    c.root.position.copy(m.pos);
+    c.root.rotation.set(0, h, 0);
+    c.root.scale.setScalar(m.size);
+    // Lean into flight and swings.
+    if (m.mode === 'fly') {
+      const sp = m.vel.length() || 1;
+      c.root.rotation.x = Math.asin(clamp(-m.vel.y / sp, -1, 1)) * 0.6 + 1.1;
+    }
+    const W = {};
+    const hs = Math.hypot(m.vel.x, m.vel.z);
+    const P = c.pose;
+    const set = (k, v) => (P[k] = damp(P[k], v, 10, dt));
+    set('swing', m.mode === 'swing' || m.mode === 'zip' ? 1 : 0);
+    set('fly', m.mode === 'fly' ? 1 : 0);
+    set('climb', m.mode === 'climb' ? 1 : 0);
+    set('crouch', m.charge);
+    set('fall', m.mode === 'air' && m.vel.y < -12 ? 1 : 0);
+    set('strike', m.strike / 0.35);
+    switch (m.mode) {
+      case 'ground':
+        if (m.roll > 0 && c.actions.roll) W.roll = 1;
+        else if (hs < 0.4) W.idle = 1;
+        else if (hs < 4.5) W.walk = 1;
+        else W.run = 1;
+        break;
+      case 'air': W[m.vel.y > 2 && c.actions.jump ? 'jump' : c.actions.air ? 'air' : 'fall'] = 1; break;
+      case 'swing': case 'zip': case 'climb': W[c.actions.hang ? 'hang' : 'air'] = 1; break;
+      case 'wallrun': W.run = 1; break;
+      case 'swim': W[c.actions.swim ? 'swim' : 'idle'] = 1; break;
+      case 'fly': W[c.actions.air ? 'air' : 'idle'] = 0.6; break;
+    }
+    if (W.run && c.actions.run) c.actions.run.timeScale = clamp(hs / 7, 0.7, 1.6);
+    if (W.walk && c.actions.walk) c.actions.walk.timeScale = clamp(hs / 2.2, 0.6, 1.5);
+    c.setWeights(W, dt, 10);
+    const toAnchor = m.anchor ? _a.set(m.anchor.x - m.pos.x, m.anchor.y - m.pos.y - 1.4 * m.size, m.anchor.z - m.pos.z).normalize() : null;
+    c.update(dt, { fwd: _f, right: _r, toAnchor, time: U.uTime.value });
+    const hips = c.bones.Hips;
+    root = hips ? hips.getWorldPosition(_t) : _t.copy(m.pos).setY(m.pos.y + 0.95 * m.size);
+    root.addScaledVector(_f, -0.12 * m.size).y -= 0.05 * m.size;
+  } else {
+    root = _t.copy(m.pos).addScaledVector(_f, -0.15 * m.size);
+    root.y += 0.95 * m.size;
+  }
+  const zipTo = m.zip?.to && !m.zip.arrived;
+  const anchor = m.anchor ? _a.set(m.anchor.x, m.anchor.y, m.anchor.z) : (m.zip?.to && !m.zip.arrived ? m.zip.to : null);
+  const dirBack = _r.copy(_f).negate();
+  g.hero.tail.update(dt, root, dirBack, m.size, anchor, m.anchor || zipTo ? 1 : 0);
+}
+
+function render(dt) {
+  if (!ready) return;
+  const { scene, camera, post, m } = g;
+  if (playing) poseHero(dt);
+  // Shadow frustum follows the player.
+  const sun = g.lights.sun;
+  const fpos = playing ? m.pos : g.P.mahendra;
+  const s = Math.max(1, m.size);
+  const sc = sun.shadow.camera;
+  const ext = 55 * s;
+  if (sc.right !== ext) { sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.updateProjectionMatrix(); }
+  sun.target.position.copy(fpos);
+  sun.position.copy(fpos).addScaledVector(lighting.keyDir, 400);
+  U.uPlayer.value.copy(fpos);
+  // Ocean follows the camera on its own grid.
+  for (const o of scene.children) {
+    if (o.userData.follow) { const st = o.geometry.parameters.width / o.geometry.parameters.widthSegments; o.position.x = Math.round(camera.position.x / st) * st; o.position.z = Math.round(camera.position.z / st) * st; }
+  }
+  // Flecks and post moods.
+  const u = g.flecks.material.uniforms;
+  u.uVel.value.copy(m.vel);
+  u.uCam.value.copy(camera.position);
+  u.uAmt.value = playing ? smoothstep(28, 80, m.speed) : 0;
+  const pc = post.composite.uniforms;
+  pc.uSpeed.value = playing ? smoothstep(40, 110, m.speed) : 0;
+  pc.uFlash.value = g.flash;
+  pc.uExposure.value = 1 + 0.25 * U.uNight.value;
+  g.fx.update();
+  if (!playing) {
+    // The title view: a slow orbit of Mahendra's summit.
+    const t = U.uTime.value * 0.05;
+    const P = g.P.mahendra;
+    camera.position.set(P.x + Math.cos(t) * 140, P.y + 45, P.z + Math.sin(t) * 140);
+    camera.lookAt(P.x, P.y + 10, P.z - 200);
+  }
+  post.render(scene, camera);
+
+  if (playing) {
+    hud.update(dt, { charge: m.charge, flow: m.flow, seen: g.seen });
+    hud.pointAt(g.target, camera, m.pos, g.targetLabel);
+    mapT -= dt;
+    if (mapT <= 0) {
+      mapT = 1 / 12;
+      hud.drawMap(m.pos, g.cam.yaw, [g.target], g.fire.count ? g.fire.burning : null);
+    }
+  }
+}
+
+// A test hook: step the game without waiting on frames (dev builds only).
+if (import.meta.env.DEV) {
+  window.sundara = {
+    g,
+    run(seconds, keys = {}) {
+      const I = g.input;
+      for (const [k, v] of Object.entries(keys)) { if (k === 'move') Object.assign(I.move, v); else I.held[k] = v; }
+      const n = Math.round(seconds * 60);
+      for (let i = 0; i < n; i++) { I.poll(STEP); Object.assign(I.move, keys.move || {}); tick(STEP); poseHero(STEP); }
+    },
+    press(b) { g.input.press(b, 'test'); },
+    release(b) { g.input.release(b, 'test'); },
+  };
+}
+
+boot().catch((e) => {
+  console.error(e);
+  hud.progress(0, 'Something went wrong while building the world. Check the console.');
+});
