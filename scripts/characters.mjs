@@ -1,11 +1,11 @@
 // Builds the cast as rigged, animated GLB files.
 //
-// 1. ara3d (MIT; CC0 MakeHuman data; CMU motion capture) supplies only a
-//    skeleton fitted to each role's build and the motion-capture clips.
-// 2. Blender (scripts/blender/build.py, run with bpy) models the figure from
-//    scratch around that skeleton: body, face, hair, costume and jewellery
-//    sculpted as distance fields, meshed, painted with vertex colours and
-//    skinned to the bones.
+// 1. ara3d (MIT; CC0 MakeHuman data; CMU motion capture) exports MakeHuman's
+//    base body shaped to each role, with its skeleton, weights and clips.
+// 2. Blender (scripts/blender/build.py, run with bpy) keeps the bare skin and
+//    dresses it: hair, costume and jewellery sculpted as distance fields
+//    fitted to the skin, everything painted with vertex colours and skinned
+//    to the bones.
 // 3. glTF-Transform shrinks the result for the web.
 //
 //   npm run characters                    all five
@@ -54,7 +54,17 @@ const CAST = {
     gender: 0, age: 0.5, muscle: 0.4, weight: 0.42, height: 0.52, proportions: 0.9, attractiveness: 0.92,
     african: 0.25, asian: 0.1, caucasian: 0.65, breastSize: 0.5, skin: 'young_caucasian_female', skinTint: '#e6b088',
     eyes: 'blackbrown', eyebrows: 'eyebrow010', eyelashes: 'eyelashes02', hair: 'long01', hairTint: '#140c08',
-    makeup: 0.35, earrings: 'pearl_drops', earringMetal: 'gold', expression: 'neutral',
+    makeup: 0.35, earrings: 'pearl_drops',
+    // MakeHuman's face sliders: an oval face, a soft narrow jaw and small chin,
+    // large eyes, a fine nose, full lips, a slender neck.
+    modifiers: {
+      'head/head-oval': 0.7, 'chin/chin-width': -0.5, 'chin/chin-bones': -0.45, 'chin/chin-prominent': -0.3,
+      'chin/chin-height': -0.2, 'chin/chin-jaw-drop': -0.25, 'cheek/cheek-volume': 0.3, 'cheek/cheek-volume:decr|incr': 0.3,
+      'cheek/cheek-bones': 0.3, 'cheek/cheek-bones:decr|incr': 0.3, 'eyes/eye-scale': 0.35, 'eyes/eye-scale:decr|incr': 0.35,
+      'nose/nose-scale-horiz': -0.3, 'nose/nose-volume': -0.35, 'nose/nose-point-width': -0.35, 'nose/nose-nostrils-width': -0.3,
+      'mouth/mouth-upperlip-volume': 0.45, 'mouth/mouth-lowerlip-volume': 0.45, 'mouth/mouth-cupidsbow': 0.4,
+      'neck/neck-scale-horiz': -0.35, 'neck/neck-scale-depth': -0.25,
+    }, earringMetal: 'gold', expression: 'neutral',
     // A sari: blouse, an ankle-length wrap, and its end over the shoulder.
     outfit: 'none', top: 'silk_blouse', jacket: 'none', bottom: 'wrapper_long', shoes: 'none',
     accessories: ['shoulder_drape', 'bangles', 'fine_pendant'],
@@ -101,6 +111,10 @@ const CAST = {
   rakshasi: {
     gender: 0, age: 0.52, muscle: 0.6, weight: 0.62, height: 0.62, attractiveness: 0.45,
     african: 0.55, asian: 0.2, caucasian: 0.25, skin: 'young_caucasian_female', skinTint: '#a87ea4',
+    modifiers: {
+      'chin/chin-width': -0.3, 'chin/chin-bones': -0.3, 'eyes/eye-scale': 0.2, 'eyes/eye-scale:decr|incr': 0.2,
+      'mouth/mouth-upperlip-volume': 0.3, 'mouth/mouth-lowerlip-volume': 0.3, 'neck/neck-scale-horiz': -0.25,
+    },
     eyes: 'darkbrown', hair: 'long01', hairTint: '#120a0e', earrings: 'big_hoops', earringMetal: 'gold', expression: 'angry',
     outfit: 'none', top: 'tunic', jacket: 'none', bottom: 'wrapper_long', shoes: 'none',
     accessories: ['bangles', 'bead_necklace', 'arm_cuffs'],
@@ -135,11 +149,15 @@ function exportRig(name, params) {
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
   const paramsFile = join(tmp, `${name}.json`);
-  // The body's own clothes are not used, only its skeleton: keep it light.
-  writeFileSync(paramsFile, JSON.stringify({ name, ...params, accessories: [], hair: 'none', detail: 'low' }, null, 2));
+  // Bare: the body's skin and weights are used, its clothes and hair are not
+  // (without underwear the skin is whole; the costume covers it).
+  writeFileSync(paramsFile, JSON.stringify({
+    name, ...params, outfit: 'none', top: 'none', jacket: 'none', bottom: 'none', shoes: 'none',
+    accessories: [], hair: 'none', facialHair: 'none', earrings: 'none', underwear: false, detail: 'medium',
+  }, null, 2));
   for (;;) {
     try {
-      process.stdout.write(npx([ARA, 'export', '--params', paramsFile, '--detail', 'low', '--animations', ANIMATIONS.join(','), '--out', tmp]));
+      process.stdout.write(npx([ARA, 'export', '--params', paramsFile, '--detail', 'medium', '--animations', ANIMATIONS.join(','), '--out', tmp]));
       break;
     } catch (e) {
       const text = `${e.stdout || ''}${e.stderr || ''}`;

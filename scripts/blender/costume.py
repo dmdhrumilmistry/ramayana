@@ -278,13 +278,13 @@ class Dresser:
         M = m['M']
         lo = V(-0.11, -0.06, -0.1)
         hi = V(0.11, 0.2, 0.15)
-        thick = {'short': 0.007, 'long': 0.012, 'bun': 0.009, 'crown': 0.006}[style] * s
+        thick = {'short': 0.007, 'long': 0.0085, 'bun': 0.009, 'crown': 0.006}[style] * s
 
         n_hl = np.array([0, -0.42, -1.0]) / np.linalg.norm([0, -0.42, -1.0])
         p_hl = V(0, -0.02, 0.034 if style == 'long' else 0.052)
         # The face's outline for long hair: high in the middle of the forehead,
         # curving down past the temples to in front of the ears.
-        face_shape = ellipsoid(V(0, -0.06, -0.012), np.array([0.058, 0.09, 0.087]) * s)
+        face_shape = ellipsoid(V(0, -0.06, -0.016), np.array([0.06, 0.11, 0.088]) * s)
         face_cut = face_shape[0]
 
         def taper(X, Y, Z):

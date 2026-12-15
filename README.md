@@ -66,23 +66,26 @@ Touch screens get a floating stick and buttons.
 
 ## Characters
 
-Every figure is modelled from scratch in Blender, in code
-(`scripts/blender`), and skinned to a motion-captured skeleton:
+Every figure is built in Blender, in code (`scripts/blender`), on MakeHuman's
+base body and a motion-captured skeleton:
 
-1. [ara3d](https://ara3dgen.com) supplies only the skeleton for each role's
-   build (CC0 MakeHuman proportions) and the motion-capture clips (CMU
-   Graphics Lab Motion Capture Database).
-2. Blender, driven from Python (`bpy`), sculpts the body around that
-   skeleton as a distance field: pelvis, ribcage, pectorals, deltoids,
-   biceps, calves, hands with jointed fingers, and a head built from the
-   eye sockets out (brow, cheekbones, nose, lips, ears, lids over real
-   eyeballs). Clothes are the body's own field pushed out and clipped
-   (dhoti with its pleated front, sari skirt and pallu, blouses, tunics,
-   armour), and hair, braids, beards, horns, crowns, armlets, bangles,
-   necklaces and earrings are sculpted the same way. Each part is meshed,
-   reduced (the face keeps its own budget), coloured with vertex paint
-   (skin tones, blush, lips, brows, eyeliner, cloth borders, ambient
-   occlusion read from the field) and skinned to the bones.
+1. [ara3d](https://ara3dgen.com) exports, for each role, MakeHuman's base
+   mesh (CC0, an artist-made human figure) shaped to the role's build and
+   face sliders, with its skeleton, skinning weights and the motion-capture
+   clips (CMU Graphics Lab Motion Capture Database). Only the bare skin is
+   kept: its own clothes, hair, teeth and hair cards are dropped.
+2. Blender, driven from Python (`bpy`), turns that skin into a distance
+   field, and dresses the figure from it: clothes are the body's field
+   pushed out and clipped (dhoti with its pleated front, sari skirt and
+   pallu, blouses, tunics, armour), and hair, braids, beards, horns,
+   crowns, armlets, bangles, necklaces and earrings are sculpted the same
+   way. Hanumān's muzzle and the Rākṣasas' pointed ears are shaped into the
+   mesh. The skin is painted with vertex colours: the role's skin tone
+   carrying the detail of MakeHuman's skin texture, with lips, brows and
+   lashes (read from MakeHuman's hair cards), eyeliner, blush, a bindi for
+   Sītā and ambient occlusion read from the field. Skin under clothes is
+   removed, each part is reduced (the face keeps its own budget), and the
+   clothes take their weights from the skin.
 3. glTF-Transform compresses the result (meshopt, one quantization grid for
    the shared skin).
 
@@ -142,5 +145,5 @@ Three.js and Vite. The world uses no textures: everything is drawn by shaders.
 ## Licence
 
 Code: MIT. Narration: quoted from Krishna Dharma's *Rāmāyaṇa*. Characters:
-modelled in this repository; skeletons from CC0 MakeHuman data via ara3d
-(MIT), animation from the CMU Graphics Lab Motion Capture Database.
+bodies from MakeHuman's CC0 base mesh via ara3d (MIT), dressed and painted
+in this repository; animation from the CMU Graphics Lab Motion Capture Database.

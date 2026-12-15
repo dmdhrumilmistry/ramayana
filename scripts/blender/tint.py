@@ -112,11 +112,59 @@ def eyeball(P, center, forward, iris='#3a2412', sclera='#ece4da'):
     ang = np.arccos(np.clip(cosang, -1, 1))
     c = np.tile(hex_rgb(sclera), (len(P), 1))
     ir = hex_rgb(iris)
-    # A large iris, lighter toward its rim, a dark limbal ring and pupil.
-    c = mix(c, ir * 1.8, smoothstep(0.8, 0.74, ang))
-    c = mix(c, ir, smoothstep(0.6, 0.35, ang))
-    c = mix(c, np.array([0.02, 0.012, 0.008]), smoothstep(0.7, 0.78, ang) * smoothstep(0.88, 0.8, ang))
-    c = mix(c, np.array([0.004, 0.003, 0.003]), smoothstep(0.3, 0.26, ang))
+    # The iris spans about a quarter of the eye's width (radius 6 of 15 mm),
+    # lighter toward its rim, with a dark limbal ring and the pupil.
+    c = mix(c, ir * 1.7, smoothstep(0.46, 0.42, ang))
+    c = mix(c, ir, smoothstep(0.36, 0.2, ang))
+    c = mix(c, np.array([0.02, 0.012, 0.008]), smoothstep(0.38, 0.43, ang) * smoothstep(0.5, 0.45, ang))
+    c = mix(c, np.array([0.004, 0.003, 0.003]), smoothstep(0.17, 0.14, ang))
     # The eye's shade toward the corners.
-    c *= (0.7 + 0.3 * smoothstep(1.4, 0.6, ang))[:, None]
+    c *= (0.72 + 0.28 * smoothstep(1.3, 0.7, ang))[:, None]
     return c
+
+
+def skin_mh(P, N, tex, brows, lashes, marks, look, field):
+    """Skin colour for MakeHuman's mesh: the role's skin tone carrying the
+    detail of MakeHuman's own skin texture (lips, nipples, knuckles, the
+    shading of the eyelids), with brows and lashes from its hair cards."""
+    base = hex_rgb(look['skin'])
+    ref = np.median(tex, 0)
+    ratio = np.clip(tex / np.maximum(ref, 1e-4), 0.35, 1.8)
+    c = base[None, :] * ratio
+    M, s = marks['M'], marks['s']
+    rel = (P - M) / s
+    warm = hex_rgb(look.get('warm', '#c0503a'))
+    w = np.zeros(len(P))
+    for d in (-1, 1):
+        w = np.maximum(w, np.exp(-np.sum(((rel - np.array([d * 0.036, -0.02, -0.04])) / np.array([0.022, 0.03, 0.018])) ** 2, 1)))
+        w = np.maximum(w, 0.6 * np.exp(-np.sum(((P - marks[f'ear{d}']) / (0.02 * s)) ** 2, 1)))
+    if 'face_tint' in look:
+        # Hanumān's face, "red like the rising sun".
+        f = smoothstep(0.01, -0.025, rel[:, 1]) * smoothstep(0.06, 0.02, rel[:, 2]) * smoothstep(0.07, 0.035, np.abs(rel[:, 0]))
+        c = mix(c, hex_rgb(look['face_tint']), 0.45 * f)
+    c = mix(c, warm, 0.18 * w * look.get('blush', 1.0))
+    # The lips: where the texture is redder than the skin round it.
+    L = marks['lips']
+    red = ratio[:, 0] / np.maximum(ratio[:, 2], 1e-3)
+    near = smoothstep(0.045 * s, 0.03 * s, np.linalg.norm((P - L) * np.array([0.7, 1, 1]), axis=1))
+    lip = smoothstep(1.06, 1.3, red) * near
+    c = mix(c, hex_rgb(look.get('lips', '#a04a3c')), 0.6 * lip)
+    hair = hex_rgb(look.get('brow', '#120c08'))
+    c = mix(c, hair, np.clip(brows * 2.2 * look.get('brow_w', 1.0), 0, 0.95))
+    c = mix(c, np.array([0.02, 0.012, 0.008]), np.clip(lashes * 1.2 * look.get('liner', 1.0), 0, 0.9))
+    # A fine dark line where the lids meet the eye.
+    re = marks['eye_r']
+    for d in (-1, 1):
+        q = P - marks[f'eye{d}']
+        dist = np.linalg.norm(q, axis=1)
+        rim = smoothstep(re + 0.003 * s, re + 0.001 * s, dist) * smoothstep(-0.2, -0.6, q[:, 1] / np.maximum(dist, 1e-6))
+        upper = smoothstep(-0.002 * s, 0.003 * s, q[:, 2])
+        c = mix(c, np.array([0.02, 0.012, 0.008]), np.clip(rim * (0.25 + 0.5 * upper) * look.get('liner', 1.0), 0, 0.9))
+    if 'bindi' in look:
+        # A bindi between the brows, on the front of the forehead.
+        b = M + np.array([0, 0, look.get('bindi_z', 0.026)]) * s
+        front = N[:, 1] < -0.5
+        r = np.linalg.norm((P - b)[:, [0, 2]], axis=1)
+        c = mix(c, hex_rgb(look['bindi']), smoothstep(0.0045 * s, 0.0033 * s, r) * front * (P[:, 1] < b[1] + 0.03 * s))
+    ao = occlusion(field, P, N, look.get('ao', 1.0))
+    return c * ao[:, None]

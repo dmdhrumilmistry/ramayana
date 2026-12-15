@@ -13,9 +13,12 @@ def reset():
 
 
 def import_rig(path):
-    """Import an armature with its actions; drop any meshes that came with it."""
+    """Import an armature with its actions and read its MakeHuman body; then
+    drop the meshes, materials and images that came with it."""
+    import mhbody
     bpy.ops.import_scene.gltf(filepath=path)
     arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
+    body = mhbody.MHBody(arm, NON_DEFORM)
     for o in list(bpy.data.objects):
         if o.type != 'ARMATURE':
             bpy.data.objects.remove(o, do_unlink=True)
@@ -27,7 +30,7 @@ def import_rig(path):
         bpy.data.images.remove(im)
     for b in arm.data.bones:
         b.use_deform = not any(t in b.name for t in NON_DEFORM)
-    return arm
+    return arm, body
 
 
 def joints(arm):
@@ -219,6 +222,34 @@ def export(path):
         export_normals=True,
         export_materials='EXPORT',
     )
+
+
+def skin_from(ob, arm, weights):
+    """Bind with weights given per vertex as {bone: weight} dicts."""
+    ob.parent = arm
+    groups = {}
+    for i, w in enumerate(weights):
+        for bone, x in w.items():
+            vg = groups.get(bone) or groups.setdefault(bone, ob.vertex_groups.get(bone) or ob.vertex_groups.new(name=bone))
+            vg.add([i], float(x), 'REPLACE')
+    mod = ob.modifiers.new('Armature', 'ARMATURE')
+    mod.object = arm
+
+
+def set_uvs(ob, loop_uv):
+    layer = ob.data.uv_layers.new(name='UVMap')
+    layer.data.foreach_set('uv', np.asarray(loop_uv, dtype=np.float32).ravel())
+
+
+def vertex_uvs(ob):
+    me = ob.data
+    uv = np.empty(len(me.loops) * 2)
+    me.uv_layers[0].data.foreach_get('uv', uv)
+    vi = np.empty(len(me.loops), int)
+    me.loops.foreach_get('vertex_index', vi)
+    out = np.zeros((len(me.vertices), 2))
+    out[vi] = uv.reshape(-1, 2)
+    return out
 
 
 def skin_weights(ob, arm, weights):

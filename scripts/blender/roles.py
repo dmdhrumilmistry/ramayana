@@ -3,6 +3,7 @@ the sculpted parts into a skinned Blender figure."""
 
 import numpy as np
 import anatomy
+import mhbody
 import costume
 import tint
 
@@ -19,8 +20,8 @@ ROLES = {
     # "She was clad in a single yellow cloth... beautiful, like a diamond covered in dust."
     'sita': dict(
         build=dict(bulk=0.15, fat=0.3, female=1.0, face='human', head_scale=1.04),
-        look=dict(skin='#d9a27a', warm='#c8604a', lips='#a83a3a', brow='#140c08', iris='#2a1608', blush=1.3, liner=1.3,
-                  brow_w=0.85),
+        look=dict(skin='#d9a27a', warm='#c8604a', lips='#b8343c', brow='#140c08', iris='#3a1e0c', blush=1.3, liner=1.6,
+                  brow_w=0.9, bindi='#b0101a'),
         hair=('long', '#140c08'), body_tris=20000,
     ),
     # "His complexion was like a dark cloud... robes of gold and crimson."
@@ -62,7 +63,7 @@ def dress(name, D):
     elif name == 'sita':
         D.hair('long', '#140c08', part_line=True)
         D.braid('#140c08', length=0.5)
-        D.blouse('#c8501e', GOLD, top_z=0, bottom_z=T(0.6)[2], sleeve=0.4)
+        D.blouse('#c8501e', GOLD, top_z=0, bottom_z=T(0.46)[2], sleeve=0.4)
         D.skirt('#e0b03a', '#c8501e', top=T(0.24)[2], hem=ankle + 0.02, hem_r=0.25)
         # The pallu: from the right hip, across the chest, over the left shoulder.
         N = J['Neck']
@@ -137,15 +138,23 @@ def uv_sphere(center, r, rings=10, segs=16):
     return v * r + center, np.asarray(faces)
 
 
-def build(role, heads, tails, log=print):
+def build(role, heads, tails, mh, log=print):
     J = anatomy.Joints(heads, tails)
+    # The sculpted figure is kept for its measures (the torso's levels and
+    # widths the wardrobe is cut to); the body itself is MakeHuman's mesh.
     body = anatomy.Body(J, role['build'], step=0.003)
     body.build()
+    M, s = body.marks['M'], body.marks['s']
+    lm = mhbody.landmarks(mh, M, s)
+    mhbody.shape_role(mh, role['build'].get('face'), M, s, lm)
+    body.marks.update(mhbody.landmarks(mh, M, s))
+    tris = mhbody.triangles(mh.V, mh.faces(mhbody.KEEP + ('Eyes',)))
+    mhbody.distance_field(body.field, mh.V, tris, log=log)
     log('body field')
     D = costume.Dresser(body, role['look'])
     dress(role['name'], D)
     log(f'{len(D.parts)} costume parts')
-    return dict(body=body, D=D, J=J)
+    return dict(body=body, D=D, J=J, mh=mh)
 
 
 def to_blender(parts, arm, role, log=print):
@@ -157,34 +166,41 @@ def to_blender(parts, arm, role, log=print):
 
     def mesh_part(p):
         v, f, _ = p.field.mesh(p.level)
-        if p is not body_part:
-            # Drop faces buried in the body (garment caps, the hidden half of a ring).
-            cen = v[f].mean(1)
-            keep = F.sample(cen) > -0.002
-            f = f[keep]
-        return v, f
+        # Drop faces buried in the body (garment caps, the hidden half of a ring).
+        cen = v[f].mean(1)
+        keep = F.sample(cen) > -0.002
+        return v, f[keep]
 
-    # The body: cull skin under garments that cover it.
-    body_part = costume.Part('Body', 'Skin', F, None, 'auto', role['body_tris'])
-    v, f, _ = F.mesh()
-    covered = np.zeros(len(v), bool)
+    # The body: MakeHuman's skin, less what the garments cover.
+    mh = parts['mh']
+    polys = mh.faces(mhbody.KEEP)
+    ids = np.unique(np.concatenate([f for f, _ in polys]))
+    covered = np.zeros(len(mh.V), bool)
     for p in D.parts:
         if p.covers:
-            covered |= p.field.sample(v) < -0.004
-    f = f[~covered[f].all(1)]
-    used = np.unique(f)
-    remap = -np.ones(len(v), int)
+            covered[ids] |= p.field.sample(mh.V[ids]) < -0.004
+    polys = [(f, uv) for f, uv in polys if not covered[f].all()]
+    used = np.unique(np.concatenate([f for f, _ in polys]))
+    remap = -np.ones(len(mh.V), int)
     remap[used] = np.arange(len(used))
-    v, f = v[used], remap[f]
-    ob = bt.mesh_object('Body', v, f)
-    log(f'body mesh {len(f)} tris')
+    me_faces = [remap[f] for f, _ in polys]
+    ob = bt.mesh_object('Body', mh.V[used], me_faces)
+    bt.set_uvs(ob, np.concatenate([uv for _, uv in polys]))
+    bt.skin_from(ob, arm, [mh.weights[i] for i in used])
+    log(f'body mesh {bt._tris(ob)} tris')
     zface = parts['J']['Neck'][2] + 0.03
-    bt.decimate(ob, role['body_tris'], fine=lambda P: P[:, 2] > zface, fine_tris=int(role['body_tris'] * 0.4))
+    bt.decimate(ob, role['body_tris'], fine=lambda P: P[:, 2] > zface, fine_tris=int(role['body_tris'] * 0.45))
     bt.shade_smooth(ob)
     P, N = bt.vertex_arrays(ob)
-    bt.set_colors(ob, tint.skin(P, N, body.marks, look, F))
+    uv = bt.vertex_uvs(ob)
+    head = P[:, 2] > zface
+    brows = np.zeros(len(P))
+    lashes = np.zeros(len(P))
+    brows[head] = mh.card_weight('Eyebrows', P[head], 0.009)
+    lashes[head] = mh.card_weight('Eyelashes', P[head], 0.004)
+    tex = mhbody.sample(mh.skin_img, uv)[:, :3]
+    bt.set_colors(ob, tint.skin_mh(P, N, tex, brows, lashes, body.marks, look, F))
     bt.assign(ob, bt.material('Skin', rough=0.55))
-    bt.skin_auto(ob, arm)
     log(f'body skinned, {len(ob.data.polygons)} tris, {len(ob.vertex_groups)} groups')
     body_ob = ob
     objs.append(ob)

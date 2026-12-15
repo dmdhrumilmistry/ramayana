@@ -1,6 +1,6 @@
-// Characters are modelled from scratch in Blender (scripts/blender): bodies,
-// faces, hair, costumes and jewellery sculpted around a humanoid skeleton,
-// painted with vertex colours and skinned to it, with motion-captured clips
+// Characters are built in Blender (scripts/blender) on MakeHuman's base body
+// (CC0): hair, costumes and jewellery sculpted around it, all painted with
+// vertex colours and skinned to its skeleton, with motion-captured clips
 // (CMU). The game adds what moves on its own: Hanumān's mace and his living
 // tail that becomes the swing line, Rāvaṇa's sword, the guards' spears.
 //
