@@ -239,7 +239,8 @@ export function buildWorld(mats) {
     addTree(h < 12 ? 'palm' : 'banyan', x, z, R.range(0.9, 1.6));
   }
   const anchors = kit.anchors;
-  group.add(plantTrees(trees, mats, collider, anchors));
+  const forest = plantTrees(trees, mats, collider, anchors);
+  group.add(forest);
 
   // Rocks on Arista and Mahendra.
   const rocks = [];
@@ -273,7 +274,7 @@ export function buildWorld(mats) {
   lamps.computeBoundingSphere();
   group.add(lamps);
 
-  return { group, collider, anchors, roofs, places, lamps: kit.lamps, moats, pools };
+  return { group, collider, anchors, roofs, places, lamps: kit.lamps, moats, pools, forest };
 }
 
 /** Flat water rings for the palace moats and discs for the grove pools. */

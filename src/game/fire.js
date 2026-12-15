@@ -13,9 +13,12 @@ export class Fire {
     this.roofs = game.world.roofs.filter((r) => r.district !== 'palace' && r.name !== 'grove');
     this.burning = [];
     this.lights = [];
-    for (let i = 0; i < 6; i++) {
+    // Point lights cost every lit pixel in the scene, so they only exist
+    // (visible) from the burning of Lanka on; see setLit.
+    for (let i = 0; i < 4; i++) {
       const l = new THREE.PointLight(0xff7a2a, 0, 140, 2);
       l.castShadow = false;
+      l.visible = false;
       game.scene.add(l);
       this.lights.push(l);
     }
@@ -31,12 +34,18 @@ export class Fire {
     U.uFire.value = 0;
   }
 
+  /** Turn the fire lights on for the chapters that need them. */
+  setLit(on) {
+    for (const l of this.lights) l.visible = on;
+  }
+
   get count() { return this.burning.length; }
 
   ignite(r) {
     if (r.burning > 0) return false;
     r.burning = 0.01;
     this.burning.push(r);
+    if (!this.lights[0].visible) this.setLit(true);
     this.game.audio.play('ignite', 0.5, 0.9 + Math.random() * 0.3);
     return true;
   }

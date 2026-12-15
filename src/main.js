@@ -26,12 +26,15 @@ const canvas = document.getElementById('game');
 const hud = new Hud(document.getElementById('ui'));
 const params = new URLSearchParams(location.search);
 const coarse = matchMedia('(pointer: coarse)').matches;
+// `ratio` caps the device pixel ratio; `minScale` is how far the automatic
+// resolution may drop below it to hold the frame rate.
 const QUALITY = {
-  high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4 },
-  medium: { ratio: 1, shadow: 1536, terrain: 0.75, samples: 2 },
-  low: { ratio: 0.75, shadow: 1024, terrain: 0.5, samples: 0 },
+  high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4, minScale: 0.6 },
+  medium: { ratio: 1.25, shadow: 1536, terrain: 0.75, samples: 2, minScale: 0.55 },
+  low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, minScale: 0.5 },
 };
-let qualityName = params.get('q') || localStorage.getItem('sundara.quality') || (coarse ? 'medium' : 'high');
+// Phones and tablets start on low; the resolution then adapts on its own.
+let qualityName = params.get('q') || localStorage.getItem('sundara.quality') || (coarse ? 'low' : 'high');
 if (!QUALITY[qualityName]) qualityName = 'high';
 const Qs = QUALITY[qualityName];
 
@@ -192,8 +195,22 @@ async function boot() {
   camera.position.set(g.P.mahendra.x + 60, g.P.mahendra.y + 30, g.P.mahendra.z + 90);
   camera.lookAt(g.P.mahendra);
   resize();
-  renderer.compile(scene, camera);
+  // One of each figure, briefly in view, so their shaders (and the near
+  // trees') are ready before they first appear in play.
+  const warm = [];
+  for (const k of kinds) {
+    if (!models[k] || k === 'hanuman') continue;
+    const c = new Character(models[k], k);
+    c.root.position.copy(camera.position).add(new THREE.Vector3(0, -1, -4).applyQuaternion(camera.quaternion));
+    scene.add(c.root);
+    warm.push(c);
+  }
+  world.forest?.traverse((o) => { if (o.isInstancedMesh) o.userData.wasVisible = o.visible, (o.visible = true); });
+  if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
+  else renderer.compile(scene, camera);
   post.render(scene, camera);
+  for (const c of warm) { scene.remove(c.root); c.dispose(); }
+  world.forest?.traverse((o) => { if (o.isInstancedMesh) o.visible = o.userData.wasVisible; });
 
   hud.progress(1, '');
   g.notice = () => {
@@ -214,8 +231,31 @@ function resize() {
   g.renderer.setSize(w, h, false);
   g.camera.aspect = w / h;
   g.camera.updateProjectionMatrix();
-  const pr = g.renderer.getPixelRatio();
-  g.post.setSize(Math.floor(w * pr), Math.floor(h * pr));
+  // Post applies the pixel ratio and its own render scale itself.
+  g.post.setSize(w, h);
+}
+
+// Automatic resolution: when frames run long, render the scene at a lower
+// scale (the composite upsamples to the canvas); when there is headroom for
+// a while, climb back. A drop holds off any climb for a few seconds so it
+// does not oscillate around a vsync limit.
+const adapt = { t: 0, n: 0, sum: 0, good: 0, hold: 0 };
+function adaptResolution(dt) {
+  if (params.has('fixed')) return;
+  adapt.t += dt; adapt.sum += dt; adapt.n++;
+  adapt.hold = Math.max(0, adapt.hold - dt);
+  if (adapt.t < 1) return;
+  const ms = (adapt.sum / adapt.n) * 1000;
+  adapt.t = adapt.sum = adapt.n = 0;
+  const post = g.post;
+  let scale = post.scale;
+  if (ms > 22 && scale > Qs.minScale) {
+    scale = Math.max(Qs.minScale, scale * (ms > 40 ? 0.75 : 0.88));
+    adapt.good = 0; adapt.hold = 6;
+  } else if (ms < 17.6 && scale < 1 && !adapt.hold) {
+    if (++adapt.good >= 3) { scale = Math.min(1, scale * 1.08); adapt.good = 0; }
+  } else adapt.good = 0;
+  if (scale !== post.scale) { post.scale = scale; resize(); }
 }
 
 let playing = false, paused = false;
@@ -278,6 +318,7 @@ function frame(now) {
   if (playing && !paused) tick(dt);
   else I.consume();
   render(dt);
+  if (ready && !document.hidden) adaptResolution(dt);
 }
 
 function tick(dt) {
@@ -474,6 +515,8 @@ function render(dt) {
     camera.position.set(P.x + Math.cos(t) * 140, P.y + 45, P.z + Math.sin(t) * 140);
     camera.lookAt(P.x, P.y + 10, P.z - 200);
   }
+  g.world.forest?.update(camera.position);
+  if (g.hero.char) g.hero.char.lod(camera.position.distanceTo(m.pos) / Math.max(1, m.size));
   post.render(scene, camera);
 
   if (playing) {

@@ -607,6 +607,7 @@ export class Story {
     g.seen = 0;
     g.stealth = false;
     if (i < 6) g.fire.reset();
+    g.fire.setLit(i === 6 || g.fire.count > 0);
     g.tailFire = false;
     g.m.locked = false;
     g.cam.cinematic = null;

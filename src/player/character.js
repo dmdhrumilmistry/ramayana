@@ -69,14 +69,33 @@ export function aimBone(bone, child, dirWorld, weight) {
 // --------------------------------------------------------------------------
 // Ornaments, built once and parented to bones.
 
+// Ornament materials and geometry are shared by every character.
+let GOLD_MAT = null;
 function goldMat() {
-  return paint(new THREE.MeshStandardMaterial({ color: 0xffc35a, metalness: 0.9, roughness: 0.3, emissive: 0x3a1800, emissiveIntensity: 0.3 }), { pattern: 'gold', ink: 0.4 });
+  return (GOLD_MAT ??= paint(new THREE.MeshStandardMaterial({ color: 0xffc35a, metalness: 0.9, roughness: 0.28, emissive: 0x3a1800, emissiveIntensity: 0.3 }), { figure: true, ink: 0.4 }));
 }
 
+const shared = new Map();
+const once = (key, make) => { if (!shared.has(key)) shared.set(key, make()); return shared.get(key); };
+
 function crownGeometry() {
-  // A tall mukuṭa: banded cylinder rising to a pointed finial, with a jewelled front plate.
-  const pts = [[0.5, 0], [0.52, 0.08], [0.47, 0.1], [0.48, 0.3], [0.42, 0.34], [0.36, 0.6], [0.28, 0.66], [0.2, 0.9], [0.12, 1.0], [0.14, 1.06], [0.05, 1.25], [0.0, 1.42]];
-  return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 18);
+  // A kirīṭa mukuṭa: a jewelled band, a ring of upturned petals, three
+  // stepped tiers and a finial.
+  const parts = [];
+  const lathe = (pts, seg = 24) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+  parts.push(lathe([[0.47, -0.02], [0.53, 0.0], [0.54, 0.06], [0.5, 0.08], [0.53, 0.12], [0.5, 0.16], [0.44, 0.17]]));
+  parts.push(lathe([[0.44, 0.16], [0.42, 0.34], [0.46, 0.37], [0.36, 0.4], [0.33, 0.56], [0.37, 0.59], [0.27, 0.62],
+    [0.24, 0.78], [0.27, 0.8], [0.17, 0.83], [0.12, 0.98], [0.15, 1.02], [0.06, 1.08], [0.02, 1.32], [0, 1.4]]));
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const petal = new THREE.ConeGeometry(0.09, 0.3, 4);
+    petal.translate(0, 0.15, 0);
+    petal.rotateX(-0.35);
+    petal.rotateY(-a + Math.PI / 2);
+    petal.translate(Math.cos(a) * 0.5, 0.14, Math.sin(a) * 0.5);
+    parts.push(petal);
+  }
+  return mergeAll(parts);
 }
 
 function maceGeometry() {
@@ -143,7 +162,8 @@ function classify(name) {
   if (/hair|buzz cut/.test(n)) return 'hair';
   if (/skin|^body|human/.test(n)) return 'skin';
   if (/shoe|boot|sandal|flip-flop|heel|oxford|sole/.test(n)) return 'shoe';
-  if (/pearl|silver|gold|brass|bangle|comb|buckle|button|epaulette/.test(n)) return 'metal';
+  if (/pearl|silver|gold|brass|bangle|comb|buckle|button|epaulette|chain|pendant|ring/.test(n)) return 'metal';
+  if (/briefs/.test(n)) return 'under';
   return 'cloth';
 }
 
@@ -154,43 +174,37 @@ function partName(o, m) {
 
 function specFor(look, name) {
   for (const [re, spec] of look.parts || []) if (re.test(name)) return spec;
-  const kind = classify(name);
-  if (kind === 'gear') return look.gear ?? 'hide';
-  if (kind === 'metal') return look.metal ?? GOLD;
-  return look[kind] ?? look.cloth;
+  return look[classify(name)] ?? {};
 }
 
-const WHITE = new THREE.Color(1, 1, 1);
 const HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
-const GOLD = { color: 0xffc35a, metalness: 0.85, roughness: 0.3, pattern: 'gold', ink: 0.4 };
+const PAINTED = new WeakMap(); // source material -> { kind: painted clone }
 
-function repaint(root, look) {
+/**
+ * Keep each part's own textures (colour, normal, roughness) so the figure
+ * stays crisp, apply the role's adjustments, and give it the painted
+ * figure shading. Every clone of a kind shares its materials.
+ */
+function repaint(root, look, kind) {
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
-    o.frustumCulled = false;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     const out = mats.map((m) => {
+      if (!PAINTED.has(m)) PAINTED.set(m, {});
+      const cache = PAINTED.get(m);
+      if (cache[kind]) return cache[kind];
       const spec = specFor(look, partName(o, m));
-      if (spec === 'hide') return HIDDEN;
-      const nm = new THREE.MeshStandardMaterial({
-        map: spec.keepMap ? m.map : null,
-        color: new THREE.Color(spec.color ?? 0xffffff).multiply(spec.keepColor && m.color ? m.color : WHITE),
-        roughness: spec.roughness ?? 0.8,
-        metalness: spec.metalness ?? 0,
-        emissive: spec.emissive ?? 0x000000,
-        emissiveIntensity: spec.emissiveIntensity ?? 1,
-        transparent: m.transparent || spec.opacity != null,
-        opacity: spec.opacity ?? m.opacity,
-        depthWrite: spec.opacity != null ? false : m.depthWrite,
-        alphaTest: m.alphaTest || (m.transparent ? 0.3 : 0),
-        side: m.side,
-      });
-      if (spec.opacity != null) nm.alphaTest = 0;
-      if (m.normalMap && spec.keepNormal !== false) nm.normalMap = m.normalMap;
-      paint(nm, { pattern: spec.pattern ?? 'none', ink: spec.ink ?? 0.6 });
-      return nm;
+      if (spec === 'hide') return (cache[kind] = HIDDEN);
+      const nm = m.clone();
+      if (spec.color != null) nm.color.multiply(new THREE.Color(spec.color));
+      if (spec.roughness != null) nm.roughness = spec.roughness;
+      if (spec.metalness != null) nm.metalness = spec.metalness;
+      if (spec.emissive != null) { nm.emissive = new THREE.Color(spec.emissive); nm.emissiveIntensity = spec.emissiveIntensity ?? 1; }
+      if (nm.transparent && !nm.alphaTest) nm.alphaTest = 0.02;
+      paint(nm, { figure: true, ink: spec.ink ?? 0.6 });
+      return (cache[kind] = nm);
     });
     o.material = Array.isArray(o.material) ? out : out[0];
   });
@@ -387,72 +401,14 @@ export class Tail {
 
 // --------------------------------------------------------------------------
 
+// What ara3d dresses them in is kept; these are the adjustments per role.
+const METAL = { metalness: 0.9, roughness: 0.28 };
 export const LOOKS = {
-  hanuman: {
-    skin: { color: 0xc97a45, roughness: 0.85, pattern: 'skin', keepMap: true, ink: 0.8 }, // tawny, reddish-brown face
-    hair: 'hide',
-    brow: { color: 0x5a2a12, keepMap: true },
-    eye: { color: 0xffffff, keepMap: true, roughness: 0.2 },
-    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
-    cloth: { color: 0xe8781e, roughness: 0.9, pattern: 'cloth' }, // saffron dhoti
-    shoe: 'hide',
-    parts: [
-      // The export has no torso under the singlet: paint it as his own fur so he reads bare-chested.
-      [/singlet/i, { color: 0xc97a45, roughness: 0.9, pattern: 'skin', ink: 0.8 }],
-      [/drawstring/i, 'hide'],
-      [/waistband|stitching/i, { color: 0xb8401a, roughness: 0.8, pattern: 'cloth' }], // the sash
-    ],
-  },
-  sita: {
-    skin: { color: 0xf2c49a, keepMap: true, roughness: 0.7 }, // "golden lustre"
-    hair: { color: 0xffffff, keepMap: true, keepColor: true },
-    brow: { color: 0xffffff, keepMap: true, keepColor: true },
-    eye: { color: 0xffffff, keepMap: true },
-    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
-    cloth: { color: 0xe0b23a, roughness: 0.95, pattern: 'cloth', keepNormal: true }, // the yellow garment, soiled
-    shoe: { color: 0xc8963a, metalness: 0.6, roughness: 0.4 },
-    parts: [
-      [/veil edging/i, { color: 0xc8963a, metalness: 0.6, roughness: 0.4 }],
-      [/veil/i, { color: 0xd89a2a, roughness: 0.9, opacity: 0.55 }], // the end of her sari over her head
-      [/skirt/i, { color: 0xcf9a2a, roughness: 0.95, pattern: 'cloth' }],
-    ],
-  },
-  ravana: {
-    skin: { color: 0x4a5272, keepMap: true, roughness: 0.6 }, // "a complexion like a dark cloud"
-    hair: { color: 0x0e0a10, keepMap: true },
-    brow: { color: 0x0e0a10, keepMap: true },
-    eye: { color: 0xffd0a0, keepMap: true },
-    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
-    cloth: { color: 0xa01828, roughness: 0.5, metalness: 0.1, pattern: 'cloth' }, // robes of gold and crimson
-    shoe: { color: 0xffc35a, metalness: 0.8, roughness: 0.3, pattern: 'gold' },
-    parts: [
-      [/shirt|tie/i, { color: 0xe0a83a, metalness: 0.5, roughness: 0.35, pattern: 'gold' }],
-      [/trousers/i, { color: 0x3a0c14, roughness: 0.6, pattern: 'cloth' }],
-    ],
-  },
-  guard: {
-    skin: { color: 0x627a64, keepMap: true, roughness: 0.75 },
-    hair: { color: 0x120c08, keepMap: true },
-    brow: { color: 0x120c08, keepMap: true },
-    eye: { color: 0xff6a20, emissive: 0x401000, keepMap: true },
-    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
-    cloth: { color: 0x5a1a14, roughness: 0.7, pattern: 'cloth' },
-    shoe: { color: 0x2a1a12 },
-    metal: { color: 0x9a7a4a, metalness: 0.7, roughness: 0.45 }, // bronze
-    parts: [
-      [/trousers/i, { color: 0x2a1c16, roughness: 0.8, pattern: 'cloth' }],
-      [/belt|pouch|pocket/i, { color: 0x3a2414, roughness: 0.6 }],
-    ],
-  },
-  rakshasi: {
-    skin: { color: 0x86607c, keepMap: true, roughness: 0.75 },
-    hair: { color: 0x140a10, keepMap: true },
-    brow: { color: 0x140a10, keepMap: true },
-    eye: { color: 0xffe040, emissive: 0x402000, keepMap: true },
-    mouth: { color: 0xffffff, keepMap: true, keepColor: true },
-    cloth: { color: 0x2a3a6a, roughness: 0.8, pattern: 'cloth' },
-    shoe: 'hide',
-  },
+  hanuman: { metal: METAL, under: 'hide' },
+  sita: { metal: METAL, under: 'hide' },
+  ravana: { metal: METAL, under: 'hide', eye: { emissive: 0x1a0800 } },
+  guard: { metal: { metalness: 0.7, roughness: 0.45 }, under: 'hide', eye: { emissive: 0x6a1a00 } },
+  rakshasi: { metal: METAL, under: 'hide', eye: { emissive: 0x4a3000 } },
 };
 
 /**
@@ -465,6 +421,17 @@ export class Character {
     this.root = new THREE.Group();
     const model = SkeletonUtils.clone(gltf.scene);
     this.model = model;
+    // The clone gives every part its own copy of the skeleton; all parts of
+    // one skin share the same joints, so bind them to one. One set of bone
+    // matrices per character per frame instead of one per part.
+    let skeleton = null;
+    model.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      if (!skeleton) { skeleton = o.skeleton; return; }
+      const same = o.skeleton.bones.length === skeleton.bones.length && o.skeleton.bones.every((b, i) => b === skeleton.bones[i]);
+      if (same) o.skeleton = skeleton;
+    });
+    this.skeleton = skeleton;
     this.root.add(model);
     this.bones = boneMap(model);
     model.updateMatrixWorld(true);
@@ -475,7 +442,24 @@ export class Character {
     // Sculpt in bind space at the export's own scale, then size it.
     if (kind === 'hanuman') sculptMuzzle(model, this.bones, 1, this.baseHeight / 1.75);
     model.scale.setScalar(this.unit);
-    repaint(model, LOOKS[kind]);
+    repaint(model, LOOKS[kind], kind);
+    // Level of detail: the small parts of the face are dropped at a distance.
+    this.meshes = [];
+    this.fine = [];
+    this.casters = [];
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = false;
+      if (o.material === HIDDEN) { o.visible = false; return; }
+      this.meshes.push(o);
+      const name = partName(o, o.material);
+      if (/lash|brow|teeth|tongue|mouth|details|ring|pendant|pearl/i.test(name)) this.fine.push(o);
+      // Only the large parts (body, main garments) cast shadows.
+      const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+      const drawn = o.geometry.drawRange.count === Infinity ? tris : o.geometry.drawRange.count / 3;
+      if (drawn > 2500) this.casters.push(o);
+    });
+    this.lodLevel = -1;
     this.mixer = new THREE.AnimationMixer(model);
     this.clips = gltf.animations || [];
     this.actions = {};
@@ -535,30 +519,15 @@ export class Character {
   }
 
   dressHanuman() {
+    // ara3d gives him earrings, necklace, armlets, bangles and the sash;
+    // the crown, mace and tail are added here.
     const gold = goldMat();
-    const crown = new THREE.Mesh(crownGeometry(), gold);
-    this.attach('Head', crown, [0, 0.13, 0.0], [0, 0, 0], 0.22);
-    const plate = new THREE.Mesh(new THREE.CircleGeometry(0.5, 12), gold);
-    this.attach('Head', plate, [0, 0.2, 0.1], [0, 0, 0], 0.09);
+    const crown = new THREE.Mesh(once('crown', crownGeometry), gold);
+    this.attach('Head', crown, [0, 0.12, -0.005], [-0.08, 0, 0], 0.2);
     const gem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.4, 0.5) }));
-    this.attach('Head', gem, [0, 0.21, 0.11], [0, 0, 0], 0.03);
-    for (const s of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.15, 6, 16), gold);
-      this.attach('Head', ear, [s * 0.08, 0.02, 0.0], [0, Math.PI / 2, 0], 0.035);
-    }
-    const neck = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.06, 6, 24), gold);
-    this.attach('Neck', neck, [0, 0.02, 0.02], [Math.PI / 2 + 0.3, 0, 0], 0.19);
-    for (const side of ['Left', 'Right']) {
-      const arm = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.12, 6, 18), gold);
-      this.attach(`${side}Arm`, arm, [0, 0.12, 0], [Math.PI / 2, 0, 0], 0.1);
-      const wrist = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.12, 6, 18), gold);
-      this.attach(`${side}ForeArm`, wrist, [0, 0.22, 0], [Math.PI / 2, 0, 0], 0.075);
-    }
-    // A sash of red cloth at the waist.
-    const sash = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.09, 6, 24), paint(new THREE.MeshStandardMaterial({ color: 0xb02018, roughness: 0.9 }), { pattern: 'cloth' }));
-    this.attach('Hips', sash, [0, 0.06, 0], [Math.PI / 2, 0, 0], 0.32);
+    this.attach('Head', gem, [0, 0.135, 0.105], [0, 0, 0], 0.026);
     // The mace.
-    this.mace = new THREE.Mesh(maceGeometry(), gold);
+    this.mace = new THREE.Mesh(once('mace', maceGeometry), gold);
     this.attach('RightHand', this.mace, [0, 0.06, 0.02], [0, 0, 0], 1);
     // The tail, in tawny fur.
     this.tailMat = paint(new THREE.MeshStandardMaterial({ color: 0xc27840, roughness: 0.9, emissive: 0x000000 }), { pattern: 'skin', ink: 0.8 });
@@ -567,43 +536,31 @@ export class Character {
 
   dressRavana() {
     const gold = goldMat();
-    const crown = new THREE.Mesh(crownGeometry(), gold);
-    this.attach('Head', crown, [0, 0.13, 0], [0, 0, 0], 0.26);
-    for (const s of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.2, 6, 16), gold);
-      this.attach('Head', ear, [s * 0.085, 0.0, 0.0], [0, Math.PI / 2, 0], 0.05);
-    }
-    const pearls = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 6, 32), paint(new THREE.MeshStandardMaterial({ color: 0xf4f0ea, roughness: 0.2 }), {}));
-    this.attach('Neck', pearls, [0, -0.02, 0.03], [Math.PI / 2 + 0.4, 0, 0], 0.24);
-    for (const side of ['Left', 'Right']) {
-      const arm = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.14, 6, 18), gold);
-      this.attach(`${side}Arm`, arm, [0, 0.12, 0], [Math.PI / 2, 0, 0], 0.11);
-    }
+    const crown = new THREE.Mesh(once('crown', crownGeometry), gold);
+    this.attach('Head', crown, [0, 0.12, -0.005], [-0.08, 0, 0], 0.24);
+    const gem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 0.9, 3) }));
+    this.attach('Head', gem, [0, 0.14, 0.11], [0, 0, 0], 0.03);
     // His sword "shining like the blue sky".
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.1, 0.012), paint(new THREE.MeshStandardMaterial({ color: 0x9ab8ff, metalness: 1, roughness: 0.15, emissive: 0x102040 }), {}));
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.1, 0.012), paint(new THREE.MeshStandardMaterial({ color: 0x9ab8ff, metalness: 1, roughness: 0.15, emissive: 0x102040 }), { figure: true }));
     blade.geometry.translate(0, 0.65, 0);
     this.attach('RightHand', blade, [0, 0.05, 0.02], [0, 0, 0], 1);
   }
 
   dressSita() {
-    const gold = goldMat();
-    const tikka = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.9, 0.4) }));
-    this.attach('Head', tikka, [0, 0.12, 0.09], [0, 0, 0], 0.022);
-    for (const side of ['Left', 'Right']) {
-      const b = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.1, 6, 18), gold);
-      this.attach(`${side}ForeArm`, b, [0, 0.22, 0], [Math.PI / 2, 0, 0], 0.06);
-    }
+    // A small gold tikka at the parting; ara3d gives her bangles and a pendant.
+    const tikka = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 0.4) }));
+    this.attach('Head', tikka, [0, 0.115, 0.095], [0, 0, 0], 0.014);
   }
 
   dressGuard(kind) {
-    const horn = paint(new THREE.MeshStandardMaterial({ color: 0xd8cbb0, roughness: 0.6 }), { pattern: 'none' });
+    const horn = paint(new THREE.MeshStandardMaterial({ color: 0xd8cbb0, roughness: 0.6 }), { figure: true });
     for (const s of [-1, 1]) {
       const h = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2, 8), horn);
       this.attach('Head', h, [s * 0.06, 0.15, 0.02], [0.2, 0, -s * 0.5], 0.05);
     }
     if (kind === 'guard') {
       const spear = new THREE.Group();
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.6, 6), paint(new THREE.MeshStandardMaterial({ color: 0x4a2a1a }), {}));
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.6, 6), paint(new THREE.MeshStandardMaterial({ color: 0x4a2a1a }), { figure: true }));
       shaft.position.y = 0.6;
       const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.4, 6), goldMat());
       tip.position.y = 2.05;
@@ -683,6 +640,22 @@ export class Character {
       aimBone(B.LeftLeg, B.LeftFoot, D(0.2, -0.6, -0.6), P.sit);
       aimBone(B.RightLeg, B.RightFoot, D(-0.2, -0.6, -0.6), P.sit);
     }
+  }
+
+  /** Free what only this character holds (its bone texture). */
+  dispose() {
+    this.skeleton?.dispose();
+    this.mixer.stopAllAction();
+  }
+
+  /** Show detail by distance from the camera: 0 near, 1 mid, 2 far. */
+  lod(dist) {
+    const level = dist < 24 ? 0 : dist < 70 ? 1 : 2;
+    if (level === this.lodLevel) return;
+    this.lodLevel = level;
+    for (const o of this.fine) o.visible = level === 0;
+    for (const o of this.casters) o.castShadow = level < 2;
+    for (const o of this.ornaments) o.castShadow = level < 1;
   }
 
   update(dt, ctx) {
