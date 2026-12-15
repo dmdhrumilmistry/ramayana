@@ -271,6 +271,9 @@ def landmarks(mh, M, s):
     m['lipz'] = (zc + 0.0105 * s, zc - 0.012 * s)
     ids = np.unique(np.concatenate([f for f, _ in mh.polys['Skin']]))
     P = mh.V[ids]
+    # The point of the chin: the lowest point of the face's midline in front.
+    mid = P[(np.abs(P[:, 0] - M[0]) < 0.01 * s) & (P[:, 1] < m['lips'][1] + 0.025 * s) & (P[:, 2] < zc)]
+    m['chin'] = mid[np.argmin(mid[:, 2])]
     band = P[(P[:, 2] > M[2] - 0.06 * s) & (P[:, 2] < M[2] + 0.02 * s) & (P[:, 1] > M[1] + 0.04 * s)]
     for d in (1, -1):
         x = band[:, 0] * d

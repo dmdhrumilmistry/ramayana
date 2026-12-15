@@ -239,7 +239,11 @@ class Dresser:
             a, e = J[f'{side}Arm'], J[f'{side}ForeArm']
             ax = (e - a) / np.linalg.norm(e - a)
             p = lerp(a, e, sleeve)
-            self.cut(f, halfspace(p, -ax), 0.004)
+            # Square to the arm, but only round the arm: with the arms angled
+            # down, the whole plane would slice into the torso.
+            plane, _, _ = halfspace(p, -ax)
+            arm_, alo, ahi = capsule(p - ax * 0.02, J[f'{side}Hand'], 0.075)
+            self.cut(f, custom(lambda X, Y, Z, plane=plane, arm_=arm_: np.maximum(plane(X, Y, Z), arm_(X, Y, Z)), alo, ahi), 0.004)
         self.part(name, 'Cloth', f, self.cloth_color(color, border, edges=[lambda P: smoothstep(bottom_z + 0.014, bottom_z + 0.006, P[:, 2])]), 'transfer', tris=2400, covers=True)
 
     def drape(self, color, border, path, width, thick=0.006, name='Drape', offset=0.012, hang=None):
@@ -576,16 +580,18 @@ class Dresser:
                 a = L + np.array([d * 0.003, -0.004, 0.012]) * s
                 b = L + np.array([d * 0.024, -0.0, 0.005]) * s
                 c = L + np.array([d * 0.034, 0.006, 0.014]) * s
-                self.add(f, round_cone(a, b, 0.0045 * s, 0.0035 * s), 0.004)
-                self.add(f, round_cone(b, c, 0.0035 * s, 0.0012 * s), 0.003)
+                self.add(f, round_cone(a, b, 0.0055 * s, 0.0042 * s), 0.004)
+                self.add(f, round_cone(b, c, 0.0042 * s, 0.0014 * s), 0.003)
             if goatee:
-                # A pointed tuft from under the lower lip, over the chin.
+                # A tuft from under the lower lip, lying on the chin, drawn to a point below it.
                 lz = self.m['lipz'][1]
-                a = np.array([L[0], L[1] + 0.002 * s, lz - 0.004 * s])
-                b = V(0, -0.03, -0.112)
-                c2 = V(0, -0.025, -0.15)
-                self.add(f, round_cone(a, b, 0.006 * s, 0.013 * s), 0.006)
-                self.add(f, round_cone(b, c2, 0.013 * s, 0.003 * s), 0.008)
+                ch = self.m['chin']
+                a = np.array([L[0], L[1], lz - 0.002 * s])
+                tuft = self.shell(lo, hi, 0.006 * s)
+                self.keep(tuft, capsule(a, ch, 0.011 * s), 0.004)
+                f.d = np.minimum(f.d, tuft.d)
+                tip = ch + np.array([0, 0.004, -0.004]) * s
+                self.add(f, round_cone(tip, tip + np.array([0, -0.006, -0.03]) * s, 0.01 * s, 0.002 * s), 0.008)
         else:
             # Below the cheekbones and round the jaw; the lips stay clear.
             self.keep(f, halfspace(V(0, 0, -0.045), (0, 0.35, 1)), 0.01)
