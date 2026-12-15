@@ -25,13 +25,13 @@ ROLES = {
     ),
     # "His complexion was like a dark cloud... robes of gold and crimson."
     'ravana': dict(
-        build=dict(bulk=0.75, fat=0.3, female=0.0, face='human'),
+        build=dict(bulk=0.8, fat=0.15, female=0.0, face='human', head_scale=1.05),
         look=dict(skin='#5e6690', warm='#7a4a6a', lips='#4a2a3a', brow='#0a0608', iris='#5a1a08', blush=0.6, liner=1.1, brow_w=1.3),
         hair=('crown', '#0a0608'), body_tris=18000,
     ),
     # The Rākṣasa guards and Kiṅkaras: "fierce, with terrible forms".
     'guard': dict(
-        build=dict(bulk=0.95, fat=0.25, female=0.0, face='rakshasa'),
+        build=dict(bulk=0.95, fat=0.15, female=0.0, face='rakshasa', head_scale=1.04),
         look=dict(skin='#6f8a5e', warm='#8a4a3a', lips='#3a2a22', brow='#0c0806', iris='#c86a10', blush=0.5, liner=1.0, brow_w=1.5),
         hair=None, body_tris=12000,
     ),

@@ -491,7 +491,12 @@ class Dresser:
         base = np.array([cc[0], cc[1] + 0.006, z1 + 0.25 * 0.0])
         tip = base + np.array([0, 0.0, height * s])
         # The dome must clear the hair on the crown of the head.
-        shapes.append(ellipsoid(base + np.array([0, 0.0, -0.01 * s]), np.array([rad[0] * 0.99, rad[1] * 0.99, max(height * 0.45, 0.072) * s])))
+        dome = (base + np.array([0, 0.0, -0.01 * s]), np.array([rad[0] * 0.99, rad[1] * 0.99, max(height * 0.45, 0.072) * s]))
+        shapes.append(ellipsoid(*dome))
+        # Hair under the crown would show through it: clear it away.
+        for p in self.parts:
+            if p.name == 'Hair':
+                self.cut(p.field, ellipsoid(dome[0], dome[1] + 0.004), 0.004)
         shapes.append(round_cone(base, tip, 0.06 * s, 0.012 * s))
         for i, t in enumerate((0.25, 0.5, 0.72)):
             p = lerp(base, tip, t)

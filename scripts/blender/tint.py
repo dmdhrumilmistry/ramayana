@@ -44,7 +44,7 @@ def skin(P, N, marks, look, field):
         w = np.maximum(w, np.exp(-np.sum(((rel - np.array([d * 0.034, -0.02, -0.036])) / np.array([0.02, 0.03, 0.016])) ** 2, 1)))
         e = marks[f'ear{d}']
         w = np.maximum(w, 0.7 * np.exp(-np.sum(((P - e) / (0.02 * s)) ** 2, 1)))
-    w = np.maximum(w, 0.8 * np.exp(-np.sum(((rel - np.array([0, -0.045, -0.036])) / np.array([0.012, 0.02, 0.012])) ** 2, 1)))
+    w = np.maximum(w, 0.8 * np.exp(-np.sum(((rel - np.array([0, -0.042, -0.038])) / np.array([0.012, 0.02, 0.012])) ** 2, 1)))
     if 'face_tint' in look:
         # Hanumān's face, "red like the rising sun".
         f = smoothstep(0.01, -0.025, rel[:, 1]) * smoothstep(0.06, 0.02, rel[:, 2]) * smoothstep(0.07, 0.035, np.abs(rel[:, 0]))
