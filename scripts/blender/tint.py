@@ -150,8 +150,8 @@ def skin_mh(P, N, tex, brows, lashes, marks, look, field):
     lip = smoothstep(1.06, 1.3, red) * near
     c = mix(c, hex_rgb(look.get('lips', '#a04a3c')), 0.6 * lip)
     hair = hex_rgb(look.get('brow', '#120c08'))
-    c = mix(c, hair, np.clip(brows * 2.2 * look.get('brow_w', 1.0), 0, 0.95))
-    c = mix(c, np.array([0.02, 0.012, 0.008]), np.clip(lashes * 1.2 * look.get('liner', 1.0), 0, 0.9))
+    c = mix(c, hair, np.clip(brows ** 0.8 * 0.9 * look.get('brow_w', 1.0), 0, 0.95))
+    c = mix(c, np.array([0.02, 0.012, 0.008]), np.clip(lashes * 0.7 * look.get('liner', 1.0), 0, 0.9))
     # A fine dark line where the lids meet the eye.
     re = marks['eye_r']
     for d in (-1, 1):

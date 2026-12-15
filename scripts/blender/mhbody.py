@@ -10,7 +10,6 @@ jewellery hang on, and its texture, read into vertex colours.
 
 import bpy
 import numpy as np
-from mathutils.bvhtree import BVHTree
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
@@ -152,37 +151,39 @@ class MHBody:
     # -- painting ----------------------------------------------------------------
     def card_weight(self, name, P, reach):
         """How much of a hair card (brows, lashes) lies over each point: the
-        card's texture alpha at its nearest point, fading with distance."""
-        if name not in self.cards:
+        card's texture alpha averaged over a disc of radius `reach` round it.
+        The hairs are finer than the skin's vertices, so their coverage is
+        what can be painted."""
+        if name not in self.cards or len(P) == 0:
             return np.zeros(len(P))
         img, polys = self.cards[name]
-        verts, tris, tuv = [], [], []
+        tris, tuv = [], []
         for f, uv in polys:
             for k in range(1, len(f) - 1):
                 tris.append([f[0], f[k], f[k + 1]])
                 tuv.append([uv[0], uv[k], uv[k + 1]])
-        tris = np.array(tris)
-        tuv = np.array(tuv)
-        bvh = BVHTree.FromPolygons(self.V.tolist(), tris.tolist())
+        tris, tuv = np.array(tris), np.array(tuv)
+        a, b, c = self.V[tris[:, 0]], self.V[tris[:, 1]], self.V[tris[:, 2]]
+        area = np.linalg.norm(np.cross(b - a, c - a), axis=1) * 0.5
+        h = 0.0004
+        count = np.maximum(1, np.ceil(area / h ** 2)).astype(int)
+        idx = np.repeat(np.arange(len(tris)), count)
+        rng = np.random.default_rng(2)
+        u, v = rng.random(len(idx)), rng.random(len(idx))
+        flip = u + v > 1
+        u[flip], v[flip] = 1 - u[flip], 1 - v[flip]
+        Q = a[idx] + (b - a)[idx] * u[:, None] + (c - a)[idx] * v[:, None]
+        quv = tuv[idx, 0] + (tuv[idx, 1] - tuv[idx, 0]) * u[:, None] + (tuv[idx, 2] - tuv[idx, 0]) * v[:, None]
+        alpha = sample(img, quv)[:, 3]
+        keep = alpha > 0.02
+        Q, alpha = Q[keep], alpha[keep]
+        tree = cKDTree(Q)
+        full = np.pi * reach ** 2 / h ** 2  # card samples in a fully covered disc
         out = np.zeros(len(P))
-        for i, p in enumerate(P):
-            loc, _, idx, dist = bvh.find_nearest(p.tolist(), reach)
-            if loc is None:
-                continue
-            a, b, c = self.V[tris[idx]]
-            loc = np.array(loc)
-            v0, v1, v2 = b - a, c - a, loc - a
-            d00, d01, d11 = v0 @ v0, v0 @ v1, v1 @ v1
-            d20, d21 = v2 @ v0, v2 @ v1
-            den = d00 * d11 - d01 * d01
-            if den <= 0:
-                continue
-            w1 = (d11 * d20 - d01 * d21) / den
-            w2 = (d00 * d21 - d01 * d20) / den
-            uv = tuv[idx][0] * (1 - w1 - w2) + tuv[idx][1] * w1 + tuv[idx][2] * w2
-            alpha = sample(img, uv[None])[0, 3]
-            out[i] = alpha * np.clip((reach - dist) / (reach * 0.7), 0, 1)
-        return out
+        for i, nb in enumerate(tree.query_ball_point(P, reach)):
+            if nb:
+                out[i] = alpha[nb].sum() / full
+        return np.clip(out, 0, 1)
 
 
 def triangles(V, polys):

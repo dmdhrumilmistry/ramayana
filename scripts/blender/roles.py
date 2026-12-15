@@ -196,8 +196,11 @@ def to_blender(parts, arm, role, log=print):
     head = P[:, 2] > zface
     brows = np.zeros(len(P))
     lashes = np.zeros(len(P))
-    brows[head] = mh.card_weight('Eyebrows', P[head], 0.009)
+    brows[head] = mh.card_weight('Eyebrows', P[head], 0.005)
     lashes[head] = mh.card_weight('Eyelashes', P[head], 0.004)
+    # Coverage to strength: the densest part of each card reads as solid.
+    brows = np.clip(brows / max(brows.max(), 0.12), 0, 1)
+    lashes = np.clip(lashes / max(lashes.max(), 0.12), 0, 1)
     tex = mhbody.sample(mh.skin_img, uv)[:, :3]
     bt.set_colors(ob, tint.skin_mh(P, N, tex, brows, lashes, body.marks, look, F))
     bt.assign(ob, bt.material('Skin', rough=0.55))
