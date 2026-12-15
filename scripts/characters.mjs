@@ -1,20 +1,22 @@
-// Generates the cast as rigged, animated GLB files with the ara3d CLI
-// (MIT code; bodies from CC0 MakeHuman data; motion from the CMU Graphics Lab
-// Motion Capture Database), then shrinks them for the web with glTF-Transform.
+// Builds the cast as rigged, animated GLB files.
 //
-// Each role is designed from ara3d's body and garment parameters: build,
-// ancestry, skin, hair, a wrapper worn as a dhoti or sari, drapes, sashes,
-// armlets, bangles and gold. The game adds what ara3d has no part for:
-// Hanumān's crown, muzzle, mace and tail, Rāvaṇa's crown and sword, the
-// Rākṣasas' horns, spears and lanterns.
+// 1. ara3d (MIT; CC0 MakeHuman data; CMU motion capture) supplies only a
+//    skeleton fitted to each role's build and the motion-capture clips.
+// 2. Blender (scripts/blender/build.py, run with bpy) models the figure from
+//    scratch around that skeleton: body, face, hair, costume and jewellery
+//    sculpted as distance fields, meshed, painted with vertex colours and
+//    skinned to the bones.
+// 3. glTF-Transform shrinks the result for the web.
 //
-//   npm run characters            all five
-//   npm run characters -- sita    just one
+//   npm run characters                    all five
+//   npm run characters -- sita            just one
+//   npm run characters -- --reuse-rigs    keep skeletons already in .cache/rigs
 //
-// The first run downloads the character data (about 50 MB) and caches it.
+// BLENDER_PYTHON names a Python with bpy installed (pip install bpy
+// scikit-image). The first ara3d run downloads about 50 MB and caches it.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -114,20 +116,30 @@ const CAST = {
 
 const npx = (args) => execFileSync('npx', ['--yes', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-const only = process.argv.slice(2);
+// Usage:
+//   node scripts/characters.mjs --rigs [names]   export rigs only (skeleton + mocap) to .cache/rigs
+//   node scripts/characters.mjs [names]          rigs, then Blender, then compress to public/characters
+const argv = process.argv.slice(2);
+const rigsOnly = argv.includes('--rigs');
+const reuseRigs = argv.includes('--reuse-rigs');
+const only = argv.filter((a) => !a.startsWith('--'));
+const rigDir = join(root, '.cache', 'rigs');
+const builtDir = join(root, '.cache', 'blender');
+mkdirSync(rigDir, { recursive: true });
+mkdirSync(builtDir, { recursive: true });
 mkdirSync(out, { recursive: true });
-for (const [name, params] of Object.entries(CAST)) {
-  if (only.length && !only.includes(name)) continue;
-  const tmp = join(out, `.tmp-${name}`);
+
+/** The skeleton and motion-capture clips for a role, as an uncompressed GLB. */
+function exportRig(name, params) {
+  const tmp = join(rigDir, `.tmp-${name}`);
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
   const paramsFile = join(tmp, `${name}.json`);
-  writeFileSync(paramsFile, JSON.stringify({ name, ...params }, null, 2));
-  console.log(`\n${name}`);
-  // Drop any clip this version of ara3d doesn't know, and try again.
+  // The body's own clothes are not used, only its skeleton: keep it light.
+  writeFileSync(paramsFile, JSON.stringify({ name, ...params, accessories: [], hair: 'none', detail: 'low' }, null, 2));
   for (;;) {
     try {
-      process.stdout.write(npx([ARA, 'export', '--params', paramsFile, '--detail', params.detail, '--animations', ANIMATIONS.join(','), '--out', tmp]));
+      process.stdout.write(npx([ARA, 'export', '--params', paramsFile, '--detail', 'low', '--animations', ANIMATIONS.join(','), '--out', tmp]));
       break;
     } catch (e) {
       const text = `${e.stdout || ''}${e.stderr || ''}`;
@@ -140,19 +152,34 @@ for (const [name, params] of Object.entries(CAST)) {
   const glbs = readdirSync(tmp).filter((f) => f.endsWith('.glb')).map((f) => join(tmp, f));
   if (!glbs.length) throw new Error(`No GLB was written for ${name}.`);
   glbs.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-  // For the web: WebP textures at most 1024 px, keyframes resampled, and
-  // meshopt-compressed geometry and animation. Materials keep their names
-  // (the game dresses parts by them), so no palette or joining.
-  const raw = glbs[0], small = join(tmp, 'small.glb');
-  // Crowd roles (detail 'low') are also simplified to half their triangles.
-  const simplify = params.detail === 'low'
-    ? ['--simplify', 'true', '--simplify-ratio', '0.5', '--simplify-error', '0.002']
-    : ['--simplify', 'false'];
-  npx([GLTF, 'optimize', raw, small,
-    '--compress', 'meshopt', '--texture-compress', 'webp', '--texture-size', params.detail === 'low' ? '512' : '1024',
-    '--palette', 'false', '--join', 'false', '--flatten', 'false', '--instance', 'false', ...simplify]);
-  renameSync(small, join(out, `${name}.glb`));
+  const rig = join(rigDir, `${name}.glb`);
+  renameSync(glbs[0], rig);
   rmSync(tmp, { recursive: true, force: true });
+  return rig;
+}
+
+// Blender as a Python module (pip install bpy); BLENDER_PYTHON points at its interpreter.
+const blenderPython = process.env.BLENDER_PYTHON || 'python3';
+
+for (const [name, params] of Object.entries(CAST)) {
+  if (only.length && !only.includes(name)) continue;
+  console.log(`\n${name}`);
+  const cached = join(rigDir, `${name}.glb`);
+  const rig = reuseRigs && existsSync(cached) ? cached : exportRig(name, params);
+  console.log(`  rig -> ${rig}`);
+  if (rigsOnly) continue;
+  const built = join(builtDir, `${name}.glb`);
+  process.stdout.write(execFileSync(blenderPython, [join(root, 'scripts', 'blender', 'build.py'), name, rig, built], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }));
+  // For the web: meshopt-compressed geometry and animation, keyframes
+  // resampled. Materials keep their names (the game dresses parts by them).
+  const lean = join(builtDir, `${name}.lean.glb`);
+  const small = join(builtDir, `${name}.small.glb`);
+  npx([GLTF, 'optimize', built, lean, '--compress', 'false', '--texture-compress', 'false',
+    '--palette', 'false', '--join', 'false', '--flatten', 'false', '--instance', 'false', '--simplify', 'false']);
+  // Every part shares one skin, so they must share one quantization grid.
+  npx([GLTF, 'meshopt', lean, small, '--quantization-volume', 'scene']);
+  rmSync(lean);
+  renameSync(small, join(out, `${name}.glb`));
   const kb = Math.round(statSync(join(out, `${name}.glb`)).size / 1024);
   console.log(`  -> public/characters/${name}.glb (${kb} KB)`);
 }

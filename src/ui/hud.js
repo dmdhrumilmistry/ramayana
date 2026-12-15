@@ -61,7 +61,7 @@ export class Hud {
       <button class="play">Begin</button>
       <div class="chapters"></div>
     </div>
-    <div class="credit">Text quoted from <i>Rāmāyaṇa</i>, retold by Krishna Dharma (vedabase.io). Everything you see and hear is made in code. Characters are built from CC0 MakeHuman data with CMU motion capture.</div>`;
+    <div class="credit">Text quoted from <i>Rāmāyaṇa</i>, retold by Krishna Dharma (vedabase.io). Everything you see and hear is made in code. Characters are modelled from scratch in Blender, on skeletons from CC0 MakeHuman data, with CMU motion capture.</div>`;
     this.root.appendChild(t);
     this.titleEl = t;
     const play = t.querySelector('.play');

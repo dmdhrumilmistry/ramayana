@@ -1,0 +1,121 @@
+"""Vertex colours: skin with its warm and cool zones, painted features, and
+ambient occlusion read from the distance field."""
+
+import numpy as np
+
+
+def hex_rgb(h):
+    h = h.lstrip('#')
+    srgb = np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)])
+    return np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def mix(c, target, w):
+    w = np.asarray(w)[:, None]
+    return c * (1 - w) + np.asarray(target)[None, :] * w
+
+
+def occlusion(field, P, N, strength=1.0, dists=(0.008, 0.02, 0.045)):
+    """1 in the open, darker in creases: how far the field falls short of the
+    distance stepped out along the normal."""
+    occ = np.zeros(len(P))
+    for i, d in enumerate(dists):
+        s = field.sample(P + N * d)
+        occ += (2.0 ** -i) * np.clip((d - s) / d, 0, 1)
+    occ /= sum(2.0 ** -i for i in range(len(dists)))
+    return np.clip(1 - strength * occ, 0.3, 1)
+
+
+def skin(P, N, marks, look, field):
+    """Skin colour for body vertices P with normals N."""
+    base = hex_rgb(look['skin'])
+    c = np.tile(base, (len(P), 1))
+    M, s = marks['M'], marks['s']
+    rel = (P - M) / s
+    # Warmer where blood shows through: cheeks, nose, ears, lips, knuckles, knees.
+    warm = hex_rgb(look.get('warm', '#c0503a'))
+    w = np.zeros(len(P))
+    for d in (-1, 1):
+        w = np.maximum(w, np.exp(-np.sum(((rel - np.array([d * 0.034, -0.012, -0.036])) / np.array([0.02, 0.03, 0.016])) ** 2, 1)))
+        e = marks[f'ear{d}']
+        w = np.maximum(w, 0.7 * np.exp(-np.sum(((P - e) / (0.02 * s)) ** 2, 1)))
+    w = np.maximum(w, 0.8 * np.exp(-np.sum(((rel - np.array([0, -0.035, -0.038])) / np.array([0.014, 0.02, 0.014])) ** 2, 1)))
+    if 'face_tint' in look:
+        # Hanumān's face, "red like the rising sun".
+        f = smoothstep(0.01, -0.025, rel[:, 1]) * smoothstep(0.06, 0.02, rel[:, 2]) * smoothstep(0.07, 0.035, np.abs(rel[:, 0]))
+        c = mix(c, hex_rgb(look['face_tint']), 0.45 * f)
+    c = mix(c, warm, 0.22 * w * look.get('blush', 1.0))
+    # Nostrils.
+    for d in (-1, 1):
+        n = M + np.array([d * 0.0068, -0.026, -0.0465]) * s
+        c = mix(c, warm * 0.25, 0.85 * smoothstep(0.0042 * s, 0.002 * s, np.linalg.norm(P - n, axis=1)) * (N[:, 2] < -0.2))
+    # Lips.
+    L = marks['lips']
+    lz_hi, lz_lo = marks['lipz']
+    mw = marks['mouthw']
+    # An ellipse round the mouth, a little bow-shaped on top.
+    u = (P[:, 0] - L[0]) / mw
+    vz = (P[:, 2] - L[2]) / s
+    top = 0.0085 - 0.003 * u * u + 0.0012 * np.exp(-((np.abs(u) - 0.25) / 0.15) ** 2)
+    bot = -0.0105 + 0.004 * u * u
+    lip = smoothstep(1.05, 0.85, np.abs(u)) * smoothstep(top + 0.0015, top - 0.0015, vz) * smoothstep(bot - 0.0015, bot + 0.0015, vz) \
+        * smoothstep(L[1] + 0.014 * s, L[1] + 0.006 * s, P[:, 1])
+    c = mix(c, hex_rgb(look.get('lips', '#a04a3c')), 0.85 * lip)
+    # Eyes: a dark line along the lid rims, heaviest on the upper lid.
+    re = marks['eye_r']
+    hair = hex_rgb(look.get('brow', '#120c08'))
+    for d in (-1, 1):
+        e = marks[f'eye{d}']
+        q = (P - e)
+        dist = np.linalg.norm(q, axis=1)
+        rim = smoothstep(re + 0.0045 * s, re + 0.0012 * s, dist) * smoothstep(-0.2, -0.6, q[:, 1] / np.maximum(dist, 1e-6))
+        upper = smoothstep(-0.002 * s, 0.003 * s, q[:, 2])
+        c = mix(c, hair * 0.6, rim * (0.45 + 0.5 * upper) * look.get('liner', 1.0))
+        # Brows: an arched stroke above each eye, thick at the inner end.
+        x = (P[:, 0] - M[0]) * d / s
+        t = np.clip((x - 0.008) / 0.04, 0, 1)
+        zc = 0.0165 + 0.0045 * np.sin(np.pi * np.clip(t * 1.1, 0, 1)) - 0.004 * t + look.get('brow_lift', 0.0)
+        th = (0.0058 - 0.003 * t) * look.get('brow_w', 1.0)
+        brow = smoothstep(th, th * 0.45, np.abs(rel[:, 2] - zc)) * smoothstep(0.004, 0.012, x) * smoothstep(0.054, 0.046, x) \
+            * smoothstep(0.02, 0.0, rel[:, 1]) * (N[:, 1] < -0.2)
+        c = mix(c, hair, 0.95 * brow)
+    # Nipples and navel get a touch of shade.
+    if 'chest' in marks and look.get('bare_chest'):
+        for d in (-1, 1):
+            n = marks['chest'] + np.array([d * marks['shw'] * 0.2, 0, -0.005])
+            c = mix(c, warm * 0.55, 0.6 * smoothstep(0.012, 0.007, np.linalg.norm((P - n) * np.array([1, 0.3, 1]), axis=1)))
+    ao = occlusion(field, P, N, look.get('ao', 1.0))
+    return c * ao[:, None]
+
+
+def flat(P, N, color, field=None, ao=1.0, border=None):
+    """A plain colour with occlusion, and optionally a band along an edge."""
+    c = np.tile(hex_rgb(color), (len(P), 1))
+    if border is not None:
+        w, col = border
+        c = mix(c, hex_rgb(col), w)
+    if field is not None:
+        c = c * occlusion(field, P, N, ao)[:, None]
+    return c
+
+
+def eyeball(P, center, forward, iris='#3a2412', sclera='#ece4da'):
+    d = P - center
+    d = d / np.linalg.norm(d, axis=1, keepdims=True)
+    cosang = d @ forward
+    ang = np.arccos(np.clip(cosang, -1, 1))
+    c = np.tile(hex_rgb(sclera), (len(P), 1))
+    ir = hex_rgb(iris)
+    # A large iris, lighter toward its rim, a dark limbal ring and pupil.
+    c = mix(c, ir * 1.8, smoothstep(0.8, 0.74, ang))
+    c = mix(c, ir, smoothstep(0.6, 0.35, ang))
+    c = mix(c, np.array([0.02, 0.012, 0.008]), smoothstep(0.7, 0.78, ang) * smoothstep(0.88, 0.8, ang))
+    c = mix(c, np.array([0.004, 0.003, 0.003]), smoothstep(0.3, 0.26, ang))
+    # The eye's shade toward the corners.
+    c *= (0.7 + 0.3 * smoothstep(1.4, 0.6, ang))[:, None]
+    return c

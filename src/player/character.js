@@ -1,9 +1,8 @@
-// Characters are real rigged human meshes (MakeHuman-derived, CC0) with
-// motion-captured clips (CMU), loaded as glTF and re-dressed in code, the way
-// swing city dresses its scanned figure. Hanumān keeps the human frame of the
-// iconography and gains in code: tawny fur shading, a vanara muzzle sculpted
-// into the head, a golden crown, earrings, armlets, a saffron dhoti, his
-// mace, and a long living tail that becomes the swing line.
+// Characters are modelled from scratch in Blender (scripts/blender): bodies,
+// faces, hair, costumes and jewellery sculpted around a humanoid skeleton,
+// painted with vertex colours and skinned to it, with motion-captured clips
+// (CMU). The game adds what moves on its own: Hanumān's mace and his living
+// tail that becomes the swing line, Rāvaṇa's sword, the guards' spears.
 //
 // Bone names follow Mixamo (optionally prefixed "mixamorig:"), so any
 // Mixamo-compatible humanoid GLB with the same clips works.
@@ -78,25 +77,6 @@ function goldMat() {
 const shared = new Map();
 const once = (key, make) => { if (!shared.has(key)) shared.set(key, make()); return shared.get(key); };
 
-function crownGeometry() {
-  // A kirīṭa mukuṭa: a jewelled band, a ring of upturned petals, three
-  // stepped tiers and a finial.
-  const parts = [];
-  const lathe = (pts, seg = 24) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
-  parts.push(lathe([[0.47, -0.02], [0.53, 0.0], [0.54, 0.06], [0.5, 0.08], [0.53, 0.12], [0.5, 0.16], [0.44, 0.17]]));
-  parts.push(lathe([[0.44, 0.16], [0.42, 0.34], [0.46, 0.37], [0.36, 0.4], [0.33, 0.56], [0.37, 0.59], [0.27, 0.62],
-    [0.24, 0.78], [0.27, 0.8], [0.17, 0.83], [0.12, 0.98], [0.15, 1.02], [0.06, 1.08], [0.02, 1.32], [0, 1.4]]));
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const petal = new THREE.ConeGeometry(0.09, 0.3, 4);
-    petal.translate(0, 0.15, 0);
-    petal.rotateX(-0.35);
-    petal.rotateY(-a + Math.PI / 2);
-    petal.translate(Math.cos(a) * 0.5, 0.14, Math.sin(a) * 0.5);
-    parts.push(petal);
-  }
-  return mergeAll(parts);
-}
 
 function maceGeometry() {
   // The gadā: a ribbed golden head on a long haft with a pommel.
@@ -210,88 +190,6 @@ function repaint(root, look, kind) {
   });
 }
 
-/**
- * Sculpt a vanara muzzle into the head: vertices of the lower face that are
- * mostly bound to the head bone are pushed forward and the jaw is broadened.
- * Works in bind space, so it follows every animation.
- */
-function sculptMuzzle(root, bones, amount = 1, unit = 1) {
-  const head = bones.Head;
-  if (!head) return;
-  root.updateMatrixWorld(true);
-  const headPos = new THREE.Vector3();
-  head.getWorldPosition(headPos);
-  // glTF primitives of one mesh share a vertex buffer: sculpt each buffer
-  // once, and rebuild normals from every primitive that uses it.
-  const groups = new Map();
-  root.traverse((o) => {
-    if (!o.isSkinnedMesh) return;
-    const pos = o.geometry.attributes.position;
-    if (!groups.has(pos)) groups.set(pos, { meshes: [], skin: null });
-    const grp = groups.get(pos);
-    grp.meshes.push(o);
-    const kind = classify(partName(o, Array.isArray(o.material) ? o.material[0] : o.material));
-    if (!grp.skin && kind === 'skin') grp.skin = o;
-  });
-  const v = new THREE.Vector3();
-  for (const [pos, grp] of groups) {
-    const o = grp.skin;
-    if (!o) continue;
-    const geo = o.geometry;
-    const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
-    if (!si) continue;
-    const headIdx = o.skeleton.bones.indexOf(head);
-    if (headIdx < 0) continue;
-    const bind = o.bindMatrix, inv = o.bindMatrixInverse;
-    const moved = new Uint8Array(pos.count);
-    for (let i = 0; i < pos.count; i++) {
-      let w = 0;
-      for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === headIdx) w += sw.getComponent(i, k);
-      if (w < 0.3) continue;
-      v.fromBufferAttribute(pos, i).applyMatrix4(bind);
-      // Relative to the head joint: y up, z forward (glTF faces +Z).
-      const ry = (v.y - headPos.y) / unit, rz = (v.z - headPos.z) / unit, rx = (v.x - headPos.x) / unit;
-      // The lower face, in front of the head centre.
-      const face = smoothstep(0.02, 0.09, rz);
-      const band = smoothstep(-0.02, 0.04, ry) * (1 - smoothstep(0.075, 0.12, ry));
-      const k = face * band * w * amount;
-      if (k <= 0) continue;
-      const centre = 1 - smoothstep(0.02, 0.07, Math.abs(rx));
-      v.z += 0.045 * unit * k * (0.5 + 0.5 * centre);
-      v.x = headPos.x + (v.x - headPos.x) * (1 + 0.12 * k);
-      v.y -= 0.008 * unit * k;
-      v.applyMatrix4(inv);
-      pos.setXYZ(i, v.x, v.y, v.z);
-      moved[i] = 1;
-    }
-    pos.needsUpdate = true;
-    // Normals: accumulate face normals over all primitives, then write only
-    // the vertices that moved so authored normals and seams elsewhere stay.
-    const nrm = geo.attributes.normal;
-    if (!nrm) continue;
-    const acc = new Float32Array(pos.count * 3);
-    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-    for (const mesh of grp.meshes) {
-      const idx = mesh.geometry.index;
-      if (!idx) continue;
-      for (let f = 0; f < idx.count; f += 3) {
-        const i0 = idx.getX(f), i1 = idx.getX(f + 1), i2 = idx.getX(f + 2);
-        if (!moved[i0] && !moved[i1] && !moved[i2]) continue;
-        a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
-        c.sub(b); a.sub(b); c.cross(a);
-        for (const i of [i0, i1, i2]) { acc[i * 3] += c.x; acc[i * 3 + 1] += c.y; acc[i * 3 + 2] += c.z; }
-      }
-    }
-    for (let i = 0; i < pos.count; i++) {
-      if (!moved[i]) continue;
-      v.set(acc[i * 3], acc[i * 3 + 1], acc[i * 3 + 2]);
-      if (v.lengthSq() < 1e-20) continue;
-      v.normalize();
-      nrm.setXYZ(i, v.x, v.y, v.z);
-    }
-    nrm.needsUpdate = true;
-  }
-}
 
 // --------------------------------------------------------------------------
 // The tail: a verlet chain rooted at the hips. Swinging, the far end is
@@ -401,14 +299,16 @@ export class Tail {
 
 // --------------------------------------------------------------------------
 
-// What ara3d dresses them in is kept; these are the adjustments per role.
+// The figures are modelled and coloured in Blender (scripts/blender); these
+// are the finishing touches per role, by material name.
 const METAL = { metalness: 0.9, roughness: 0.28 };
+const EYES = { roughness: 0.15, ink: 0.3 };
 export const LOOKS = {
-  hanuman: { metal: METAL, under: 'hide' },
-  sita: { metal: METAL, under: 'hide' },
-  ravana: { metal: METAL, under: 'hide', eye: { emissive: 0x1a0800 } },
-  guard: { metal: { metalness: 0.7, roughness: 0.45 }, under: 'hide', eye: { emissive: 0x6a1a00 } },
-  rakshasi: { metal: METAL, under: 'hide', eye: { emissive: 0x4a3000 } },
+  hanuman: { metal: METAL, eye: EYES, parts: [[/^gem/i, { emissive: 0x700010, emissiveIntensity: 1 }]] },
+  sita: { metal: METAL, eye: EYES },
+  ravana: { metal: METAL, eye: { ...EYES, emissive: 0x1a0800 }, parts: [[/^gem/i, { emissive: 0x0a2a90, emissiveIntensity: 1 }]] },
+  guard: { metal: { metalness: 0.7, roughness: 0.45 }, eye: { ...EYES, emissive: 0x6a1a00 } },
+  rakshasi: { metal: METAL, eye: { ...EYES, emissive: 0x4a3000 } },
 };
 
 /**
@@ -439,8 +339,6 @@ export class Character {
     // Normalise to a target height so every export lines up.
     const target = opts.height ?? (kind === 'hanuman' ? 1.95 : kind === 'ravana' ? 2.3 : kind === 'guard' ? 2.25 : 1.7);
     this.unit = target / this.baseHeight;
-    // Sculpt in bind space at the export's own scale, then size it.
-    if (kind === 'hanuman') sculptMuzzle(model, this.bones, 1, this.baseHeight / 1.75);
     model.scale.setScalar(this.unit);
     repaint(model, LOOKS[kind], kind);
     // Level of detail: the small parts of the face are dropped at a distance.
@@ -453,7 +351,7 @@ export class Character {
       if (o.material === HIDDEN) { o.visible = false; return; }
       this.meshes.push(o);
       const name = partName(o, o.material);
-      if (/lash|brow|teeth|tongue|mouth|details|ring|pendant|pearl/i.test(name)) this.fine.push(o);
+      if (/lash|brow|teeth|tongue|mouth|details|ring|pendant|pearl|^eyes|^gem|^horn/i.test(name)) this.fine.push(o);
       // Only the large parts (body, main garments) cast shadows.
       const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
       const drawn = o.geometry.drawRange.count === Infinity ? tris : o.geometry.drawRange.count / 3;
@@ -498,7 +396,6 @@ export class Character {
     this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0 };
     if (kind === 'hanuman') this.dressHanuman();
     if (kind === 'ravana') this.dressRavana();
-    if (kind === 'sita') this.dressSita();
     if (kind === 'guard' || kind === 'rakshasi') this.dressGuard(kind);
   }
 
@@ -519,13 +416,9 @@ export class Character {
   }
 
   dressHanuman() {
-    // ara3d gives him earrings, necklace, armlets, bangles and the sash;
-    // the crown, mace and tail are added here.
+    // The crown, jewellery and dhoti are modelled with the figure; the mace
+    // and the living tail are added here.
     const gold = goldMat();
-    const crown = new THREE.Mesh(once('crown', crownGeometry), gold);
-    this.attach('Head', crown, [0, 0.12, -0.005], [-0.08, 0, 0], 0.2);
-    const gem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.4, 0.5) }));
-    this.attach('Head', gem, [0, 0.135, 0.105], [0, 0, 0], 0.026);
     // The mace.
     this.mace = new THREE.Mesh(once('mace', maceGeometry), gold);
     this.attach('RightHand', this.mace, [0, 0.06, 0.02], [0, 0, 0], 1);
@@ -535,29 +428,13 @@ export class Character {
   }
 
   dressRavana() {
-    const gold = goldMat();
-    const crown = new THREE.Mesh(once('crown', crownGeometry), gold);
-    this.attach('Head', crown, [0, 0.12, -0.005], [-0.08, 0, 0], 0.24);
-    const gem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 0.9, 3) }));
-    this.attach('Head', gem, [0, 0.14, 0.11], [0, 0, 0], 0.03);
     // His sword "shining like the blue sky".
     const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.1, 0.012), paint(new THREE.MeshStandardMaterial({ color: 0x9ab8ff, metalness: 1, roughness: 0.15, emissive: 0x102040 }), { figure: true }));
     blade.geometry.translate(0, 0.65, 0);
     this.attach('RightHand', blade, [0, 0.05, 0.02], [0, 0, 0], 1);
   }
 
-  dressSita() {
-    // A small gold tikka at the parting; ara3d gives her bangles and a pendant.
-    const tikka = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 0.4) }));
-    this.attach('Head', tikka, [0, 0.115, 0.095], [0, 0, 0], 0.014);
-  }
-
   dressGuard(kind) {
-    const horn = paint(new THREE.MeshStandardMaterial({ color: 0xd8cbb0, roughness: 0.6 }), { figure: true });
-    for (const s of [-1, 1]) {
-      const h = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2, 8), horn);
-      this.attach('Head', h, [s * 0.06, 0.15, 0.02], [0.2, 0, -s * 0.5], 0.05);
-    }
     if (kind === 'guard') {
       const spear = new THREE.Group();
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.6, 6), paint(new THREE.MeshStandardMaterial({ color: 0x4a2a1a }), { figure: true }));
