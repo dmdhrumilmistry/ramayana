@@ -91,7 +91,7 @@ def dress(name, D):
         D.earrings('hoop')
         D.crown(height=0.14, petals=12, gem='#1a4ac0', scale=1.04)
     elif name == 'guard':
-        D.beard('#0c0806')
+        D.beard('#0c0806', moustache_only=True, goatee=True)
         D.horns()
         D.fangs()
         D.dhoti('#5a1a14', '#2a1a12', top=T(0.2)[2], hem=knee + 0.05, flare=0.012, front_panel=True)
@@ -193,7 +193,7 @@ def to_blender(parts, arm, role, log=print):
     re = body.marks['eye_r']
     for d in (-1, 1):
         c = body.marks[f'eye{d}']
-        v, f = uv_sphere(c, re, 10, 16)
+        v, f = uv_sphere(c, re, 14, 22)
         ob = bt.mesh_object(f'Eye{d}', v, f)
         bt.shade_smooth(ob)
         P, N = bt.vertex_arrays(ob)

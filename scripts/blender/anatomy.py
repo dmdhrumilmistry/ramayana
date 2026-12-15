@@ -39,26 +39,103 @@ def lerp(a, b, t):
     return a + (b - a) * t
 
 
+# The face in cross-section, measured from the point between the eyes in
+# metres for an adult man: height, half-width, front and back of the head.
+# The front is a flatter curve than the back (the face is a plane).
+FACE = np.array([
+    # z      half-w  front   back   front-n
+    [0.04,   0.066, -0.018,  0.165, 2.5],
+    [0.028,  0.069, -0.021,  0.172, 2.6],
+    [0.012,  0.07,  -0.021,  0.17,  2.6],
+    [0.0,    0.07,  -0.013,  0.165, 2.7],
+    [-0.022, 0.068, -0.018,  0.145, 2.7],
+    [-0.042, 0.064, -0.025,  0.125, 2.6],
+    [-0.062, 0.058, -0.029,  0.105, 2.6],
+    [-0.08,  0.054, -0.026,  0.085, 2.8],
+    [-0.095, 0.048, -0.029,  0.065, 3.0],
+    [-0.108, 0.038, -0.028,  0.045, 3.0],
+    [-0.12,  0.024, -0.022,  0.02,  2.8],
+])
+
+
+def face_loft(M, s, fem, kind='human'):
+    tb = FACE.copy()
+    z = tb[:, 0]
+    # Women: a narrower jaw and chin, a softer brow, a slightly smaller chin.
+    tb[:, 1] *= 1 - fem * (0.03 + 0.12 * np.clip((-0.025 - z) / 0.07, 0, 1))
+    tb[:, 2] += fem * 0.004 * np.exp(-((z - 0.015) / 0.015) ** 2)
+    tb[:, 2] += fem * 0.002 * (z < -0.09)
+    if kind == 'rakshasa':
+        tb[:, 1] *= 1 + 0.06 * np.clip((-0.04 - z) / 0.04, 0, 1)
+    yc = 0.07
+    from scipy.interpolate import PchipInterpolator
+    cols = [PchipInterpolator(z[::-1], tb[::-1, i]) for i in range(1, 5)]
+    lo = M + np.array([-0.08, -0.06, -0.13]) * s
+    hi = M + np.array([0.08, 0.19, 0.09]) * s
+
+    def fn(X, Y, Z):
+        x = (X - M[0]) / s
+        y = (Y - M[1]) / s
+        zz = (Z - M[2]) / s
+        zc = np.clip(zz, tb[-1, 0], tb[0, 0])
+        a, f0, b0, nf = (cols[i](zc) for i in range(4))
+        fr = yc - f0
+        bk = b0 - yc
+        n = np.where(y < yc, nf, 2.0)
+        xp = np.abs(x) / a
+        yp = np.abs(y - yc) / np.where(y < yc, fr, bk)
+        r = (xp ** n + yp ** n) ** (1 / n)
+        rho = np.sqrt(x * x + (y - yc) ** 2)
+        d = rho * (1 - 1 / np.maximum(r, 1e-6))
+        # Capped below by the plane under the jaw and above where the cranium takes over.
+        under = -((zz + 0.122) * 0.92 - (y + 0.02) * 0.39)
+        d = sdf.smax(d, under, 0.008)
+        d = sdf.smax(d, zz - 0.04, 0.03)
+        return d * s
+
+    return sdf.custom(fn, lo, hi)
+
+
 class Body:
     """Builds the skin field of a figure."""
 
     def __init__(self, J, build, step=0.003):
-        self.J = J
+        # Every figure is sculpted at the size of a 1.75 m person and scaled to
+        # its skeleton, so the giants are as solidly built as the rest.
+        self.g = J['Hips'][2] / 0.95
+        self.Jw = J
+        self.J = Joints({k: v / self.g for k, v in J.h.items()}, {k: v / self.g for k, v in J.t.items()})
         self.b = dict(bulk=0.5, fat=0.3, female=0.0, face='human', head_scale=1.0)
         self.b.update(build)
-        top = J['HeadTop_End'][2]
+        top = J['HeadTop_End'][2]  # (world units, for the field's bounds)
         span = max(abs(J['LeftHandMiddle4'][0]), abs(J['RightHandMiddle4'][0])) + 0.08
         self.field = Field((-span, -0.42, -0.05), (span, 0.32, top + 0.04), step)
         self.marks = {}  # named points for painting
 
     # -- helpers -------------------------------------------------------------
-    def add(self, shape, k):
+    def _world(self, shape):
         f, lo, hi = shape
-        self.field.apply(f, lo, hi, k)
+        g = self.g
+        return (lambda X, Y, Z: f(X / g, Y / g, Z / g) * g), np.asarray(lo) * g, np.asarray(hi) * g
+
+    def add(self, shape, k):
+        f, lo, hi = self._world(shape)
+        self.field.apply(f, lo, hi, k * self.g)
 
     def cut(self, shape, k):
-        f, lo, hi = shape
-        self.field.apply(f, lo, hi, k, op='subtract')
+        f, lo, hi = self._world(shape)
+        self.field.apply(f, lo, hi, k * self.g, op='subtract')
+
+    def _world_marks(self):
+        g = self.g
+
+        def conv(v):
+            if callable(v):
+                return lambda *a, **k: v(*a, **k) * g
+            if isinstance(v, (list, tuple)):
+                return type(v)(conv(x) for x in v)
+            return v * g
+        self.marks = {k: conv(v) for k, v in self.marks.items()}
 
     # -- the figure ----------------------------------------------------------
     def build(self):
@@ -70,6 +147,8 @@ class Body:
             self.foot(side)
         self.neck()
         self.head()
+        self._world_marks()
+        self.J = self.Jw  # dressing works in world units
         return self.field
 
     def torso(self):
@@ -84,10 +163,10 @@ class Body:
         shw = abs(shL[0] - shR[0])
         # Pelvis and hips: wider for women.
         pel = T(-0.03, 0.005)
-        self.add(ellipsoid(pel, [hipw * (0.74 + 0.2 * fem + 0.08 * fat), 0.1 + 0.02 * fat + 0.012 * fem, 0.13]), 0.03)
+        self.add(ellipsoid(pel, [hipw * (0.74 + 0.12 * fem + 0.06 * fat), 0.1 + 0.02 * fat + 0.01 * fem, 0.13]), 0.03)
         # Waist and belly.
         waist = T(0.3, -0.004)
-        self.add(ellipsoid(waist, [hipw * (0.74 + 0.06 * fat - 0.14 * fem) + 0.02 * bulk, 0.09 + 0.035 * fat, 0.12]), 0.06)
+        self.add(ellipsoid(waist, [0.122 + 0.012 * bulk + 0.03 * fat - 0.024 * fem, 0.088 + 0.03 * fat - 0.006 * fem, 0.12]), 0.06)
         # Ribcage, a tapered egg wider at the top.
         rib = T(0.62, 0.0)
         rw = shw * (0.37 + 0.07 * bulk - 0.05 * fem)
@@ -110,10 +189,10 @@ class Body:
             else:
                 pc = np.array([s * shw * 0.18, rib[1] - 0.07 - 0.01 * bulk, T(0.8)[2]])
                 fr = frame(-FRONT, UP + s * np.array([0.25, 0, 0]))[[0, 2, 1]]
-                self.add(ellipsoid(pc, [0.072 + 0.01 * bulk, 0.024 + 0.014 * bulk, 0.055 + 0.006 * bulk], fr), 0.03)
+                self.add(ellipsoid(pc, [0.07 + 0.01 * bulk, 0.02 + 0.012 * bulk, 0.05 + 0.006 * bulk], fr), 0.025)
         # Abdomen: the rectus in front, with a soft six-pack on the heroic.
-        ab = T(0.3, -0.075 - 0.02 * fat)
-        self.add(ellipsoid(ab, [0.08, 0.035 + 0.025 * fat, span * 0.26]), 0.05)
+        ab = T(0.3, -0.075 - 0.02 * fat + 0.012 * fem)
+        self.add(ellipsoid(ab, [0.08, 0.035 + 0.02 * fat - 0.008 * fem, span * 0.26]), 0.06)
         if bulk > 0.6 and fat < 0.4 and fem < 0.5:
             for row in range(3):
                 for s in (-1, 1):
@@ -121,12 +200,12 @@ class Body:
                     self.add(ellipsoid(c, [0.026, 0.012, 0.025]), 0.02)
         # Obliques over the hips.
         for s in (-1, 1):
-            ob = np.array([s * hipw * 0.66, waist[1] - 0.01, T(0.12)[2]])
-            self.add(ellipsoid(ob, [0.045, 0.06, 0.07]), 0.05)
+            ob = np.array([s * hipw * 0.6, waist[1] - 0.01, T(0.12)[2]])
+            self.add(ellipsoid(ob, [0.035, 0.05, 0.06]), 0.08)
         # Glutes.
         for s in (-1, 1):
-            gl = np.array([s * hipw * 0.38, pel[1] + 0.07, pel[2] - 0.05])
-            self.add(ellipsoid(gl, [0.075 + 0.015 * fem, 0.06 + 0.014 * fem + 0.01 * fat, 0.085]), 0.04)
+            gl = np.array([s * hipw * 0.38, pel[1] + 0.055, pel[2] - 0.05])
+            self.add(ellipsoid(gl, [0.072 + 0.01 * fem, 0.052 + 0.012 * fem + 0.008 * fat, 0.085]), 0.05)
         # Collarbones and the trapezius sloping to the shoulders.
         for s in (-1, 1):
             sh = J['LeftArm' if s > 0 else 'RightArm']
@@ -152,9 +231,9 @@ class Body:
         out = np.array([s, 0, 0])
         # Deltoid cap.
         dc = A + out * 0.012 + np.array([0, -0.004, 0.01]) + ax * 0.03
-        self.add(ellipsoid(dc, [0.05 + 0.02 * bulk - 0.008 * fem, 0.05 + 0.016 * bulk, 0.065 + 0.01 * bulk], frame(ax)), 0.03)
+        self.add(ellipsoid(dc, [0.042 + 0.018 * bulk - 0.01 * fem, 0.042 + 0.014 * bulk - 0.006 * fem, 0.062 + 0.01 * bulk], frame(ax)), 0.04)
         # Upper arm, then biceps in front and triceps behind.
-        ru = 0.044 + 0.026 * bulk - 0.008 * fem
+        ru = 0.042 + 0.024 * bulk - 0.01 * fem
         self.add(round_cone(A + ax * 0.02, E, ru, ru * 0.78), 0.025)
         fr = frame(ax, -FRONT)
         mid = lerp(A, E, 0.55)
@@ -164,7 +243,7 @@ class Body:
         self.add(sphere(E + np.array([0, 0.008, 0]), ru * 0.72), 0.02)
         # Forearm: fuller near the elbow, slim at the wrist.
         af = (W - E) / np.linalg.norm(W - E)
-        rf = 0.036 + 0.018 * bulk - 0.007 * fem
+        rf = 0.035 + 0.016 * bulk - 0.008 * fem
         self.add(round_cone(E, W - af * 0.01, rf, rf * 0.62), 0.02)
         self.add(ellipsoid(lerp(E, W, 0.28) + out * 0.006, [rf * 0.95, rf * 0.8, 0.07], frame(af)), 0.025)
         self.marks[f'{side}wrist'] = W
@@ -207,7 +286,7 @@ class Body:
         Hp, K, A = J[f'{side}UpLeg'], J[f'{side}Leg'], J[f'{side}Foot']
         ax = (K - Hp) / np.linalg.norm(K - Hp)
         fr = frame(ax, -FRONT)
-        rt = 0.08 + 0.022 * bulk + 0.012 * fat + 0.006 * fem
+        rt = 0.078 + 0.03 * bulk + 0.01 * fat + 0.004 * fem
         self.marks[f'{side}rt'] = rt
         # Thigh, quadriceps in front, inner thigh, hamstrings behind.
         self.add(round_cone(Hp + np.array([0, 0.0, 0.01]), K, rt, rt * 0.66), 0.04)
@@ -221,7 +300,7 @@ class Body:
         # Shin and calf.
         al = (A - K) / np.linalg.norm(A - K)
         frl = frame(al, -FRONT)
-        rs = 0.05 + 0.016 * bulk + 0.006 * fat
+        rs = 0.048 + 0.02 * bulk + 0.004 * fat - 0.004 * fem
         self.marks[f'{side}rs'] = rs
         self.add(round_cone(K, A + np.array([0, 0, 0.01]), rs, rs * 0.55), 0.03)
         self.add(ellipsoid(lerp(K, A, 0.28) - frl[1] * rs * 0.45, [rs * 1.0, rs * 0.85, 0.12], frl), 0.035)
@@ -263,22 +342,14 @@ class Body:
         V = lambda x, y, z: M + np.array([x, y, z]) * s  # noqa: E731
         male = 1 - fem
         self.marks.update(M=M, s=s)
-        # Cranium.
-        self.add(ellipsoid(V(0, 0.08, 0.035), np.array([0.076 - 0.002 * fem, 0.092, 0.09]) * s), 0.02)
-        # Back of the skull into the neck.
-        self.add(ellipsoid(V(0, 0.1, -0.05), np.array([0.055, 0.05, 0.05]) * s), 0.04)
-        # The face: one egg from the brows to the chin, squarer jaws for men.
-        self.add(ellipsoid(V(0, 0.03, -0.045), np.array([0.057 - 0.004 * fem, 0.056, 0.07]) * s), 0.035)
-        jw = 0.044 + 0.016 * male
-        self.add(ellipsoid(V(0, 0.035, -0.082), np.array([jw, 0.05, 0.03]) * s), 0.035)
-        self.add(sphere(V(0, -0.003, -0.102 - 0.004 * male), (0.016 + 0.005 * male) * s), 0.028)
+        # The skull: the cranium above, and below it the face lofted through
+        # measured cross-sections, so the forehead, cheeks, jaw and chin have
+        # a true profile rather than being stacked from blobs.
+        self.add(ellipsoid(V(0, 0.07, 0.025), np.array([0.074 - 0.002 * fem, 0.095, 0.098]) * s), 0.02 * s)
+        self.add(ellipsoid(V(0, 0.1, -0.045), np.array([0.05, 0.045, 0.05]) * s), 0.03 * s)
+        self.add(face_loft(M, s, fem, face), 0.016 * s)
         if male > 0.5:
-            for d in (-1, 1):
-                self.add(sphere(V(d * 0.05, 0.05, -0.064), 0.018 * s), 0.03)
-        for d in (-1, 1):
-            self.add(ellipsoid(V(d * 0.037, 0.006, -0.024), np.array([0.016, 0.012, 0.011]) * s), 0.025)
-        # Brow ridge, heavier on men.
-        self.add(capsule(V(-0.036, 0.003, 0.017), V(0.036, 0.003, 0.017), (0.006 + 0.005 * male) * s), 0.02)
+            self.add(ellipsoid(V(0, -0.024, -0.104), np.array([0.017, 0.01, 0.011]) * s), 0.012 * s)
 
         if face == 'vanara':
             self.vanara(V, s)
@@ -288,7 +359,7 @@ class Body:
 
         # Eyes last, so nothing above fills them: a socket, the lid over the
         # eyeball, then an almond opening through the lid.
-        re = 0.0125 * s
+        re = 0.013 * s
         self.marks['eye_r'] = re
         for e, d in ((eL, 1), (eR, -1)):
             c = e + np.array([0, 0.002, 0]) * s
@@ -297,26 +368,32 @@ class Body:
             # fold of the upper lid.
             self.cut(ellipsoid(c + np.array([0, -0.016, 0.004]) * s, np.array([0.02, 0.008, 0.012]) * s), 0.01 * s)
             self.add(sphere(c, re + 0.0016 * s), 0.004 * s)
-            self.cut(ellipsoid(c + np.array([d * 0.001, -0.0105, 0.0105]) * s, np.array([0.0145, 0.0022, 0.0016]) * s, frame(FRONT, UP + np.array([-0.1 * d, 0, 0]))), 0.0015 * s)
+            self.cut(ellipsoid(c + np.array([d * 0.004, -0.0105, 0.0105]) * s, np.array([0.0115, 0.0018, 0.0013]) * s, frame(FRONT, UP + np.array([-0.1 * d, 0, 0]))), 0.0015 * s)
             tilt = -0.1 * d if face != 'rakshasa' else -0.3 * d
             fr = frame(FRONT, UP + np.array([tilt, 0, 0]))
-            half = np.array([0.0138 + 0.0012 * fem, 0.0047 + 0.0008 * fem, 0.012]) * s
-            self.cut(ellipsoid(c + np.array([0, -re, 0.0002 * s]), half, fr), 0.0012 * s)
+            half = np.array([0.015 + 0.0012 * fem, 0.0057 + 0.0006 * fem, 0.012]) * s
+            self.cut(ellipsoid(c + np.array([0, -re, -0.0006 * s]), half, fr), 0.0012 * s)
 
     def nose_mouth(self, V, s, fem):
         male = 1 - fem
-        # Nose: bridge to tip and the wings either side (nostrils are painted).
-        self.add(round_cone(V(0, -0.011, -0.004), V(0, -0.031 - 0.003 * male, -0.037), 0.0055 * s, (0.0082 + 0.0025 * male) * s), 0.008 * s)
+        # Nose: a straight bridge to a rounded tip, and the wings either side
+        # (nostrils are painted).
+        tip = V(0, -0.037 - 0.003 * male, -0.036)
+        self.add(round_cone(V(0, -0.017, -0.004), tip, 0.0052 * s, (0.0066 + 0.0012 * male) * s), 0.007 * s)
         for d in (-1, 1):
-            self.add(sphere(V(d * (0.0095 + 0.001 * male), -0.022, -0.041), (0.0068 + 0.001 * male) * s), 0.007 * s)
-        # The mouth: a soft mound, the line of the lips pressed into it, and
-        # a fuller lower lip.
-        self.add(ellipsoid(V(0, -0.013, -0.066), np.array([0.022, 0.011, 0.015]) * s), 0.008 * s)
-        self.add(ellipsoid(V(0, -0.017, -0.0725), np.array([0.015, 0.006, 0.0055 + 0.001 * fem]) * s), 0.006 * s)
-        self.cut(ellipsoid(V(0, -0.0275, -0.0665), np.array([0.019, 0.0045, 0.0008]) * s), 0.0015 * s)
+            self.add(sphere(V(d * (0.009 + 0.001 * male), -0.025, -0.0395), (0.0052 + 0.0008 * male) * s), 0.006 * s)
+        # The mouth sits on the curve of the teeth: a barrel, then the lips.
+        self.add(ellipsoid(V(0, -0.012, -0.0585), np.array([0.021, 0.0245, 0.0052]) * s), 0.007 * s)
+        self.add(ellipsoid(V(0, -0.0105, -0.0695), np.array([0.017, 0.0225, 0.0058 + 0.001 * fem]) * s), 0.007 * s)
+        # The line of the lips, its corners turned up a touch.
+        line, lo_, hi_ = ellipsoid(V(0, -0.039, -0.064), np.array([0.024, 0.013, 0.0007]) * s)
+        cx = V(0, 0, 0)[0]
+        bend = 4.0 / s
+        self.cut(sdf.custom(lambda X, Y, Z: line(X, Y, Z - bend * (X - cx) ** 2), lo_ - 0.01, hi_ + 0.01), 0.0)
         # The philtrum.
-        self.cut(capsule(V(0, -0.0245, -0.049), V(0, -0.0245, -0.055), 0.002 * s), 0.003 * s)
-        self.marks.update(lips=V(0, -0.02, -0.066), mouthw=0.02 * s, lipz=(V(0, 0, -0.057)[2], V(0, 0, -0.078)[2]))
+        self.cut(capsule(V(0, -0.0335, -0.048), V(0, -0.0345, -0.054), 0.0018 * s), 0.003 * s)
+        self.marks.update(lips=V(0, -0.03, -0.064), mouthw=0.024 * s, lipz=(V(0, 0, -0.054)[2], V(0, 0, -0.076)[2]),
+                          nostrils=[V(d * 0.0072, -0.032, -0.0435) for d in (-1, 1)])
 
     def vanara(self, V, s):
         """Hanumān: a short muzzle ("hanu" is the jaw), a broad flat nose, a strong brow."""

@@ -41,18 +41,17 @@ def skin(P, N, marks, look, field):
     warm = hex_rgb(look.get('warm', '#c0503a'))
     w = np.zeros(len(P))
     for d in (-1, 1):
-        w = np.maximum(w, np.exp(-np.sum(((rel - np.array([d * 0.034, -0.012, -0.036])) / np.array([0.02, 0.03, 0.016])) ** 2, 1)))
+        w = np.maximum(w, np.exp(-np.sum(((rel - np.array([d * 0.034, -0.02, -0.036])) / np.array([0.02, 0.03, 0.016])) ** 2, 1)))
         e = marks[f'ear{d}']
         w = np.maximum(w, 0.7 * np.exp(-np.sum(((P - e) / (0.02 * s)) ** 2, 1)))
-    w = np.maximum(w, 0.8 * np.exp(-np.sum(((rel - np.array([0, -0.035, -0.038])) / np.array([0.014, 0.02, 0.014])) ** 2, 1)))
+    w = np.maximum(w, 0.8 * np.exp(-np.sum(((rel - np.array([0, -0.045, -0.036])) / np.array([0.012, 0.02, 0.012])) ** 2, 1)))
     if 'face_tint' in look:
         # Hanumān's face, "red like the rising sun".
         f = smoothstep(0.01, -0.025, rel[:, 1]) * smoothstep(0.06, 0.02, rel[:, 2]) * smoothstep(0.07, 0.035, np.abs(rel[:, 0]))
         c = mix(c, hex_rgb(look['face_tint']), 0.45 * f)
     c = mix(c, warm, 0.22 * w * look.get('blush', 1.0))
     # Nostrils.
-    for d in (-1, 1):
-        n = M + np.array([d * 0.0068, -0.026, -0.0465]) * s
+    for n in marks.get('nostrils', [M + np.array([d * 0.0068, -0.026, -0.0465]) * s for d in (-1, 1)]):
         c = mix(c, warm * 0.25, 0.85 * smoothstep(0.0042 * s, 0.002 * s, np.linalg.norm(P - n, axis=1)) * (N[:, 2] < -0.2))
     # Lips.
     L = marks['lips']
@@ -61,11 +60,11 @@ def skin(P, N, marks, look, field):
     # An ellipse round the mouth, a little bow-shaped on top.
     u = (P[:, 0] - L[0]) / mw
     vz = (P[:, 2] - L[2]) / s
-    top = 0.0085 - 0.003 * u * u + 0.0012 * np.exp(-((np.abs(u) - 0.25) / 0.15) ** 2)
-    bot = -0.0105 + 0.004 * u * u
-    lip = smoothstep(1.05, 0.85, np.abs(u)) * smoothstep(top + 0.0015, top - 0.0015, vz) * smoothstep(bot - 0.0015, bot + 0.0015, vz) \
+    top = 0.0074 - 0.0026 * u * u + 0.001 * np.exp(-((np.abs(u) - 0.25) / 0.15) ** 2)
+    bot = -0.0098 + 0.0055 * u * u
+    lip = smoothstep(0.95, 0.75, np.abs(u)) * smoothstep(top + 0.0008, top - 0.0008, vz) * smoothstep(bot - 0.0008, bot + 0.0008, vz) \
         * smoothstep(L[1] + 0.014 * s, L[1] + 0.006 * s, P[:, 1])
-    c = mix(c, hex_rgb(look.get('lips', '#a04a3c')), 0.85 * lip)
+    c = mix(c, hex_rgb(look.get('lips', '#a04a3c')), 0.55 * lip)
     # Eyes: a dark line along the lid rims, heaviest on the upper lid.
     re = marks['eye_r']
     hair = hex_rgb(look.get('brow', '#120c08'))
@@ -73,15 +72,17 @@ def skin(P, N, marks, look, field):
         e = marks[f'eye{d}']
         q = (P - e)
         dist = np.linalg.norm(q, axis=1)
-        rim = smoothstep(re + 0.0045 * s, re + 0.0012 * s, dist) * smoothstep(-0.2, -0.6, q[:, 1] / np.maximum(dist, 1e-6))
+        rim = smoothstep(re + 0.0036 * s, re + 0.0014 * s, dist) * smoothstep(-0.2, -0.6, q[:, 1] / np.maximum(dist, 1e-6))
         upper = smoothstep(-0.002 * s, 0.003 * s, q[:, 2])
-        c = mix(c, hair * 0.6, rim * (0.45 + 0.5 * upper) * look.get('liner', 1.0))
+        c = mix(c, np.array([0.02, 0.012, 0.008]), np.clip(rim * (0.35 + 0.6 * upper) * look.get('liner', 1.0), 0, 0.95))
         # Brows: an arched stroke above each eye, thick at the inner end.
         x = (P[:, 0] - M[0]) * d / s
-        t = np.clip((x - 0.008) / 0.04, 0, 1)
-        zc = 0.0165 + 0.0045 * np.sin(np.pi * np.clip(t * 1.1, 0, 1)) - 0.004 * t + look.get('brow_lift', 0.0)
-        th = (0.0058 - 0.003 * t) * look.get('brow_w', 1.0)
-        brow = smoothstep(th, th * 0.45, np.abs(rel[:, 2] - zc)) * smoothstep(0.004, 0.012, x) * smoothstep(0.054, 0.046, x) \
+        t = np.clip((x - 0.011) / 0.038, 0, 1)
+        # Low at the inner end, rising to an arch two-thirds out, easing down.
+        # A calm, gentle arch: the inner end no higher than the outer.
+        zc = 0.0172 + 0.0038 * np.sin(np.pi * np.clip(t / 1.3, 0, 1)) - 0.0012 * t + look.get('brow_lift', 0.0)
+        th = (0.0046 - 0.0022 * t) * look.get('brow_w', 1.0)
+        brow = smoothstep(th, th * 0.45, np.abs(rel[:, 2] - zc)) * smoothstep(0.008, 0.014, x) * smoothstep(0.053, 0.046, x) \
             * smoothstep(0.02, 0.0, rel[:, 1]) * (N[:, 1] < -0.2)
         c = mix(c, hair, 0.95 * brow)
     # Nipples and navel get a touch of shade.

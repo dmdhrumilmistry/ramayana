@@ -278,9 +278,31 @@ class Dresser:
         M = m['M']
         lo = V(-0.11, -0.06, -0.1)
         hi = V(0.11, 0.2, 0.15)
-        thick = {'short': 0.007, 'long': 0.01, 'bun': 0.009, 'crown': 0.006}[style] * s
+        thick = {'short': 0.007, 'long': 0.012, 'bun': 0.009, 'crown': 0.006}[style] * s
+
+        n_hl = np.array([0, -0.42, -1.0]) / np.linalg.norm([0, -0.42, -1.0])
+        p_hl = V(0, -0.02, 0.034 if style == 'long' else 0.052)
+        # The face's outline for long hair: high in the middle of the forehead,
+        # curving down past the temples to in front of the ears.
+        face_shape = ellipsoid(V(0, -0.06, -0.012), np.array([0.058, 0.09, 0.087]) * s)
+        face_cut = face_shape[0]
+
+        def taper(X, Y, Z):
+            # Thin at the hairline, full a couple of centimetres in.
+            e = -((X - p_hl[0]) * n_hl[0] + (Y - p_hl[1]) * n_hl[1] + (Z - p_hl[2]) * n_hl[2])
+            if style == 'long':
+                e = face_cut(X, Y, Z)
+            return 0.3 + 0.7 * smoothstep(0.0, 0.025 * s, e)
 
         def grooves(X, Y, Z):
+            return grooves0(X, Y, Z) * taper(X, Y, Z)
+
+        def grooves0(X, Y, Z):
+            if style == 'long':
+                # Combed from a centre parting down to each side and back.
+                th = np.arctan2(Y - (M[1] + 0.06 * s), np.abs(X - M[0]) + 0.01)
+                g = np.sin(th * 30)
+                return thick * (1 + 0.14 * g)
             # Strands combed back from the hairline, fanning out over the crown.
             th = np.arctan2(X - M[0], (Z - (M[2] - 0.03 * s)))
             g = np.sin(th * 46)
@@ -288,17 +310,23 @@ class Dresser:
         f = self.shell(lo, hi, grooves)
         f.d = np.maximum(f.d, -(self.F.crop(lo, hi).d - 0.0015)).astype(np.float32)
         # Hairline: high on the forehead, down behind the ears to the nape.
-        hl_front = 0.052 if style != 'long' else 0.05
         n = np.array([0, -0.42, -1.0])
-        self.keep(f, halfspace(V(0, -0.02, hl_front), n), 0.006 * s)
-        # Temples: clear a curve round the face and over the ears.
-        for d in (-1, 1):
-            tw = 0.03 if style in ('short', 'crown') else 0.022
-            self.cut(f, ellipsoid(V(d * 0.062, 0.03, -0.004), np.array([tw, 0.04, 0.04]) * s), 0.012 * s)
-            self.cut(f, sphere(m[f'ear{d}'] + np.array([0, -0.004, 0.0]) * s, 0.024 * s), 0.008 * s)
+        if style == 'long':
+            # A rounded hairline framing the face, low at the temples, over
+            # the tops of the ears and down to the nape.
+            self.cut(f, face_shape, 0.012 * s)
+            self.keep(f, halfspace(V(0, 0, -0.035), (0, -0.6, -1.0)), 0.01 * s)
+            for d in (-1, 1):
+                self.cut(f, sphere(m[f'ear{d}'] + np.array([0, -0.002, -0.004]) * s, 0.024 * s), 0.008 * s)
+        else:
+            self.keep(f, halfspace(p_hl, n), 0.006 * s)
+            # Temples: clear a curve round the face and over the ears.
+            for d in (-1, 1):
+                self.cut(f, ellipsoid(V(d * 0.062, 0.03, -0.004), np.array([0.03, 0.04, 0.04]) * s), 0.012 * s)
+                self.cut(f, sphere(m[f'ear{d}'] + np.array([0, -0.004, 0.0]) * s, 0.024 * s), 0.008 * s)
         if part_line:
             self.cut(f, capsule(V(0, -0.03, 0.125), V(0, 0.07, 0.13), 0.0025 * s), 0.002)
-        self.part('Hair', 'Hair', f, self.hair_color(color), ('bone', 'Head'), tris=2600)
+        self.part('Hair', 'Hair', f, self.hair_color(color), ('bone', 'Head'), tris=4000 if style == 'long' else 2600)
         return f
 
     def hair_fall(self, color, length=0.3, width=0.085):
@@ -462,7 +490,8 @@ class Dresser:
         # The tiers: a cone from the band to a finial, girdled with rings.
         base = np.array([cc[0], cc[1] + 0.006, z1 + 0.25 * 0.0])
         tip = base + np.array([0, 0.0, height * s])
-        shapes.append(ellipsoid(base + np.array([0, 0.0, -0.01 * s]), np.array([rad[0] * 0.99, rad[1] * 0.99, height * 0.45 * s])))
+        # The dome must clear the hair on the crown of the head.
+        shapes.append(ellipsoid(base + np.array([0, 0.0, -0.01 * s]), np.array([rad[0] * 0.99, rad[1] * 0.99, max(height * 0.45, 0.072) * s])))
         shapes.append(round_cone(base, tip, 0.06 * s, 0.012 * s))
         for i, t in enumerate((0.25, 0.5, 0.72)):
             p = lerp(base, tip, t)
@@ -525,14 +554,14 @@ class Dresser:
             self.add(f, sh, 0.0)
         self.part('Fangs', 'Teeth', f, lambda P, N: np.tile(hex_rgb('#f2ead8'), (len(P), 1)), ('bone', 'Head'), tris=200)
 
-    def beard(self, color, moustache_only=False):
+    def beard(self, color, moustache_only=False, goatee=False):
         V, s = self.V, self.m['s']
         lo, hi = V(-0.09, -0.07, -0.16), V(0.09, 0.09, -0.02)
-        th = 0.008 * s
+        th = 0.0055 * s
 
         def off(X, Y, Z):
             g = np.sin(np.arctan2(X - self.m['M'][0], Y - self.m['M'][1] - 0.05) * 30) * 0.25
-            return th * (1 + g) + 0.008 * s * np.clip((V(0, 0, -0.085)[2] - Z) / (0.05 * s), 0, 1)
+            return th * (1 + g) + 0.005 * s * np.clip((V(0, 0, -0.09)[2] - Z) / (0.04 * s), 0, 1)
         f = self.shell(lo, hi, off)
         f.d = np.maximum(f.d, -(self.F.crop(lo, hi).d - 0.0015)).astype(np.float32)
         L = self.m['lips']
@@ -544,12 +573,20 @@ class Dresser:
                 c = L + np.array([d * 0.034, 0.006, 0.014]) * s
                 self.add(f, round_cone(a, b, 0.0045 * s, 0.0035 * s), 0.004)
                 self.add(f, round_cone(b, c, 0.0035 * s, 0.0012 * s), 0.003)
+            if goatee:
+                # A pointed tuft from under the lower lip, over the chin.
+                lz = self.m['lipz'][1]
+                a = np.array([L[0], L[1] + 0.002 * s, lz - 0.004 * s])
+                b = V(0, -0.03, -0.112)
+                c2 = V(0, -0.025, -0.15)
+                self.add(f, round_cone(a, b, 0.006 * s, 0.013 * s), 0.006)
+                self.add(f, round_cone(b, c2, 0.013 * s, 0.003 * s), 0.008)
         else:
             # Below the cheekbones and round the jaw; the lips stay clear.
-            self.keep(f, halfspace(V(0, 0, -0.035), (0, 0.35, 1)), 0.01)
+            self.keep(f, halfspace(V(0, 0, -0.045), (0, 0.35, 1)), 0.01)
             self.keep(f, halfspace(V(0, 0.04, 0), (0, 1, 0.35)), 0.012)
-            self.keep(f, self.above(V(0, 0, -0.15)[2]), 0.015)
-            self.cut(f, ellipsoid(L + np.array([0, -0.01, 0.0]) * s, np.array([0.02, 0.03, 0.0075]) * s), 0.004)
+            self.keep(f, self.above(V(0, 0, -0.14)[2]), 0.015)
+            self.cut(f, ellipsoid(L + np.array([0, -0.01, -0.001]) * s, np.array([0.027, 0.03, 0.011]) * s), 0.004)
         self.part('Beard', 'Hair', f, self.hair_color(color), ('bone', 'Head'), tris=1600)
 
 
