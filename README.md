@@ -66,28 +66,60 @@ Touch screens get a floating stick and buttons.
 
 ## Characters
 
-Like swing city, which re-dresses a rigged human scan in code, the cast here
-is made from real rigged human meshes with motion-captured animation, and
-dressed in code. The five rigged GLB files in `public/characters/` were
-exported with the [ara3d](https://ara3dgen.com) command line tool
-(`npm run characters` makes them again):
-bodies from CC0 MakeHuman data, motion from the CMU Graphics Lab Motion
-Capture Database. The game then repaints and dresses them:
+Every figure is built in Blender, in code (`scripts/blender`), on MakeHuman's
+base body and a motion-captured skeleton:
 
-- **Hanumān**: tawny fur shading, a vanara muzzle sculpted into the head in
-  bind space (it follows every animation), a golden crown, earrings,
-  necklace and armlets, a saffron dhoti and red sash, his mace, and a long
-  verlet tail that becomes the swing line and, in chapter 7, burns.
-- **Sītā**: the soiled yellow garment, a forehead jewel and bangles.
-- **Rāvaṇa**: dark-cloud skin, crimson and gold, a crown, pearls and his
-  blue-shining sword.
-- **Rākṣasa guards and Rākṣasīs**: horns, spears and lanterns.
+1. [ara3d](https://ara3dgen.com) exports, for each role, MakeHuman's base
+   mesh (CC0, an artist-made human figure) shaped to the role's build and
+   face sliders, with its skeleton, skinning weights and the motion-capture
+   clips (CMU Graphics Lab Motion Capture Database). Only the bare skin is
+   kept: its own clothes, hair, teeth and hair cards are dropped.
+2. Blender, driven from Python (`bpy`), turns that skin into a distance
+   field, and dresses the figure from it: clothes are the body's field
+   pushed out and clipped (dhoti with its pleated front, sari skirt and
+   pallu, blouses, tunics, armour), and hair, braids, beards, horns,
+   crowns, armlets, bangles, necklaces and earrings are sculpted the same
+   way. Hanumān's muzzle and the Rākṣasas' pointed ears are shaped into the
+   mesh. The skin is painted with vertex colours: the role's skin tone
+   carrying the detail of MakeHuman's skin texture, with lips, brows and
+   lashes (read from MakeHuman's hair cards), eyeliner, blush, a bindi for
+   Sītā and ambient occlusion read from the field. Skin under clothes is
+   removed, each part is reduced (the face keeps its own budget), and the
+   clothes take their weights from the skin.
+3. glTF-Transform compresses the result (meshopt, one quantization grid for
+   the shared skin).
 
-The exports come dressed in modern clothes. The game repaints each part by
-its material name: suits become crimson and gold, the gown the yellow
-garment, uniforms bronze-buckled leather; sunglasses, earpieces, watches and
-badges are hidden. If a file is missing the game still runs and says so; the
+`npm run characters` makes them again (`BLENDER_PYTHON` names a Python with
+`bpy` and `scikit-image`; `--reuse-rigs` skips step 1).
+
+- **Hanumān**: a heroic build, a short vanara muzzle and a face "red like
+  the rising sun", a kirīṭa crown with a ruby, a saffron dhoti with a
+  pleated front and gold hem, a red sash, armlets, bangles, necklace and
+  hoops. The game adds his mace and the long verlet tail that becomes the
+  swing line and, in chapter 7, burns.
+- **Sītā**: a yellow sari (blouse, ankle-length skirt and the pallu over her
+  shoulder), a long braid, pearl drops, a gold pendant and bangles.
+- **Rāvaṇa**: tall, slate-blue "like a dark cloud", in a crimson tunic with a
+  gold skirt, sash and drape, two necklaces, armlets, a curled moustache, a
+  taller crown with a sapphire, and the game's blue-shining sword.
+- **Rākṣasa guards and Rākṣasīs**: olive and mauve skin, horns, fangs and
+  slanted eyes; the guards bearded, in leather armour, belt and a dark
+  dhoti, with spears and lanterns from the game; the Rākṣasīs in dark
+  blouses and skirts with beads, hoops and long hair.
+
+The figures get their own shading in the game (no world-space patterns or
+hatching, a lifted shadow side and a rim light), so they stay crisp against
+the painted city. If a file is missing the game still runs and says so; the
 missing cast is left out rather than replaced with stand-ins.
+
+## Performance
+
+The game picks a quality level by device (phones and tablets start on
+*low*) and then adjusts its render resolution on its own to hold the frame
+rate. Pass `?q=high|medium|low` to choose a level, and `?fixed` to turn the
+automatic resolution off. Trees near the camera are drawn in full with
+shadows, farther ones as low-poly crowns; figures drop small facial parts
+and shadows with distance, and share one skeleton per character.
 
 ## How it is built
 
@@ -113,5 +145,5 @@ Three.js and Vite. The world uses no textures: everything is drawn by shaders.
 ## Licence
 
 Code: MIT. Narration: quoted from Krishna Dharma's *Rāmāyaṇa*. Characters:
-bodies from CC0 MakeHuman data via ara3d (MIT), animation from the CMU
-Graphics Lab Motion Capture Database.
+bodies from MakeHuman's CC0 base mesh via ara3d (MIT), dressed and painted
+in this repository; animation from the CMU Graphics Lab Motion Capture Database.

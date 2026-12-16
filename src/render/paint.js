@@ -42,7 +42,7 @@ const VERT_BODY = /* glsl */ `
 const FRAG_HEAD = /* glsl */ `
 varying vec3 vWPos;
 varying vec3 vWNorm;
-uniform float uTime, uNight, uFogDensity, uPattern, uWindows, uFire, uInk;
+uniform float uTime, uNight, uFogDensity, uPattern, uWindows, uFire, uInk, uFigure;
 uniform vec3 uFogColor, uSkyHorizon, uSkyGlow, uSunDir, uShadowTint, uPlayer;
 ${NOISE_GLSL}
 
@@ -117,11 +117,13 @@ const FRAG_COLOR = /* glsl */ `
 {
   vec3 glowAdd = vec3(0.);
   float roughMod = -1.;
-  vec3 pm = surfacePattern(vWPos, normalize(vWNorm), uPattern, glowAdd, roughMod);
-  // Watercolour wash: slow hue drift across large surfaces.
-  float wash = fbm3(vWPos * .045);
-  vec3 washTint = mix(vec3(1.06, .97, .9), vec3(.92, .98, 1.07), wash);
-  diffuseColor.rgb *= pm * washTint;
+  if (uFigure < .5) {
+    vec3 pm = surfacePattern(vWPos, normalize(vWNorm), uPattern, glowAdd, roughMod);
+    // Watercolour wash: slow hue drift across large surfaces.
+    float wash = fbm3(vWPos * .045);
+    vec3 washTint = mix(vec3(1.06, .97, .9), vec3(.92, .98, 1.07), wash);
+    diffuseColor.rgb *= pm * washTint;
+  }
   vPatternGlow = glowAdd;
   vRough = roughMod;
 }
@@ -134,6 +136,16 @@ const FRAG_LIGHT_END = /* glsl */ `
   float lit = clamp(dot(reflectedLight.directDiffuse, vec3(.333)) / max(dot(diffuseColor.rgb, vec3(.333)), .02), 0., 4.);
   float shade = 1. - smoothstep(.05, .8, lit);
   vec2 sp = gl_FragCoord.xy;
+  if (uFigure > .5) {
+    // Figures keep their own texture detail: no hatching or paper, a lifted
+    // shadow side and a bright rim so they read against the city.
+    reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * 1.3 + .65, shade * .35);
+    float bandsF = floor(lit * 4. + .5) / 4.;
+    reflectedLight.directDiffuse *= mix(1., clamp(bandsF / max(lit, .001), .7, 1.25), .2);
+    vec3 Vf = normalize(cameraPosition - vWPos);
+    float rimF = pow(1. - max(dot(normalize(vWNorm), Vf), 0.), 2.5);
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * (uSkyGlow * .9 + vec3(.25)) * rimF * (1. - uNight * .5);
+  } else {
   float hatch = smoothstep(.55, .9, sin((sp.x + sp.y) * .55 + vnoise(sp * .03) * 6.) * .5 + .5);
   float paper = vnoise(sp * .35) * .5 + vnoise(sp * 1.1) * .5;
   reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * 1.6 + .45, shade * .45);
@@ -146,6 +158,7 @@ const FRAG_LIGHT_END = /* glsl */ `
   vec3 V = normalize(cameraPosition - vWPos);
   float rim = pow(1. - max(dot(normalize(vWNorm), V), 0.), 3.);
   reflectedLight.indirectDiffuse += diffuseColor.rgb * uSkyGlow * rim * .35 * (1. - uNight * .6);
+  }
 }
 `;
 
@@ -174,6 +187,7 @@ export function paint(mat, opts = {}) {
     uWindows: { value: opts.windows ? 1 : 0 },
     uInk: { value: opts.ink ?? 1 },
     uSway: { value: opts.sway ?? 0 },
+    uFigure: { value: opts.figure ? 1 : 0 },
   };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, own);

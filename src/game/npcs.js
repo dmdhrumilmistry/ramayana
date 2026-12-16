@@ -179,10 +179,11 @@ export class Cast {
     const i = this.list.indexOf(n);
     if (i >= 0) this.list.splice(i, 1);
     this.group.remove(n.root);
+    n.char.dispose();
   }
 
   clear() {
-    for (const n of this.list) this.group.remove(n.root);
+    for (const n of this.list) { this.group.remove(n.root); n.char.dispose(); }
     this.list.length = 0;
   }
 
@@ -190,9 +191,11 @@ export class Cast {
     const cam = this.game.camera.position;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const n = this.list[i];
-      // Far figures skip animation work.
-      const far = n.pos.distanceTo(cam) > 260;
+      // Far figures skip animation work, and drop detail as they recede.
+      const d = n.pos.distanceTo(cam);
+      const far = d > 220;
       n.root.visible = !far;
+      n.char.lod(d);
       if (far && n.behave !== 'patrol' && n.behave !== 'walkTo') continue;
       n.update(dt, ctx);
       if (!n.alive) this.remove(n);

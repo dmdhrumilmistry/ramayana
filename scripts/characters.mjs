@@ -1,22 +1,29 @@
-// Generates the cast as rigged, animated GLB files with the ara3d CLI
-// (MIT code; bodies from CC0 MakeHuman data; motion from the CMU Graphics Lab
-// Motion Capture Database). The game re-dresses each one in code: Hanumān's
-// fur, muzzle, crown and tail, Sītā's yellow garment, Rāvaṇa's crimson and
-// gold, the Rākṣasas' horns, spears and lanterns.
+// Builds the cast as rigged, animated GLB files.
 //
-//   npm run characters            all five
-//   npm run characters -- sita    just one
+// 1. ara3d (MIT; CC0 MakeHuman data; CMU motion capture) exports MakeHuman's
+//    base body shaped to each role, with its skeleton, weights and clips.
+// 2. Blender (scripts/blender/build.py, run with bpy) keeps the bare skin and
+//    dresses it: hair, costume and jewellery sculpted as distance fields
+//    fitted to the skin, everything painted with vertex colours and skinned
+//    to the bones.
+// 3. glTF-Transform shrinks the result for the web.
 //
-// The first run downloads the character data (about 50 MB) and caches it.
+//   npm run characters                    all five
+//   npm run characters -- sita            just one
+//   npm run characters -- --reuse-rigs    keep skeletons already in .cache/rigs
+//
+// BLENDER_PYTHON names a Python with bpy installed (pip install bpy
+// scikit-image). The first ara3d run downloads about 50 MB and caches it.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'public', 'characters');
 const ARA = 'ara3d@0.28.0';
+const GLTF = '@gltf-transform/cli@4.5.1';
 
 const ANIMATIONS = [
   'idle', 'walk', 'run', 'jump_start', 'jump_air', 'jump_land', 'fall', 'roll_forward',
@@ -24,28 +31,133 @@ const ANIMATIONS = [
   'talk_gestures', 'sit_idle', 'cry', 'bow',
 ];
 
-// A body for each role. Clothing colours are repainted in the game.
+const GOLD = '#d9a441';
+
 const CAST = {
-  hanuman: 'The Lifeguard',
-  sita: 'The Bride',
-  ravana: 'The Bodyguard',
-  guard: 'The Security Guard',
-  rakshasi: 'The Oracle',
+  // "His body was like a mountain... his face was red like the rising sun."
+  hanuman: {
+    gender: 1, age: 0.45, muscle: 1, weight: 0.52, height: 0.72, proportions: 0.85, attractiveness: 0.8,
+    african: 0.3, asian: 0.1, caucasian: 0.6, skin: 'young_caucasian_male', skinTint: '#d48c5e',
+    eyes: 'darkbrown', eyebrows: 'eyebrow003', hair: 'short02', hairTint: '#1a120c', facialHair: 'none',
+    earrings: 'big_hoops', earringMetal: 'gold', expression: 'determined',
+    outfit: 'none', top: 'none', jacket: 'none', bottom: 'wrapper_knee', shoes: 'none',
+    accessories: ['waist_sash', 'arm_cuffs', 'gold_necklace', 'bangles'],
+    garmentStyles: {
+      wrapper_knee: { pattern: 'solid', color: '#e8781e' },
+      waist_sash: { pattern: 'solid', color: '#b8241a', color2: GOLD },
+      arm_cuffs: { color: GOLD }, gold_necklace: { color: GOLD }, bangles: { color: GOLD },
+    },
+    detail: 'medium',
+  },
+  // "She was clad in a single yellow cloth... beautiful, like a diamond covered in dust."
+  sita: {
+    gender: 0, age: 0.5, muscle: 0.4, weight: 0.42, height: 0.52, proportions: 0.9, attractiveness: 0.92,
+    african: 0.25, asian: 0.1, caucasian: 0.65, breastSize: 0.5, skin: 'young_caucasian_female', skinTint: '#e6b088',
+    eyes: 'blackbrown', eyebrows: 'eyebrow010', eyelashes: 'eyelashes02', hair: 'long01', hairTint: '#140c08',
+    makeup: 0.35, earrings: 'pearl_drops',
+    // MakeHuman's face sliders: an oval face, a soft narrow jaw and small chin,
+    // large eyes, a fine nose, full lips, a slender neck.
+    modifiers: {
+      'head/head-oval': 0.7, 'chin/chin-width': -0.5, 'chin/chin-bones': -0.45, 'chin/chin-prominent': -0.3,
+      'chin/chin-height': -0.2, 'chin/chin-jaw-drop': -0.25, 'cheek/cheek-volume': 0.3, 'cheek/cheek-volume:decr|incr': 0.3,
+      'cheek/cheek-bones': 0.3, 'cheek/cheek-bones:decr|incr': 0.3, 'eyes/eye-scale': 0.35, 'eyes/eye-scale:decr|incr': 0.35,
+      'nose/nose-scale-horiz': -0.3, 'nose/nose-volume': -0.35, 'nose/nose-point-width': -0.35, 'nose/nose-nostrils-width': -0.3,
+      'mouth/mouth-upperlip-volume': 0.45, 'mouth/mouth-lowerlip-volume': 0.45, 'mouth/mouth-cupidsbow': 0.4,
+      'neck/neck-scale-horiz': -0.35, 'neck/neck-scale-depth': -0.25,
+    }, earringMetal: 'gold', expression: 'neutral',
+    // A sari: blouse, an ankle-length wrap, and its end over the shoulder.
+    outfit: 'none', top: 'silk_blouse', jacket: 'none', bottom: 'wrapper_long', shoes: 'none',
+    accessories: ['shoulder_drape', 'bangles', 'fine_pendant'],
+    garmentStyles: {
+      silk_blouse: { pattern: 'solid', color: '#c8501e' },
+      wrapper_long: { pattern: 'solid', color: '#e0b03a' },
+      shoulder_drape: { pattern: 'solid', color: '#e6b840' },
+      bangles: { color: GOLD }, fine_pendant: { color: GOLD },
+    },
+    detail: 'medium',
+  },
+  // "His complexion was like a dark cloud... robes of gold and crimson."
+  ravana: {
+    gender: 1, age: 0.56, muscle: 0.85, weight: 0.62, height: 0.92, proportions: 0.8, attractiveness: 0.7,
+    african: 0.55, asian: 0.1, caucasian: 0.35, skin: 'young_caucasian_male', skinTint: '#7e86b4',
+    eyes: 'blackbrown', eyebrows: 'eyebrow006', hair: 'short01', hairTint: '#0a0608', facialHair: 'mustache', beardColor: '#0a0608',
+    earrings: 'big_hoops', earringMetal: 'gold', expression: 'determined',
+    outfit: 'none', top: 'long_tunic', jacket: 'none', bottom: 'wrapper_long', shoes: 'slides',
+    accessories: ['shoulder_drape', 'waist_sash', 'gold_chains', 'arm_cuffs', 'gold_ring'],
+    garmentStyles: {
+      long_tunic: { pattern: 'solid', color: '#9a1424' },
+      wrapper_long: { pattern: 'solid', color: '#c8922e' },
+      shoulder_drape: { pattern: 'solid', color: '#c8922e' },
+      waist_sash: { pattern: 'solid', color: '#e0b04a', color2: '#9a1424' },
+      gold_chains: { color: '#e0b04a' }, arm_cuffs: { color: GOLD }, gold_ring: { color: GOLD },
+      slides: { pattern: 'nappa', color: '#c8922e' },
+    },
+    detail: 'medium',
+  },
+  // The Rākṣasa guards and Kiṅkaras: "fierce, with terrible forms".
+  guard: {
+    gender: 1, age: 0.5, muscle: 0.95, weight: 0.6, height: 0.85, attractiveness: 0.35,
+    african: 0.55, asian: 0.2, caucasian: 0.25, skin: 'young_caucasian_male', skinTint: '#88a076',
+    eyes: 'darkbrown', hair: 'none', facialHair: 'full_beard', beardColor: '#0c0806', expression: 'angry',
+    outfit: 'none', top: 'none', jacket: 'none', bottom: 'wrapper_knee', shoes: 'tall_boots',
+    accessories: ['leather_armor', 'arm_guards', 'crossed_straps'],
+    garmentStyles: {
+      wrapper_knee: { pattern: 'solid', color: '#5a1a14' },
+      tall_boots: { pattern: 'leather', color: '#2a1a12' },
+    },
+    detail: 'low',
+  },
+  // The Rākṣasīs who guard Sītā in the grove.
+  rakshasi: {
+    gender: 0, age: 0.52, muscle: 0.6, weight: 0.62, height: 0.62, attractiveness: 0.45,
+    african: 0.55, asian: 0.2, caucasian: 0.25, skin: 'young_caucasian_female', skinTint: '#a87ea4',
+    modifiers: {
+      'chin/chin-width': -0.3, 'chin/chin-bones': -0.3, 'eyes/eye-scale': 0.2, 'eyes/eye-scale:decr|incr': 0.2,
+      'mouth/mouth-upperlip-volume': 0.3, 'mouth/mouth-lowerlip-volume': 0.3, 'neck/neck-scale-horiz': -0.25,
+    },
+    eyes: 'darkbrown', hair: 'long01', hairTint: '#120a0e', earrings: 'big_hoops', earringMetal: 'gold', expression: 'angry',
+    outfit: 'none', top: 'tunic', jacket: 'none', bottom: 'wrapper_long', shoes: 'none',
+    accessories: ['bangles', 'bead_necklace', 'arm_cuffs'],
+    garmentStyles: {
+      tunic: { pattern: 'solid', color: '#2a3a6a', color2: GOLD },
+      wrapper_long: { pattern: 'solid', color: '#4a1a3a' },
+      bead_necklace: { color: '#d62828', color2: '#f2a516' },
+      bangles: { color: GOLD }, arm_cuffs: { color: GOLD },
+    },
+    detail: 'low',
+  },
 };
 
-const only = process.argv.slice(2);
+const npx = (args) => execFileSync('npx', ['--yes', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+// Usage:
+//   node scripts/characters.mjs --rigs [names]   export rigs only (skeleton + mocap) to .cache/rigs
+//   node scripts/characters.mjs [names]          rigs, then Blender, then compress to public/characters
+const argv = process.argv.slice(2);
+const rigsOnly = argv.includes('--rigs');
+const reuseRigs = argv.includes('--reuse-rigs');
+const only = argv.filter((a) => !a.startsWith('--'));
+const rigDir = join(root, '.cache', 'rigs');
+const builtDir = join(root, '.cache', 'blender');
+mkdirSync(rigDir, { recursive: true });
+mkdirSync(builtDir, { recursive: true });
 mkdirSync(out, { recursive: true });
-for (const [name, preset] of Object.entries(CAST)) {
-  if (only.length && !only.includes(name)) continue;
-  const tmp = join(out, `.tmp-${name}`);
+
+/** The skeleton and motion-capture clips for a role, as an uncompressed GLB. */
+function exportRig(name, params) {
+  const tmp = join(rigDir, `.tmp-${name}`);
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
-  console.log(`\n${name}: ${preset}`);
-  // Drop any clip this version of ara3d doesn't know, and try again.
+  const paramsFile = join(tmp, `${name}.json`);
+  // Bare: the body's skin and weights are used, its clothes and hair are not
+  // (without underwear the skin is whole; the costume covers it).
+  writeFileSync(paramsFile, JSON.stringify({
+    name, ...params, outfit: 'none', top: 'none', jacket: 'none', bottom: 'none', shoes: 'none',
+    accessories: [], hair: 'none', facialHair: 'none', earrings: 'none', underwear: false, detail: 'medium',
+  }, null, 2));
   for (;;) {
     try {
-      const log = execFileSync('npx', ['--yes', ARA, 'export', '--preset', preset, '--animations', ANIMATIONS.join(','), '--out', tmp], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-      process.stdout.write(log);
+      process.stdout.write(npx([ARA, 'export', '--params', paramsFile, '--detail', 'medium', '--animations', ANIMATIONS.join(','), '--out', tmp]));
       break;
     } catch (e) {
       const text = `${e.stdout || ''}${e.stderr || ''}`;
@@ -58,7 +170,34 @@ for (const [name, preset] of Object.entries(CAST)) {
   const glbs = readdirSync(tmp).filter((f) => f.endsWith('.glb')).map((f) => join(tmp, f));
   if (!glbs.length) throw new Error(`No GLB was written for ${name}.`);
   glbs.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-  renameSync(glbs[0], join(out, `${name}.glb`));
+  const rig = join(rigDir, `${name}.glb`);
+  renameSync(glbs[0], rig);
   rmSync(tmp, { recursive: true, force: true });
-  console.log(`  -> public/characters/${name}.glb`);
+  return rig;
+}
+
+// Blender as a Python module (pip install bpy); BLENDER_PYTHON points at its interpreter.
+const blenderPython = process.env.BLENDER_PYTHON || 'python3';
+
+for (const [name, params] of Object.entries(CAST)) {
+  if (only.length && !only.includes(name)) continue;
+  console.log(`\n${name}`);
+  const cached = join(rigDir, `${name}.glb`);
+  const rig = reuseRigs && existsSync(cached) ? cached : exportRig(name, params);
+  console.log(`  rig -> ${rig}`);
+  if (rigsOnly) continue;
+  const built = join(builtDir, `${name}.glb`);
+  process.stdout.write(execFileSync(blenderPython, [join(root, 'scripts', 'blender', 'build.py'), name, rig, built], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }));
+  // For the web: meshopt-compressed geometry and animation, keyframes
+  // resampled. Materials keep their names (the game dresses parts by them).
+  const lean = join(builtDir, `${name}.lean.glb`);
+  const small = join(builtDir, `${name}.small.glb`);
+  npx([GLTF, 'optimize', built, lean, '--compress', 'false', '--texture-compress', 'false',
+    '--palette', 'false', '--join', 'false', '--flatten', 'false', '--instance', 'false', '--simplify', 'false']);
+  // Every part shares one skin, so they must share one quantization grid.
+  npx([GLTF, 'meshopt', lean, small, '--quantization-volume', 'scene']);
+  rmSync(lean);
+  renameSync(small, join(out, `${name}.glb`));
+  const kb = Math.round(statSync(join(out, `${name}.glb`)).size / 1024);
+  console.log(`  -> public/characters/${name}.glb (${kb} KB)`);
 }
