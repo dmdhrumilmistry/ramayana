@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main, claude/serene-mccarthy-l7g753]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
