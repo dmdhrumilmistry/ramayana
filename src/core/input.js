@@ -2,7 +2,7 @@
 // a camera-relative move stick, a look delta and a few buttons. Button edges
 // are latched so a tap between two physics ticks still counts once.
 
-const BUTTONS = ['jump', 'swing', 'dive', 'sprint', 'act', 'size', 'face', 'pause', 'restart', 'walk'];
+const BUTTONS = ['jump', 'swing', 'dive', 'sprint', 'act', 'size', 'face', 'pause', 'restart', 'walk', 'map'];
 
 export class Input {
   constructor(canvas, ui) {
@@ -36,6 +36,15 @@ export class Input {
     if (s.size === 0) { this.held[b] = false; this.released[b] = true; }
   }
 
+  /** Capture the mouse for camera look; call from a click handler. */
+  lockMouse() {
+    if (this.locked || matchMedia('(pointer: coarse)').matches) return;
+    try {
+      const r = this.canvas.requestPointerLock?.();
+      r?.catch?.(() => {});
+    } catch { /* not allowed here: dragging still steers */ }
+  }
+
   clearAll() {
     for (const b of BUTTONS) {
       if (this.held[b]) this.released[b] = true;
@@ -48,7 +57,7 @@ export class Input {
   listen(canvas) {
     const KEYMAP = {
       Space: 'jump', KeyE: 'swing', KeyQ: 'dive', ControlLeft: 'dive', ShiftLeft: 'sprint', ShiftRight: 'sprint',
-      KeyF: 'act', KeyX: 'size', KeyT: 'face', Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'walk',
+      KeyF: 'act', KeyX: 'size', KeyT: 'face', Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'walk', KeyM: 'map', Tab: 'map',
     };
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
@@ -70,7 +79,7 @@ export class Input {
     canvas.addEventListener('mousedown', (e) => {
       this.device = 'keys';
       if (!this.locked && e.button === 0 && this.enabled) {
-        canvas.requestPointerLock?.();
+        this.lockMouse();
         return;
       }
       if (e.button === 0) this.press('act', 'm0');
@@ -82,11 +91,16 @@ export class Input {
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
+      const was = this.locked;
       this.locked = document.pointerLockElement === canvas;
       this.skipMove = 2;
+      // Esc while locked is eaten by the browser to release the mouse.
+      if (was && !this.locked) this.onUnlock?.();
     });
     addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
+      // Without pointer lock (refused, or in a frame that forbids it) a drag
+      // with either button still steers the camera.
+      if (!this.locked && !(this.enabled && e.buttons & 3 && e.target === canvas)) return;
       if (this.skipMove > 0) { this.skipMove--; return; }
       if (Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return;
       this.look.x += e.movementX * 0.0026;

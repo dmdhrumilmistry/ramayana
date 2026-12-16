@@ -20,6 +20,7 @@ export const U = {
   uShadowTint: { value: new THREE.Color() },
   uFire: { value: 0 }, // 0..1, how much of Lanka is burning (reddens the sky)
   uPlayer: { value: new THREE.Vector3() },
+  uSeeThrough: { value: 1 }, // 0 in cinematics: foliage stays whole
 };
 
 // Key frames, hour 0..1: afternoon, golden, sunset, dusk, night.

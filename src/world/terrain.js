@@ -96,6 +96,8 @@ const C = {
   redEarth: new THREE.Color(0.55, 0.26, 0.15),
   paving: new THREE.Color(0.66, 0.62, 0.55),
   seabed: new THREE.Color(0.12, 0.25, 0.28),
+  moss: new THREE.Color(0.2, 0.3, 0.13),
+  ore: new THREE.Color(0.5, 0.22, 0.12),
 };
 
 function groundColor(x, z, h, slope, out) {
@@ -112,7 +114,15 @@ function groundColor(x, z, h, slope, out) {
   if (h < 5) out.lerp(C.sand, smoothstep(5, 2.2, h));
   out.lerp(C.redEarth, smoothstep(0.35, 0.6, slope) * 0.7);
   out.lerp(C.rock, smoothstep(0.55, 0.85, slope));
-  if (h > 200) out.lerp(new THREE.Color(0.34, 0.3, 0.26), smoothstep(200, 320, h) * 0.8);
+  if (h > 180) {
+    // Mahendra's heights: a mossy meadow broken by outcrops and the red
+    // mineral streaks the poem gives the mountain, not a bare grey cap.
+    const hi = smoothstep(180, 300, h);
+    const p = fbm(n2, x * 0.045 + 7.1, z * 0.045 - 3.3, 3) * 0.5 + 0.5;
+    out.lerp(C.moss, hi * 0.55);
+    out.lerp(C.rock, hi * smoothstep(0.58, 0.72, p) * 0.75);
+    out.lerp(C.ore, hi * smoothstep(0.66, 0.8, fbm(n2, x * 0.09 - 2, z * 0.02 + 5, 2) * 0.5 + 0.5) * 0.5);
+  }
   return out;
 }
 

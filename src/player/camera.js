@@ -55,7 +55,10 @@ export class ChaseCam {
     if (!flying && this.rest > 0.9 && hs > 6 && m.mode !== 'climb') {
       const behind = Math.atan2(-v.x, -v.z);
       const d = angleDelta(this.yaw, behind);
-      this.yaw += clamp(d * 1.85, -1.42, 1.42) * smoothstep(0.9, 1.9, this.rest) * smoothstep(6, 18, hs) * dt;
+      // Not when he runs back toward the lens: since movement is relative to
+      // the view, swinging round would bend a straight run into a circle.
+      const toward = m.mode === 'ground' ? 1 - smoothstep(1.7, 2.5, Math.abs(d)) : 1;
+      this.yaw += clamp(d * 1.85, -1.42, 1.42) * smoothstep(0.9, 1.9, this.rest) * smoothstep(6, 18, hs) * toward * dt;
     }
     // In the air, tip the view with the fall.
     if (!flying && this.rest > 0.8 && m.mode !== 'ground') {
@@ -113,7 +116,10 @@ export class ChaseCam {
     cam.position.copy(eye);
     cam.position.x += Math.sin(t * 37) * sh * 0.4;
     cam.position.y += Math.sin(t * 41 + 1) * sh * 0.4;
-    cam.rotation.set(-this.pitch + 0.06, this.yaw, this.roll, 'YXZ');
+    // When the ground has pushed the eye up, tip the view down so he stays
+    // in frame rather than slipping out under the bottom edge.
+    const lookDown = Math.atan2(eye.y - this.pivot.y, Math.hypot(eye.x - this.pivot.x, eye.z - this.pivot.z));
+    cam.rotation.set(-Math.max(this.pitch, lookDown) + 0.06, this.yaw, this.roll, 'YXZ');
     cam.fov = this.fov;
     cam.updateProjectionMatrix();
   }
