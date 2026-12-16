@@ -238,7 +238,11 @@ export class Motor {
       hv.add(_c);
     }
     this.vel.x = hv.x; this.vel.z = hv.z;
-    this.vel.y = -2; // stick to the ground
+    // Travel along the ground: rise or fall as the slope asks, with a light
+    // press to keep contact. (A plain downward press would be turned by the
+    // slope into a slide, and he would drift downhill standing still.)
+    const n = this.groundNormal;
+    this.vel.y = (n.y > 0.3 ? -(n.x * hv.x + n.z * hv.z) / n.y : 0) - 1;
 
     // The leap of the son of the wind: hold jump while standing to charge.
     if (I.held.jump && hv.length() < 3 && this.age > 0.05) {
@@ -777,7 +781,13 @@ export class Motor {
             const vn = v.x * c.nx + v.y * c.ny + v.z * c.nz;
             if (c.ny > 0.55) {
               ground = true;
-              if (vn < 0) { impactV = Math.max(impactV, -vn); v.x -= c.nx * vn; v.y -= c.ny * vn; v.z -= c.nz * vn; }
+              if (vn < 0) {
+                impactV = Math.max(impactV, -vn);
+                // On foot, a walkable surface only stops the fall: it never
+                // pushes him sideways.
+                if (this.mode === 'ground') v.y -= vn / c.ny;
+                else { v.x -= c.nx * vn; v.y -= c.ny * vn; v.z -= c.nz * vn; }
+              }
               this.groundNormal.set(c.nx, c.ny, c.nz);
               this.groundTag = c.box.tag;
               this.groundBox = c.box;
@@ -806,7 +816,11 @@ export class Motor {
         normalAt(this.pos.x, this.pos.z, _n);
         this.pos.y = th;
         const vn = v.dot(_n);
-        if (vn < 0) { impactV = Math.max(impactV, -vn); v.addScaledVector(_n, -vn); }
+        if (vn < 0) {
+          impactV = Math.max(impactV, -vn);
+          if (this.mode === 'ground' && _n.y > 0.55) v.y -= vn / _n.y;
+          else v.addScaledVector(_n, -vn);
+        }
         ground = true;
         this.groundNormal.copy(_n);
         this.groundTag = 'earth';

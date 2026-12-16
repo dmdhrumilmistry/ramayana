@@ -603,6 +603,7 @@ export class Story {
     g.hud.setStrip('');
     g.hud.setTimer('');
     g.target = null;
+    g.goalTarget = null;
     g.checkpoint = 0;
     g.seen = 0;
     g.stealth = false;
@@ -617,6 +618,7 @@ export class Story {
     if (!fromPrev) g.setHour(c.hour, 0);
     c.start(g, fromPrev);
     g.cam.cut = true;
+    this.aim = fromPrev ? 0 : 0.5;
     g.hud.showCard(`Chapter ${i + 1}`, c.title, c.line);
     g.unlock(i);
   }
@@ -626,6 +628,21 @@ export class Story {
     if (!c) return;
     this.steps.t += dt;
     c.update(this.g, this.steps);
+    // A chapter that starts on foot starts facing its first marked goal, so
+    // the first push of W goes somewhere useful.
+    const g = this.g;
+    if (this.aim > 0) {
+      this.aim -= dt;
+      const t = g.goalTarget;
+      if (t && g.m.mode === 'ground' && !g.cam.cinematic) {
+        const dx = t.x - g.m.pos.x, dz = t.z - g.m.pos.z;
+        g.m.heading = Math.atan2(dx, dz);
+        g.cam.yaw = Math.atan2(-dx, -dz);
+        g.cam.face = null;
+        g.cam.cut = true;
+        this.aim = 0;
+      }
+    }
   }
 
   /** Restart at the chapter's last checkpoint (or its start). */

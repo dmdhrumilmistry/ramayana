@@ -33,16 +33,44 @@ const QUALITY = {
   medium: { ratio: 1.25, shadow: 1536, terrain: 0.75, samples: 2, minScale: 0.55 },
   low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, minScale: 0.5 },
 };
-// Phones and tablets start on low; the resolution then adapts on its own.
-let qualityName = params.get('q') || localStorage.getItem('sundara.quality') || (coarse ? 'low' : 'high');
-if (!QUALITY[qualityName]) qualityName = 'high';
-const Qs = QUALITY[qualityName];
+const TIERS = ['low', 'medium', 'high'];
+
+// 'auto' (the default) guesses a tier from what the device says about
+// itself, then moves it up or down from the measured frame time in play.
+function deviceTier() {
+  let gpu = '';
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    gpu = String(gl ? gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : '');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch { /* no WebGL info: judge by the rest */ }
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 8;
+  const px = screen.width * screen.height * Math.min(devicePixelRatio, 2) ** 2;
+  const weak = /SwiftShader|llvmpipe|Software|Mali-[T4]|Mali-G[57]\d|Adreno \(TM\) [3-6]\d\d|PowerVR|Intel.*(HD Graphics|UHD Graphics [56]\d\d)|GMA/i;
+  const strong = /RTX|GTX 1[06-9]\d0|RX [5-9]\d\d\d|Radeon Pro|Apple M\d (Pro|Max|Ultra)|Apple M[3-9]/i;
+  let tier = 1;
+  if (strong.test(gpu)) tier = 2;
+  if (weak.test(gpu) || cores <= 4 || mem <= 4) tier = 0;
+  if (coarse) tier = Math.min(tier, cores >= 8 && mem >= 6 && !weak.test(gpu) ? 1 : 0);
+  if (px > 9e6 && tier === 2) tier = 1; // a 5K panel at full ratio costs as much as a weaker GPU
+  return { tier: TIERS[tier], gpu, cores, mem };
+}
+
+let qualitySetting = params.get('q') || localStorage.getItem('sundara.quality') || 'auto';
+if (qualitySetting !== 'auto' && !QUALITY[qualitySetting]) qualitySetting = 'auto';
+const auto = qualitySetting === 'auto' && !params.has('fixed');
+const device = qualitySetting === 'auto' ? deviceTier() : null;
+let qualityName = device ? device.tier : qualitySetting;
+let Qs = QUALITY[qualityName];
+if (device) console.info('graphics: auto →', qualityName, device);
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 const unlocked = () => Number(localStorage.getItem('sundara.unlocked') || 0);
 
 let startChapter = null;
-hud.title({ onPlay: (i) => { startChapter = i; tryStart(); }, chapters: CHAPTERS, unlocked: unlocked() });
+hud.title({ onPlay: (i) => { startChapter = i; g.input?.lockMouse(); tryStart(); }, chapters: CHAPTERS, unlocked: unlocked() });
 
 // ------------------------------------------------------------------ boot
 const g = { hud, flags: {}, sizes: [1], hour: 0.3, hourTarget: 0.3, hourRate: 0, ev: {}, pressed: {}, flash: 0, seen: 0, dt: 1 / 60 };
@@ -162,6 +190,7 @@ async function boot() {
   g.surasa = new Surasa(scene);
   g.simhika = new Simhika(scene);
   g.input = new Input(canvas, document.getElementById('ui'));
+  g.input.onUnlock = () => { if (playing && !paused) setPaused(true); };
   if (coarse) hud.enableTouch(g.input);
 
   // Story hooks.
@@ -238,8 +267,11 @@ function resize() {
 // Automatic resolution: when frames run long, render the scene at a lower
 // scale (the composite upsamples to the canvas); when there is headroom for
 // a while, climb back. A drop holds off any climb for a few seconds so it
-// does not oscillate around a vsync limit.
-const adapt = { t: 0, n: 0, sum: 0, good: 0, hold: 0 };
+// does not oscillate around a vsync limit. On 'auto', a device still slow at
+// the lowest scale drops a tier (shadows, anti-aliasing, pixel ratio), and
+// one with lots of room at full scale for a long while climbs a tier, but
+// never back up to a tier it has already dropped from.
+const adapt = { t: 0, n: 0, sum: 0, good: 0, hold: 0, slow: 0, fast: 0, ceiling: 2 };
 function adaptResolution(dt) {
   if (params.has('fixed')) return;
   adapt.t += dt; adapt.sum += dt; adapt.n++;
@@ -256,6 +288,32 @@ function adaptResolution(dt) {
     if (++adapt.good >= 3) { scale = Math.min(1, scale * 1.08); adapt.good = 0; }
   } else adapt.good = 0;
   if (scale !== post.scale) { post.scale = scale; resize(); }
+  if (!auto) return;
+  const i = TIERS.indexOf(qualityName);
+  adapt.slow = ms > 24 && scale <= Qs.minScale + 1e-3 ? adapt.slow + 1 : 0;
+  adapt.fast = ms < 12 && scale >= 1 ? adapt.fast + 1 : 0;
+  if (adapt.slow >= 3 && i > 0) { adapt.ceiling = i - 1; setTier(TIERS[i - 1]); }
+  else if (adapt.fast >= 15 && i < adapt.ceiling) setTier(TIERS[i + 1]);
+}
+
+// Apply a tier to the running game. Terrain density is fixed at boot; the
+// rest changes live.
+g.setTier = setTier;
+function setTier(name) {
+  qualityName = name;
+  Qs = QUALITY[name];
+  adapt.slow = adapt.fast = adapt.good = 0; adapt.hold = 6;
+  const { renderer, post, lights } = g;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, Qs.ratio));
+  const sh = lights.sun.shadow;
+  if (sh.mapSize.x !== Qs.shadow) {
+    sh.mapSize.set(Qs.shadow, Qs.shadow);
+    sh.map?.dispose(); sh.map = null;
+  }
+  post.setSamples(Qs.samples);
+  post.scale = 1;
+  resize();
+  if (paused) hud.showPause(true, pauseState());
 }
 
 let playing = false, paused = false;
@@ -272,18 +330,19 @@ function tryStart() {
 }
 
 hud.onPause = (a) => {
-  if (a === 'resume') setPaused(false);
+  if (a === 'resume') { setPaused(false); g.input.lockMouse(); }
   if (a === 'sound') { g.audio.setOn(!g.audio.on); hud.showPause(true, pauseState()); }
   if (a === 'quality') {
-    const order = ['high', 'medium', 'low'];
-    localStorage.setItem('sundara.quality', order[(order.indexOf(qualityName) + 1) % 3]);
+    const order = ['auto', 'high', 'medium', 'low'];
+    localStorage.setItem('sundara.quality', order[(order.indexOf(qualitySetting) + 1) % order.length]);
     location.reload();
   }
   if (a === 'restart') { setPaused(false); g.story.begin(g.story.index); }
   if (a === 'title') { localStorage.setItem('sundara.unlocked', String(unlocked())); location.reload(); }
 };
-const pauseState = () => ({ sound: g.audio.on, quality: qualityName });
+const pauseState = () => ({ sound: g.audio.on, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
 function setPaused(v) {
+  if (v === paused) return;
   paused = v;
   hud.showPause(v, pauseState());
   if (v) document.exitPointerLock?.();
@@ -449,6 +508,7 @@ function poseHero(dt) {
     set('crouch', m.charge);
     set('fall', m.mode === 'air' && m.vel.y < -12 ? 1 : 0);
     set('strike', m.strike / 0.35);
+    set('carry', m.mode === 'ground' || m.mode === 'air' || m.mode === 'swim' ? 1 : 0);
     switch (m.mode) {
       case 'ground':
         if (m.roll > 0 && c.actions.roll) W.roll = 1;
@@ -494,6 +554,7 @@ function render(dt) {
   sun.target.position.copy(fpos);
   sun.position.copy(fpos).addScaledVector(lighting.keyDir, 400);
   U.uPlayer.value.copy(fpos);
+  U.uSeeThrough.value = playing && !g.cam.cinematic ? 1 : 0;
   // Ocean follows the camera on its own grid.
   for (const o of scene.children) {
     if (o.userData.follow) { const st = o.geometry.parameters.width / o.geometry.parameters.widthSegments; o.position.x = Math.round(camera.position.x / st) * st; o.position.z = Math.round(camera.position.z / st) * st; }

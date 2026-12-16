@@ -232,16 +232,31 @@ export class Tail {
     }
     this.p[0].copy(root);
     this.o[0].copy(root);
-    const g = -9.8 * dt * dt;
+    this.time = (this.time || 0) + dt;
+    // The tail's own shape: out from the base of the spine, then a long arc
+    // rising behind him, a little to his left, to curl above his shoulder,
+    // as Hanumān's tail is drawn. Each link is drawn toward that shape (more
+    // firmly near the root) and otherwise moves freely, so it streams behind
+    // a run and swings after a stop, but never drags on the ground.
+    const side = _v1.crossVectors(dirBack, _up).normalize(); // his left
+    const back = _v2.copy(dirBack).multiplyScalar(0.9).addScaledVector(side, 0.42).normalize();
+    const R = 0.6 * scale;
+    const cx = root.x + back.x * 0.12 * scale, cy = root.y + 0.52 * scale, cz = root.z + back.z * 0.12 * scale;
+    const damp = Math.pow(0.9, dt * 60);
+    const g = -9.8 * dt * dt * 0.3;
     for (let i = 1; i < n; i++) {
       const p = this.p[i], o = this.o[i];
-      const vx = (p.x - o.x) * 0.96, vy = (p.y - o.y) * 0.96, vz = (p.z - o.z) * 0.96;
+      const vx = (p.x - o.x) * damp, vy = (p.y - o.y) * damp, vz = (p.z - o.z) * damp;
       o.copy(p);
-      p.x += vx; p.y += vy + g * 0.4; p.z += vz;
-      // The famous upward curl of a vanara's tail.
-      const t = i / n;
-      p.y += 0.0012 * scale * (1 - t) * 2;
-      p.addScaledVector(dirBack, 0.0006 * scale);
+      p.x += vx; p.y += vy + g; p.z += vz;
+      const t = i / (n - 1);
+      const phi = -1.75 + 3.25 * t;
+      const sway = 0.05 * scale * t * Math.sin(this.time * 1.7 + t * 3);
+      const tx = cx + R * (Math.cos(phi) * back.x) + side.x * sway;
+      const ty = cy + R * Math.sin(phi);
+      const tz = cz + R * (Math.cos(phi) * back.z) + side.z * sway;
+      const k = 1 - Math.pow(1 - (0.32 * (1 - t) + 0.07), dt * 60);
+      p.x += (tx - p.x) * k; p.y += (ty - p.y) * k; p.z += (tz - p.z) * k;
     }
     if (anchor) {
       // Pin the tip to the anchor; distribute the chain along the line with a sag.
@@ -393,7 +408,7 @@ export class Character {
     }
     this.weights = {};
     this.ornaments = [];
-    this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0 };
+    this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0 };
     if (kind === 'hanuman') this.dressHanuman();
     if (kind === 'ravana') this.dressRavana();
     if (kind === 'guard' || kind === 'rakshasi') this.dressGuard(kind);
@@ -511,6 +526,24 @@ export class Character {
       aimBone(B.RightArm, B.RightForeArm, swingDir, Math.min(1, P.strike * 3));
       aimBone(B.RightForeArm, B.RightHand, swingDir, Math.min(1, P.strike * 3));
     }
+    // Carrying the mace on the shoulder, as Hanumān is shown: the right arm
+    // bent with the fist before the shoulder, the haft resting over it and
+    // the head behind. (Held straight from the hand it would drag.)
+    const carry = P.carry * (1 - Math.min(1, P.strike * 3));
+    if (carry > 0.01 && B.RightArm) {
+      aimBone(B.RightArm, B.RightForeArm, D(0.3, -0.85, 0.28), carry);
+      aimBone(B.RightForeArm, B.RightHand, D(-0.12, 0.8, 0.55), carry);
+    }
+    if (this.mace) {
+      const mace = this.mace;
+      mace.quaternion.identity();
+      if (carry > 0.01) {
+        _q1.setFromUnitVectors(_v0.set(0, 1, 0), D(0.08, 0.5, -0.86));
+        mace.parent.getWorldQuaternion(_q2).invert();
+        _q2.multiply(_q1);
+        mace.quaternion.slerp(_q2, carry);
+      }
+    }
     if (P.sit > 0.01) {
       aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.2, 0, 1), P.sit);
       aimBone(B.RightUpLeg, B.RightLeg, D(0.2, 0, 1), P.sit);
@@ -543,3 +576,4 @@ export class Character {
 }
 
 const _up = new THREE.Vector3(0, 1, 0);
+const _v2 = new THREE.Vector3();

@@ -150,8 +150,11 @@ export class Post {
 
         // Painted grade: lift shadows toward the shadow tint, warm highlights.
         float l = dot(col, vec3(.299, .587, .114));
-        col = mix(col, col + uShadowTint * .25, (1. - l) * .55);
-        col = mix(vec3(l), col, 1.12); // saturation
+        // (This runs in linear light, so a small lift is already a lot on
+        // screen: keep it to the deep darks or the whole frame goes milky.)
+        float dark = (1. - l) * (1. - l);
+        col += uShadowTint * .06 * dark * smoothstep(.0, .12, l);
+        col = mix(vec3(l), col, 1.2); // saturation
         col = mix(col, col * vec3(1.05, 1., .93), smoothstep(.5, 1., l) * .5);
 
         // Vignette, then paper: tooth and fibres.
@@ -170,6 +173,13 @@ export class Post {
       uTime: U.uTime, uNight: U.uNight, uExposure: { value: 1 }, uBloom: { value: 0.55 }, uInkAmt: { value: 0.85 },
       uSpeed: { value: 0 }, uFlash: { value: 0 }, uFire: U.uFire, uShadowTint: U.uShadowTint, uSkyGlow: U.uSkyGlow,
     });
+  }
+
+  /** Change the scene target's MSAA sample count (re-allocated on next use). */
+  setSamples(n) {
+    if (this.main.samples === n) return;
+    this.main.samples = n;
+    this.main.dispose();
   }
 
   setSize(w, h) {

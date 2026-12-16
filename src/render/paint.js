@@ -44,6 +44,7 @@ varying vec3 vWPos;
 varying vec3 vWNorm;
 uniform float uTime, uNight, uFogDensity, uPattern, uWindows, uFire, uInk, uFigure;
 uniform vec3 uFogColor, uSkyHorizon, uSkyGlow, uSunDir, uShadowTint, uPlayer;
+uniform float uSeeThrough;
 ${NOISE_GLSL}
 
 vec3 triBlend(vec3 n){ vec3 b = pow(abs(n), vec3(4.)); return b / (b.x + b.y + b.z); }
@@ -222,6 +223,24 @@ export function paint(mat, opts = {}) {
       )
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHT_END)
       .replace('#include <fog_fragment>', FRAG_FOG);
+    if (opts.sway) {
+      // Foliage is not in the camera's collider, so open a hole through any
+      // leaves at the lens or on the line from the camera to Hanumān.
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+        {
+          vec3 w = vWPos - cameraPosition;
+          vec3 ab = uPlayer + vec3(0., 1.1, 0.) - cameraPosition;
+          float L = length(ab);
+          vec3 d = ab / max(L, 1e-3);
+          float t = dot(w, d);
+          float r = length(w - d * t);
+          float wob = .25 * hash12(floor(vWPos.xz * 2.) + floor(vWPos.y * 2.));
+          if (uSeeThrough > .5 && ((t > 0. && t < L - .8 && r < 1.15 + wob) || length(w) < 2. + wob)) discard;
+        }`,
+      );
+    }
   };
   mat.customProgramCacheKey = () => `paint-${pattern}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}`;
   return mat;

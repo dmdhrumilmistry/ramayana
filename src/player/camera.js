@@ -113,7 +113,10 @@ export class ChaseCam {
     cam.position.copy(eye);
     cam.position.x += Math.sin(t * 37) * sh * 0.4;
     cam.position.y += Math.sin(t * 41 + 1) * sh * 0.4;
-    cam.rotation.set(-this.pitch + 0.06, this.yaw, this.roll, 'YXZ');
+    // When the ground has pushed the eye up, tip the view down so he stays
+    // in frame rather than slipping out under the bottom edge.
+    const lookDown = Math.atan2(eye.y - this.pivot.y, Math.hypot(eye.x - this.pivot.x, eye.z - this.pivot.z));
+    cam.rotation.set(-Math.max(this.pitch, lookDown) + 0.06, this.yaw, this.roll, 'YXZ');
     cam.fov = this.fov;
     cam.updateProjectionMatrix();
   }
