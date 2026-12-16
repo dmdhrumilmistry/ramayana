@@ -7,7 +7,7 @@ import '@fontsource/cormorant-garamond/400-italic.css';
 import '@fontsource/cormorant-garamond/600.css';
 import '@fontsource/yatra-one/400.css';
 import * as THREE from 'three';
-import { LANKA, GROVE, WORLD } from '../world/layout.js';
+import { LANKA, GROVE, WORLD, MAHENDRA, MAINAKA, SURASA, SIMHIKA, ARISTA, TEMPLE_HILL } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
 
 const h = (tag, cls, html) => {
@@ -39,9 +39,24 @@ export class Hud {
     this.mapCanvas = document.createElement('canvas');
     this.mapCanvas.width = this.mapCanvas.height = 340;
     this.map.appendChild(this.mapCanvas);
+    this.map.title = 'Map (M)';
+    this.map.addEventListener('click', () => this.onMap?.());
+    this.big = h('div', 'bigmap', `<div class="box">
+      <div class="head"><h3>Map</h3>
+        <div class="tabs"><button data-v="lanka">Laṅkā</button><button data-v="crossing">The crossing</button></div>
+        <button class="close" data-v="close">Close · <kbd>M</kbd></button></div>
+      <canvas width="900" height="900"></canvas>
+      <div class="legend"><span><i class="me"></i>You</span><span><i class="goal"></i>Objective</span><span><i class="fire"></i>Burning</span></div>
+    </div>`);
+    this.bigCanvas = this.big.querySelector('canvas');
+    this.big.addEventListener('click', (e) => {
+      const v = e.target?.dataset?.v;
+      if (v === 'close' || e.target === this.big) this.onMap?.();
+      else if (v) { this.bigView = v; this.bigDirty = true; }
+    });
     this.fade = h('div', 'fade');
     this.notice = h('div', 'notice');
-    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.fade, this.notice);
+    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.fade, this.notice, this.big);
     this.buildPause();
     this.buildTouch();
     this.narrQueue = [];
@@ -138,7 +153,7 @@ export class Hud {
     p.innerHTML = `<div class="box"><h3>Paused</h3>
       <table>
         <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · sprint <kbd>Shift</kbd></td></tr>
-        <tr><td>Look</td><td>Click to capture the mouse, then move it</td></tr>
+        <tr><td>Look</td><td>Move the mouse (click the scene if it is free), or drag</td></tr>
         <tr><td>Jump · Vāyu's dash</td><td><kbd>Space</kbd> (again in mid-air to dash to a roof)</td></tr>
         <tr><td>Great leap</td><td>Hold <kbd>Space</kbd> standing still, release</td></tr>
         <tr><td>Tail swing</td><td>Hold <kbd>E</kbd> or right mouse; let go on the upswing</td></tr>
@@ -147,10 +162,12 @@ export class Hud {
         <tr><td>Mace · interact</td><td><kbd>F</kbd> or left mouse</td></tr>
         <tr><td>Change size</td><td><kbd>X</kbd></td></tr>
         <tr><td>Face the objective</td><td><kbd>T</kbd></td></tr>
+        <tr><td>Map</td><td><kbd>M</kbd> or <kbd>Tab</kbd></td></tr>
         <tr><td>Restart chapter</td><td><kbd>R</kbd></td></tr>
       </table>
       <div class="row">
         <button data-a="resume">Resume</button>
+        <button data-a="map">Map</button>
         <button data-a="sound">Sound: on</button>
         <button data-a="quality">Quality: high</button>
         <button data-a="restart">Restart chapter</button>
@@ -175,8 +192,8 @@ export class Hud {
   buildTouch() {
     const t = (this.touch = h('div', 'touch'));
     this.tbtn = {};
-    for (const [k, label] of [['swing', 'Swing'], ['jump', 'Jump'], ['dive', 'Dive'], ['act', 'Mace'], ['size', 'Size'], ['pause', '❚❚']]) {
-      const b = h('div', `tbtn ${k}`, label);
+    for (const [k, label] of [['swing', 'Swing'], ['jump', 'Jump'], ['dive', 'Dive'], ['act', 'Mace'], ['size', 'Size'], ['map', 'Map'], ['pause', '❚❚']]) {
+      const b = h('div', `tbtn ${k === 'map' ? 'tmap' : k}`, label);
       t.appendChild(b);
       this.tbtn[k] = b;
     }
@@ -285,6 +302,8 @@ export class Hud {
     const [gx, gz] = toPx(GROVE.x, GROVE.z);
     g.beginPath(); g.arc(gx, gz, (GROVE.r / span) * S, 0, Math.PI * 2); g.fill();
     this.mapLayers = [world2, lanka];
+    // The full map's crossing view: the sea from Mahendra to Laṅkā.
+    this.crossing = paint(420, 0, -1700, 6400, false);
     this.mapBase = true;
   }
 
@@ -335,5 +354,71 @@ export class Hud {
     g.beginPath();
     g.moveTo(C / 2, C / 2 - 14); g.lineTo(C / 2 + 9, C / 2 + 10); g.lineTo(C / 2, C / 2 + 5); g.lineTo(C / 2 - 9, C / 2 + 10);
     g.closePath(); g.fill();
+  }
+
+  // ---------------- full map ----------------
+  showBigMap(v, playerPos) {
+    this.big.classList.toggle('show', v);
+    if (v) {
+      const inLanka = Math.hypot(playerPos.x - LANKA.x, playerPos.z - LANKA.z) < 1150;
+      this.bigView = inLanka ? 'lanka' : 'crossing';
+      this.bigDirty = true;
+    }
+  }
+
+  /** North-up full map: the island or the whole crossing, labelled. */
+  drawBigMap(playerPos, heading, target, burning) {
+    if (!this.mapBase || !this.big.classList.contains('show')) return;
+    for (const b of this.big.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.v === this.bigView);
+    const L = this.bigView === 'lanka' ? this.mapLayers[1] : this.crossing;
+    const g = this.bigCanvas.getContext('2d');
+    const C = this.bigCanvas.width;
+    const k = C / L.span;
+    const P = (x, z) => [(x - L.cx) * k + C / 2, (z - L.cz) * k + C / 2];
+    g.imageSmoothingEnabled = true;
+    g.drawImage(L.canvas, 0, 0, C, C);
+    const label = (x, z, text, big = false) => {
+      const [px, py] = P(x, z);
+      if (px < 0 || py < 0 || px > C || py > C) return;
+      g.font = `${big ? 600 : 400} ${big ? 30 : 22}px "Cormorant Garamond", serif`;
+      g.textAlign = 'center';
+      g.lineWidth = 5; g.strokeStyle = '#120a14cc'; g.strokeText(text, px, py);
+      g.fillStyle = big ? '#ffcf6a' : '#fff2dc'; g.fillText(text, px, py);
+    };
+    if (this.bigView === 'lanka') {
+      for (const gt of LANKA.gates) {
+        const x = Math.cos(gt.a) * (LANKA.wallR + 40), z = Math.sin(gt.a) * (LANKA.wallR + 40);
+        label(x, z + 8, gt.name.replace(' gate', ''));
+      }
+      label(LANKA.x, LANKA.z + 8, 'Rāvaṇa’s palace', true);
+      label(GROVE.x, GROVE.z + GROVE.r + 30, 'Aśoka grove');
+      label(TEMPLE_HILL.x, TEMPLE_HILL.z + TEMPLE_HILL.r + 24, 'Caitya hill');
+      label(ARISTA.x, ARISTA.z + 8, 'Ariṣṭa');
+    } else {
+      label(MAHENDRA.x, MAHENDRA.z + 8, 'Mount Mahendra', true);
+      label(MAINAKA.x + 260, MAINAKA.z + 8, 'Maināka');
+      label(SURASA.x - 260, SURASA.z + 8, 'Surasā');
+      label(SIMHIKA.x + 260, SIMHIKA.z + 8, 'Siṁhikā');
+      label(LANKA.x, LANKA.z + 8, 'Laṅkā', true);
+      label(ARISTA.x - 300, ARISTA.z + 8, 'Ariṣṭa');
+    }
+    if (burning) {
+      g.fillStyle = '#ff6a20';
+      for (const r of burning) { const [x, y] = P(r.x, r.z); g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill(); }
+    }
+    if (target) {
+      const [x, y] = P(target.x, target.z);
+      g.fillStyle = '#ffcf6a'; g.strokeStyle = '#3a1a10'; g.lineWidth = 3;
+      g.beginPath(); g.arc(Math.min(C - 12, Math.max(12, x)), Math.min(C - 12, Math.max(12, y)), 11, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+    // The player, pointing where he faces (heading 0 faces +z, down the map).
+    const [x, y] = P(playerPos.x, playerPos.z);
+    g.save();
+    g.translate(Math.min(C - 16, Math.max(16, x)), Math.min(C - 16, Math.max(16, y)));
+    g.rotate(Math.PI - heading);
+    g.fillStyle = '#ffffff'; g.strokeStyle = '#120a14'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(0, -18); g.lineTo(12, 13); g.lineTo(0, 6); g.lineTo(-12, 13); g.closePath();
+    g.stroke(); g.fill();
+    g.restore();
   }
 }

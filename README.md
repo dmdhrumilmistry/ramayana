@@ -23,13 +23,13 @@ npm run dev
 ```
 
 Open the printed address. `npm run build` writes a static site to `dist/`.
-Every push to the branch rebuilds and redeploys the site through GitHub
+Every push to `main` rebuilds and redeploys the site through GitHub
 Pages (`.github/workflows/pages.yml`).
 
 | | Keyboard and mouse | Gamepad |
 |---|---|---|
 | Move | `W` `A` `S` `D` | left stick |
-| Look | mouse (click to capture) | right stick |
+| Look | mouse (captured on Begin; or drag) | right stick |
 | Jump; again in mid-air to dash to a roof | `Space` | A |
 | Great leap | hold `Space` standing still, release | hold A |
 | Tail swing | hold `E` or right mouse, let go on the upswing | RT |
@@ -38,6 +38,7 @@ Pages (`.github/workflows/pages.yml`).
 | Mace, give, interact | `F` or left mouse | X |
 | Change size | `X` | Y |
 | Face the objective | `T` | right stick click |
+| Map | `M` or `Tab` | Map button, or tap the minimap |
 | Restart chapter | `R` | Back |
 | Pause | `Esc` | Start |
 
@@ -114,10 +115,14 @@ missing cast is left out rather than replaced with stand-ins.
 
 ## Performance
 
-The game picks a quality level by device (phones and tablets start on
-*low*) and then adjusts its render resolution on its own to hold the frame
-rate. Pass `?q=high|medium|low` to choose a level, and `?fixed` to turn the
-automatic resolution off. Trees near the camera are drawn in full with
+On *auto* (the default) the game picks a graphics tier from what the
+device reports: the GPU's name, CPU cores, memory, screen size and whether
+it is a phone or tablet. While it runs it lowers the render resolution when
+frames run long and raises it again when there is headroom; a device still
+slow at the lowest resolution drops a tier (shadow map, anti-aliasing,
+pixel ratio), and one with plenty of room for a while climbs one. Cycle
+*auto*, *high*, *medium* and *low* from the pause menu, or pass
+`?q=high|medium|low` to force one; `?fixed` turns all adaptation off. Trees near the camera are drawn in full with
 shadows, farther ones as low-poly crowns; figures drop small facial parts
 and shadows with distance, and share one skeleton per character.
 

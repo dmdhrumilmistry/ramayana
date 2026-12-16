@@ -68,6 +68,19 @@ button { font-family: var(--serif); }
 /* Minimap */
 .map { position: absolute; right: 22px; bottom: 22px; width: 170px; height: 170px; border-radius: 50%; overflow: hidden; border: 2px solid #ffcf6a88; box-shadow: 0 4px 20px #000a; background: #0b1622; }
 .map canvas { width: 100%; height: 100%; }
+.map { pointer-events: auto; cursor: pointer; }
+.bigmap { position: absolute; inset: 0; background: #120a14b8; display: none; place-items: center; pointer-events: auto; }
+.bigmap.show { display: grid; }
+.bigmap .box { background: #1e1226f2; border: 1px solid #ffcf6a44; border-radius: 14px; padding: 14px 18px 12px; }
+.bigmap .head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+.bigmap h3 { font-family: var(--display); font-weight: 400; color: var(--gold); font-size: 30px; margin: 0; }
+.bigmap .tabs { display: flex; gap: 6px; flex: 1; }
+.bigmap button { background: #ffffff14; color: var(--paper); border: 1px solid #ffffff30; border-radius: 16px; padding: 4px 14px; font-size: 16px; cursor: pointer; font-family: inherit; }
+.bigmap button.on, .bigmap button:hover { background: #ffcf6a33; }
+.bigmap canvas { display: block; width: min(78vh, 86vw); height: min(78vh, 86vw); border-radius: 8px; }
+.bigmap .legend { display: flex; gap: 18px; font-size: 15px; margin-top: 6px; opacity: 0.85; }
+.bigmap .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.bigmap .legend .me { background: #fff; } .bigmap .legend .goal { background: #ffcf6a; } .bigmap .legend .fire { background: #ff6a20; }
 
 /* Meters */
 .meters { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; }
@@ -109,6 +122,7 @@ kbd { font-family: var(--serif); font-weight: 700; display: inline-block; min-wi
 .tbtn.act { right: 150px; bottom: 170px; width: 62px; height: 62px; }
 .tbtn.size { right: 60px; bottom: 236px; width: 54px; height: 54px; font-size: 13px; }
 .tbtn.pause { right: 20px; top: 70px; width: 44px; height: 44px; }
+.tbtn.tmap { right: 72px; top: 70px; width: 44px; height: 44px; font-size: 12px; }
 
 /* Flash and fade */
 .fade { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.8s; }

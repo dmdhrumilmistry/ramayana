@@ -2,7 +2,7 @@
 // a camera-relative move stick, a look delta and a few buttons. Button edges
 // are latched so a tap between two physics ticks still counts once.
 
-const BUTTONS = ['jump', 'swing', 'dive', 'sprint', 'act', 'size', 'face', 'pause', 'restart', 'walk'];
+const BUTTONS = ['jump', 'swing', 'dive', 'sprint', 'act', 'size', 'face', 'pause', 'restart', 'walk', 'map'];
 
 export class Input {
   constructor(canvas, ui) {
@@ -57,7 +57,7 @@ export class Input {
   listen(canvas) {
     const KEYMAP = {
       Space: 'jump', KeyE: 'swing', KeyQ: 'dive', ControlLeft: 'dive', ShiftLeft: 'sprint', ShiftRight: 'sprint',
-      KeyF: 'act', KeyX: 'size', KeyT: 'face', Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'walk',
+      KeyF: 'act', KeyX: 'size', KeyT: 'face', Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'walk', KeyM: 'map', Tab: 'map',
     };
     addEventListener('keydown', (e) => {
       if (e.repeat) return;

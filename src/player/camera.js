@@ -55,7 +55,10 @@ export class ChaseCam {
     if (!flying && this.rest > 0.9 && hs > 6 && m.mode !== 'climb') {
       const behind = Math.atan2(-v.x, -v.z);
       const d = angleDelta(this.yaw, behind);
-      this.yaw += clamp(d * 1.85, -1.42, 1.42) * smoothstep(0.9, 1.9, this.rest) * smoothstep(6, 18, hs) * dt;
+      // Not when he runs back toward the lens: since movement is relative to
+      // the view, swinging round would bend a straight run into a circle.
+      const toward = m.mode === 'ground' ? 1 - smoothstep(1.7, 2.5, Math.abs(d)) : 1;
+      this.yaw += clamp(d * 1.85, -1.42, 1.42) * smoothstep(0.9, 1.9, this.rest) * smoothstep(6, 18, hs) * toward * dt;
     }
     // In the air, tip the view with the fall.
     if (!flying && this.rest > 0.8 && m.mode !== 'ground') {

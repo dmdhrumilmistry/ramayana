@@ -190,7 +190,7 @@ async function boot() {
   g.surasa = new Surasa(scene);
   g.simhika = new Simhika(scene);
   g.input = new Input(canvas, document.getElementById('ui'));
-  g.input.onUnlock = () => { if (playing && !paused) setPaused(true); };
+  g.input.onUnlock = () => { if (playing && !paused && !mapOpen) setPaused(true); };
   if (coarse) hud.enableTouch(g.input);
 
   // Story hooks.
@@ -329,8 +329,21 @@ function tryStart() {
   g.story.begin(i === 0 && unlocked() > 0 && !params.has('chapter') ? Math.min(unlocked(), CHAPTERS.length - 1) : i);
 }
 
+// The full map stops the game while it is open, like the pause menu.
+let mapOpen = false;
+function setMap(v) {
+  if (v === mapOpen || !playing) return;
+  mapOpen = v;
+  if (v) { setPaused(false); document.exitPointerLock?.(); }
+  hud.showBigMap(v, g.m.pos);
+  g.input.clearAll();
+  if (!v) g.input.lockMouse();
+}
+hud.onMap = () => setMap(!mapOpen);
+
 hud.onPause = (a) => {
   if (a === 'resume') { setPaused(false); g.input.lockMouse(); }
+  if (a === 'map') setMap(true);
   if (a === 'sound') { g.audio.setOn(!g.audio.on); hud.showPause(true, pauseState()); }
   if (a === 'quality') {
     const order = ['auto', 'high', 'medium', 'low'];
@@ -373,8 +386,10 @@ function frame(now) {
   U.uTime.value += dt;
   const I = g.input;
   I.poll(dt);
-  if (I.pressed.pause && playing) { setPaused(!paused); I.consume(); }
-  if (playing && !paused) tick(dt);
+  if (I.pressed.map && playing && !paused) { setMap(!mapOpen); I.consume(); }
+  if (I.pressed.pause && playing) { if (mapOpen) setMap(false); else setPaused(!paused); I.consume(); }
+  if (mapOpen) hud.drawBigMap(g.m.pos, g.m.heading, g.target, g.fire.count ? g.fire.burning : null);
+  if (playing && !paused && !mapOpen) tick(dt);
   else I.consume();
   render(dt);
   if (ready && !document.hidden) adaptResolution(dt);

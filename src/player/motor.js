@@ -110,6 +110,7 @@ export class Motor {
     this.zip = null;
     this.flow = 0;
     this.flying = false;
+    this.zipCharges = 0; // no dash while dropping in: landing restores them
   }
 
   setMode(m) {
@@ -783,9 +784,10 @@ export class Motor {
               ground = true;
               if (vn < 0) {
                 impactV = Math.max(impactV, -vn);
-                // On foot, a walkable surface only stops the fall: it never
-                // pushes him sideways.
-                if (this.mode === 'ground') v.y -= vn / c.ny;
+                // A walkable surface only stops the fall: it never pushes
+                // him sideways, on foot or landing (a landing on a slope
+                // would otherwise turn the drop into a skid downhill).
+                if (this.mode !== 'swing') v.y -= vn / c.ny;
                 else { v.x -= c.nx * vn; v.y -= c.ny * vn; v.z -= c.nz * vn; }
               }
               this.groundNormal.set(c.nx, c.ny, c.nz);
@@ -818,7 +820,7 @@ export class Motor {
         const vn = v.dot(_n);
         if (vn < 0) {
           impactV = Math.max(impactV, -vn);
-          if (this.mode === 'ground' && _n.y > 0.55) v.y -= vn / _n.y;
+          if (this.mode !== 'swing' && _n.y > 0.55) v.y -= vn / _n.y;
           else v.addScaledVector(_n, -vn);
         }
         ground = true;
