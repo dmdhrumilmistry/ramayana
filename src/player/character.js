@@ -324,11 +324,13 @@ export const LOOKS = {
   ravana: { metal: METAL, eye: { ...EYES, emissive: 0x1a0800 }, parts: [[/^gem/i, { emissive: 0x0a2a90, emissiveIntensity: 1 }]] },
   guard: { metal: { metalness: 0.7, roughness: 0.45 }, eye: { ...EYES, emissive: 0x6a1a00 } },
   rakshasi: { metal: METAL, eye: { ...EYES, emissive: 0x4a3000 } },
+  angada: { metal: METAL, eye: EYES, parts: [[/^gem/i, { emissive: 0x0a5020, emissiveIntensity: 1 }]] },
+  jambavan: { metal: METAL, eye: EYES },
 };
 
 /**
  * A dressed, animated character.
- * kind: hanuman | sita | ravana | guard | rakshasi
+ * kind: hanuman | sita | ravana | guard | rakshasi | angada | jambavan
  */
 export class Character {
   constructor(gltf, kind, opts = {}) {
@@ -352,7 +354,7 @@ export class Character {
     model.updateMatrixWorld(true);
     this.baseHeight = bindHeight(this.bones);
     // Normalise to a target height so every export lines up.
-    const target = opts.height ?? (kind === 'hanuman' ? 1.95 : kind === 'ravana' ? 2.3 : kind === 'guard' ? 2.25 : 1.7);
+    const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9 }[kind] ?? 1.7);
     this.unit = target / this.baseHeight;
     model.scale.setScalar(this.unit);
     repaint(model, LOOKS[kind], kind);
@@ -410,6 +412,11 @@ export class Character {
     this.ornaments = [];
     this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0 };
     if (kind === 'hanuman') this.dressHanuman();
+    if (kind === 'angada') {
+      // A vānara: the same living tail as Hanumān's, in a golden coat.
+      this.tailMat = paint(new THREE.MeshStandardMaterial({ color: 0xc8925a, roughness: 0.9 }), { pattern: 'skin', ink: 0.8 });
+      this.tail = new Tail(this.tailMat, 20);
+    }
     if (kind === 'ravana') this.dressRavana();
     if (kind === 'guard' || kind === 'rakshasi') this.dressGuard(kind);
   }

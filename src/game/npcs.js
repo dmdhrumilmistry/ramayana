@@ -1,4 +1,5 @@
-// The people of the story: Sītā under the simshapa, Rāvaṇa and his torch
+// The people of the story: Aṅgada and Jāmbavān on Mahendra, Sītā under the
+// simshapa, Rāvaṇa and his torch
 // bearers, the Rākṣasa patrols of the night search, the presiding deity of
 // Lanka at the wall, and the Kiṅkarās at the garden gate.
 //
@@ -35,7 +36,10 @@ export class Npc {
     this.clip = opts.clip ?? null; // a held clip name: sit, cry, look, fight, talk, bow
     this.t = Math.random() * 10;
     this.sees = 0;
+    this.name = opts.name ?? null; // shown in conversation
+    this.talk = opts.talk ?? null; // () => script, for "F  Talk to …"
     if (opts.at) this.place(opts.at, opts.yaw ?? 0);
+    if (this.char.tail) game.scene.add(this.char.tail.mesh);
   }
 
   place(p, yaw = 0) {
@@ -130,6 +134,12 @@ export class Npc {
     }
     _w.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     c.update(dt, { fwd: _w, right: _v.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), toAnchor: null, time: this.t });
+    if (c.tail) {
+      const hips = c.bones.Hips;
+      const root = hips ? hips.getWorldPosition(_v) : _v.copy(this.pos).setY(this.pos.y + 0.95 * this.scale);
+      root.addScaledVector(_w, -0.12 * this.scale).y -= 0.05 * this.scale;
+      c.tail.update(dt, root, _w.negate(), this.scale, null, 0);
+    }
   }
 
   /**
@@ -179,11 +189,12 @@ export class Cast {
     const i = this.list.indexOf(n);
     if (i >= 0) this.list.splice(i, 1);
     this.group.remove(n.root);
+    if (n.char.tail) this.game.scene.remove(n.char.tail.mesh);
     n.char.dispose();
   }
 
   clear() {
-    for (const n of this.list) { this.group.remove(n.root); n.char.dispose(); }
+    for (const n of this.list) { this.group.remove(n.root); if (n.char.tail) this.game.scene.remove(n.char.tail.mesh); n.char.dispose(); }
     this.list.length = 0;
   }
 
@@ -195,6 +206,7 @@ export class Cast {
       const d = n.pos.distanceTo(cam);
       const far = d > 220;
       n.root.visible = !far;
+      if (n.char.tail) n.char.tail.mesh.visible = !far;
       n.char.lod(d);
       if (far && n.behave !== 'patrol' && n.behave !== 'walkTo') continue;
       n.update(dt, ctx);

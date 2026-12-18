@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { heightAt } from '../world/terrain.js';
 import { LANKA, GROVE, MAHENDRA, ARISTA, MAINAKA, SURASA, SIMHIKA } from '../world/layout.js';
 import { clamp, rng } from '../core/math.js';
+import * as S from './scripts.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Q = {
@@ -66,18 +67,32 @@ export const CHAPTERS = [
       g.m.canFly = false;
       g.sizes = [1];
       g.cam.yaw = 0;
+      // The search party: Aṅgada and Jāmbavān, waiting on the slope.
+      const help = () => S.angadaHelp();
+      g.vanaras = {
+        'Aṅgada': g.cast.add('angada', { at: p.clone().add(V(2, 0, -4.5)), yaw: 0.35, name: 'Aṅgada', talk: help }),
+        'Jāmbavān': g.cast.add('jambavan', { at: p.clone().add(V(-2.2, 0, -4.2)), yaw: -0.4, name: 'Jāmbavān', talk: help, clip: 'sit' }),
+      };
     },
     update(g, s) {
       switch (s.i) {
         case 0:
-          if (s.enter()) g.goal('Swing through the trees on Mahendra’s slopes', 'Hold <kbd>E</kbd> or right mouse near a treetop; let go on the upswing.');
-          if (g.ev.catch || s.t > 40) s.go(1);
+          // Jāmbavān reminds him who he is.
+          if (s.enter()) {
+            g.goal('Listen to Jāmbavān', '');
+            if (!g.flags.awakened && (g.vanaras['Jāmbavān'] || g.vanaras['Aṅgada'])) g.talk(S.jambavanAwakens, g.vanaras, () => { g.flags.awakened = true; s.go(1); });
+            else s.go(1);
+          }
           break;
         case 1:
-          if (s.enter()) g.goal('Climb to the launch rock on the summit', 'Run up walls and trees; <kbd>Space</kbd> again in mid-air dashes to a perch.', g.P.mahendra, 'Summit');
-          if (g.m.pos.distanceTo(g.P.mahendra) < 12 && g.m.mode === 'ground') s.go(2);
+          if (s.enter()) g.goal('Swing through the trees on Mahendra’s slopes', 'Hold <kbd>E</kbd> or right mouse near a treetop; let go on the upswing. Ask Aṅgada (<kbd>F</kbd>) if unsure.');
+          if (g.ev.catch || s.t > 40) s.go(2);
           break;
         case 2:
+          if (s.enter()) g.goal('Climb to the launch rock on the summit', 'Run up walls and trees; vault low walls; <kbd>Space</kbd> again in mid-air dashes to a perch.', g.P.mahendra, 'Summit');
+          if (g.m.pos.distanceTo(g.P.mahendra) < 12 && g.m.mode === 'ground') s.go(3);
+          break;
+        case 3:
           if (s.enter()) {
             g.m.canFly = true;
             g.cam.faceTo(V(0, 0, 0), g.m.pos);
@@ -127,10 +142,11 @@ export const CHAPTERS = [
         case 1:
           if (s.enter()) { g.say(Q.mainaka); g.goal('Maināka rises from the sea', 'Touch his golden peak respectfully, then fly on. Do not rest.', g.mainaka.peak, 'Peak'); }
           g.target = g.mainaka.peak;
-          if (g.m.pos.distanceTo(g.mainaka.peak) < 45) {
+          if (!s.talked && g.m.pos.distanceTo(g.mainaka.peak) < 45) {
+            s.talked = true;
             g.audio.play('bell', 0.8);
             g.fx.burst('spark', g.mainaka.peak, 120, 20, 1.5, 0.5, 1);
-            s.go(2);
+            g.talk(S.mainaka, {}, () => s.go(2));
           }
           break;
         case 2:
@@ -138,12 +154,12 @@ export const CHAPTERS = [
             g.surasa.start();
             g.sizes = [1, 0.3];
             g.goal('Surasa, mother of the Nāgas, blocks the sky', 'Her jaws only widen. Shrink (<kbd>X</kbd>) to the size of a thumb and fly through.', g.surasa.centre, 'Surasa');
+            g.talk(S.surasa);
           }
           g.target = g.surasa.centre;
           if (g.setEv === 'bounce') g.hud.setStrip('She opens her mouth wider than you can grow. Become small.');
           if (g.setEv === 'through') {
-            g.say(Q.surasa, '', 4);
-            g.say(Q.boon, 'Hanumān', 5);
+            g.talk([['', Q.surasa], ['Hanumān', Q.boon.replace(/[“”]/g, '')], ['Surasā', 'Go, best of monkeys, and may you succeed. I only wished to test your strength.']]);
             g.m.sizeTarget = 1;
             g.sizes = [1];
             g.audio.play('bell', 0.8, 1.5);
@@ -197,7 +213,8 @@ export const CHAPTERS = [
           if (g.m.pos.distanceTo(northGate()) < 30) s.go(1);
           break;
         case 1:
-          if (s.enter()) { g.say(Q.gate, '', 3); g.goal('Wait for nightfall', 'Rest here a moment.'); }
+          if (s.enter()) { g.say(Q.gate, '', 3); g.goal('Wait for nightfall', 'Rest here a moment.'); g.talk(S.atTheGate, {}, () => { s.waited = true; }); }
+          if (!s.waited) break;
           g.setHour(1, 0.09);
           if (s.t > 2 && !s.moon && g.hour > 0.8) { s.moon = true; g.say(Q.moon, '', 6); g.audio.play('bellLow', 0.6); }
           if (g.hour > 0.97 && s.t > 6) s.go(2);
@@ -207,8 +224,9 @@ export const CHAPTERS = [
             g.say(Q.deity, '', 6);
             g.audio.play('roar', 1);
             const at = northGate().add(V(0, 0, 14));
-            s.deity = g.cast.add('rakshasi', { at, yaw: Math.PI, scale: 1.9, clip: 'fight' });
+            s.deity = g.cast.add('rakshasi', { at, yaw: Math.PI, scale: 1.9, clip: 'fight', name: 'Laṅkā' });
             g.goal('The presiding deity of Lanka bars the way', 'Strike her once with <kbd>F</kbd>. Not with your full force.', at, 'Lanka');
+            if (s.deity) { s.deity.restClip = 'fight'; g.talk(S.lankaBars, { 'Laṅkā': s.deity }); }
           }
           if (!s.deity) { if (s.t > 7) s.go(3); break; }
           g.target = s.deity.pos;
@@ -221,8 +239,13 @@ export const CHAPTERS = [
           }
           break;
         case 3:
-          if (s.enter()) { g.say(Q.blow, '', 7); g.say(Q.pass, '', 4); }
-          if (s.t > 9) g.next();
+          if (s.enter()) {
+            g.say(Q.blow, '', 7);
+            s.done = false;
+            s.wait = 2.2; // let her fall before she speaks
+          }
+          if (s.wait > 0) { s.wait -= g.dt; if (s.wait <= 0) g.talk(S.lankaYields, {}, () => { s.done = true; }); }
+          if (s.done) g.next();
           break;
       }
     },
@@ -277,7 +300,12 @@ export const CHAPTERS = [
           break;
         case 2:
           if (s.enter()) g.goal('Search Rāvaṇa’s apartments', 'Move softly.', s_bed, 'Apartments');
-          if (g.m.pos.distanceTo(s_bed) < 14) { g.say(Q.snoring, '', 4); g.hud.setStrip('Not here. The palace gardens have not been searched.'); g.checkpoint = 3; s.go(3); }
+          if (!s.talked && g.m.pos.distanceTo(s_bed) < 14) {
+            s.talked = true;
+            g.say(Q.snoring, '', 4);
+            g.checkpoint = 3;
+            g.talk(S.mandodari, {}, () => s.go(3));
+          }
           break;
         case 3:
           if (s.enter()) g.goal('Run along the wall of the Aśoka grove', 'Its gate faces the palace.', g.P.groveGate, 'Grove');
@@ -308,11 +336,12 @@ export const CHAPTERS = [
       g.sizes = [0.35, 1];
       g.m.sizeTarget = 0.35;
       if (!fromPrev) g.m.place(simshapaTop(g), 0);
-      g.sita = g.cast.add('sita', { at: g.P.sita, yaw: Math.PI * 0.8, clip: 'sit' });
+      g.sita = g.cast.add('sita', { at: g.P.sita, yaw: Math.PI * 0.8, clip: 'sit', name: 'Sītā' });
+      g.flags.metSita = false;
       const R = rng(5);
       for (let i = 0; i < 4; i++) {
         const a = i * 1.6 + 0.4;
-        g.cast.add('rakshasi', { at: g.P.sita.clone().add(V(Math.cos(a) * 9, 0, Math.sin(a) * 9)), yaw: R() * 6, clip: i % 2 ? 'look' : 'idle' });
+        g.cast.add('rakshasi', { at: g.P.sita.clone().add(V(Math.cos(a) * 9, 0, Math.sin(a) * 9)), yaw: R() * 6, clip: i % 2 ? 'look' : 'idle', name: i === 1 ? 'Trijaṭā' : 'Rākṣasī' });
       }
     },
     update(g, s) {
@@ -320,8 +349,20 @@ export const CHAPTERS = [
       const sp = g.P.sita;
       switch (s.i) {
         case 0:
-          if (s.enter()) { g.say(Q.diamond, '', 6); g.goal('Stay hidden in the simshapa', 'Someone is coming.'); }
-          if (s.t > 6) s.go(1);
+          if (s.enter()) {
+            g.say(Q.diamond, '', 6);
+            g.goal('Stay hidden in the simshapa', 'Listen.');
+            s.heard = false;
+            const who = {};
+            if (g.sita) who['Sītā'] = g.sita;
+            const rs = g.cast.list.filter((n) => n.kind === 'rakshasi');
+            if (rs[0]) who['Rākṣasī'] = rs[0];
+            if (rs[1]) who['Trijaṭā'] = rs[1];
+            s.wait = 3;
+            s.who = who;
+          }
+          if (s.wait > 0) { s.wait -= g.dt; if (s.wait <= 0) g.talk(S.trijata, s.who, () => { s.heard = true; }, { overheard: true }); }
+          if (s.heard && s.t > 6) s.go(1);
           break;
         case 1:
           if (s.enter()) {
@@ -354,23 +395,22 @@ export const CHAPTERS = [
             const gate = g.P.groveGate;
             if (s.ravana) { s.ravana.clip = null; s.ravana.walkTo(gate, 1.6); }
             for (const n of s.train || []) n?.walkTo(gate, 1.6);
-            g.goal('Climb down and show Sītā Rāma’s ring', 'Go to her and press <kbd>F</kbd>.', sp, 'Sītā');
+            s.ready = false;
+            g.talk(S.fromTheBranches, {}, () => {
+              s.ready = true;
+              g.goal('Go to Sītā and speak with her', 'Climb down and press <kbd>F</kbd> beside her.', sp, 'Sītā');
+              if (g.sita) g.sita.talk = () => { g.sita.talk = null; g.flags.metSita = true; return S.sitaTalk; };
+            });
           }
           if (s.t > 18) { if (s.ravana) g.cast.remove(s.ravana); for (const n of s.train || []) if (n) g.cast.remove(n); s.train = []; s.ravana = null; }
-          if (g.m.pos.distanceTo(sp) < 3.5 && g.pressed.act) s.go(3);
-          else if (g.m.pos.distanceTo(sp) < 3.5) g.hud.setPrompt('<kbd>F</kbd> Give Rāma’s ring');
+          if (g.flags.metSita && !g.dialogue.active) s.go(3);
           break;
         case 3:
           if (s.enter()) {
-            g.m.locked = true;
-            g.say(Q.ring, '', 5);
             g.say(Q.veil, '', 6);
-            g.say(Q.jewel, 'Sītā', 9);
-            if (g.sita) g.sita.clip = 'cry';
-            g.audio.play('bell', 0.7, 1.25);
-            g.cam.cinematic = { pos: sp.clone().add(V(3.5, 1.6, 3.5)), look: sp.clone().add(V(0, 0.8, 0)), rate: 1.2, fov: 40 };
+            g.m.sizeTarget = 0.35;
           }
-          if (s.t > 20) { g.m.locked = false; g.cam.cinematic = null; g.cam.cut = true; g.flags.jewel = true; g.next(); }
+          if (s.t > 4) g.next();
           break;
       }
     },
@@ -400,12 +440,17 @@ export const CHAPTERS = [
       switch (s.i) {
         case 0:
           if (s.enter()) {
-            g.say(Q.thousand, 'Hanumān', 7);
-            g.audio.play('roar', 1, 1.2);
-            g.cam.shake = 0.8;
+            s.fight = false;
+            g.talk(S.beforeHavoc, {}, () => {
+              s.fight = true;
+              g.say(Q.thousand, 'Hanumān', 7);
+              g.audio.play('roar', 1, 1.2);
+              g.cam.shake = 0.8;
+            });
             if (!g.cast.has('guard')) { s.go(1); break; }
             g.goal('Hold the garden gate against the Kiṅkarās', 'Strike with the iron bar: <kbd>F</kbd> or left mouse.', null);
           }
+          if (!s.fight) break;
           g.waveT -= g.dt;
           if (g.waveT <= 0 && g.cast.list.filter((n) => n.behave === 'chase').length < 10) {
             g.waveT = 1.2;
@@ -461,30 +506,63 @@ export const CHAPTERS = [
       g.m.place(p, Math.PI);
       g.cam.yaw = 0;
       g.fire.reset();
-      g.tailFire = true;
+      g.tailFire = false;
       g.timeLeft = 240;
+      // Rāvaṇa's court: the king, his general Prahasta and his brother.
+      const f = V(Math.sin(Math.PI), 0, Math.cos(Math.PI));
+      const at = (d, side) => p.clone().addScaledVector(f, d).add(V(side, 0, 0));
+      g.court = {
+        'Rāvaṇa': g.cast.add('ravana', { at: at(7, 0), yaw: 0, name: 'Rāvaṇa' }),
+        'Prahasta': g.cast.add('guard', { at: at(4.5, 3), yaw: -0.6, name: 'Prahasta', clip: 'look' }),
+        'Vibhīṣaṇa': g.cast.add('guard', { at: at(4.5, -3), yaw: 0.6, name: 'Vibhīṣaṇa' }),
+      };
+      for (let i = 0; i < 4; i++) g.court['g' + i] = g.cast.add('guard', { at: at(-2 - (i >> 1) * 2, i % 2 ? 2.5 : -2.5), yaw: Math.PI, clip: 'fight' });
     },
     update(g, s) {
       g.setHour(0.42, 0.01);
       switch (s.i) {
         case 0:
+          if (s.enter()) {
+            const speakers = {};
+            for (const k of ['Rāvaṇa', 'Prahasta', 'Vibhīṣaṇa']) if (g.court[k]) speakers[k] = g.court[k];
+            s.free = false;
+            g.goal('Rāvaṇa’s court', 'You are bound. Answer them.');
+            g.talk(S.court, speakers, () => {
+              s.free = true;
+              g.checkpoint = 1;
+              g.tailFire = true;
+              g.audio.play('ignite', 1, 0.8);
+              g.hud.setStrip('Hanumān shrank, slipped his bonds, grew again and sprang onto the rooftops.');
+              for (const [k, n] of Object.entries(g.court)) if (n) g.cast.remove(n);
+              g.court = {};
+            });
+          }
+          if (s.free) s.go(1);
+          break;
+        case 1:
           if (s.enter()) { g.say(Q.cold, '', 4); g.say(Q.rooftops, '', 5); g.goal('Set Lanka ablaze', 'Run, leap and swing across the roofs: the flaming tail lights them. <kbd>X</kbd> to grow.', V(0, 0, -LANKA.wallR)); }
           g.timeLeft -= g.dt;
           g.objectiveSub(`${g.fire.count} / 30 mansions burning`);
           g.hud.setTimer(`${Math.floor(g.timeLeft / 60)}:${String(Math.floor(g.timeLeft % 60)).padStart(2, '0')}`);
-          if (g.fire.count >= 30) { g.hud.setTimer(''); s.go(1); }
+          if (g.fire.count >= 30) { g.hud.setTimer(''); s.go(2); }
           else if (g.timeLeft <= 0) { g.hud.setTimer(''); g.fail('The fire did not take hold. Try again.'); }
           break;
-        case 1:
-          if (s.enter()) { g.say(Q.molten, '', 5); g.say(Q.ablaze, '', 7); g.goal('Stand on the northern rampart', '', northRampart(), 'Rampart'); }
-          if (g.m.pos.distanceTo(northRampart()) < 22 && g.m.pos.y > LANKA.plateauY + 6) s.go(2);
-          break;
         case 2:
-          if (s.enter()) { g.hud.setStrip('Struck with dread: what if Sītā has burned?'); }
-          if (s.t > 3 && !s.said) { s.said = true; g.say(Q.charanas, 'The Cāraṇas', 9); }
-          if (s.t > 12) s.go(3);
+          if (s.enter()) { g.say(Q.molten, '', 5); g.say(Q.ablaze, '', 7); g.goal('Stand on the northern rampart', '', northRampart(), 'Rampart'); }
+          if (g.m.pos.distanceTo(northRampart()) < 22 && g.m.pos.y > LANKA.plateauY + 6) s.go(3);
           break;
         case 3:
+          if (s.enter()) {
+            s.heard = false;
+            g.talk([
+              ['Hanumān', 'What have I done? The whole city is burning. What if Sītā has burned with it?'],
+              ['The Cāraṇas', Q.charanas.replace(/[“”]/g, '')],
+              ['Hanumān', 'She is safe! The fire could not touch Her, any more than it could burn my tail.'],
+            ], {}, () => { s.heard = true; });
+          }
+          if (s.heard) s.go(4);
+          break;
+        case 4:
           if (s.enter()) g.goal('Quench your tail in the sea', 'Arista rises on the northern shore.', V(0, 0, -LANKA.islandR - 40), 'Sea');
           if (g.m.mode === 'swim' && g.m.waterY <= 0.01) {
             g.tailFire = false;
@@ -494,6 +572,19 @@ export const CHAPTERS = [
           }
           break;
       }
+    },
+    checkpoint(g, n) {
+      // After the court: straight back onto the roofs with a fresh fire.
+      if (n !== 1) return false;
+      for (const k of Object.keys(g.court || {})) if (g.court[k]) g.cast.remove(g.court[k]);
+      g.court = {};
+      const p = V(0, 0, 300);
+      p.y = heightAt(p.x, p.z) + 1;
+      g.m.place(p, Math.PI);
+      g.fire.reset();
+      g.tailFire = true;
+      g.timeLeft = 240;
+      return true;
     },
     end(g) { g.hud.setTimer(''); },
   },
@@ -553,9 +644,34 @@ export const CHAPTERS = [
           }
           break;
         }
-        case 2:
+        case 2: {
+          const home = g.P.mahendra;
           if (s.enter()) {
-            g.hud.setStrip('The Vanaras stood with joined palms in respect and appreciation of their compatriot as he descended upon the Mahendra mountain, which shook with the force of his landing.');
+            g.goal('Land among the vānaras on Mahendra', 'Drop out of flight with <kbd>E</kbd>.', home, 'Mahendra');
+            const p = home.clone();
+            g.vanaras = {
+              'Aṅgada': g.cast.add('angada', { at: p.clone().add(V(4, 0, 6)), yaw: Math.PI, name: 'Aṅgada', clip: 'bow' }),
+              'Jāmbavān': g.cast.add('jambavan', { at: p.clone().add(V(-3, 0, 7)), yaw: Math.PI, name: 'Jāmbavān' }),
+            };
+          }
+          if (g.m.mode === 'ground' && g.m.pos.distanceTo(home) < 40) s.go(3);
+          break;
+        }
+        case 3:
+          if (s.enter()) {
+            g.hud.setStrip('The vānaras stood with joined palms as he came down upon Mahendra, which shook with the force of his landing.');
+            const n = g.vanaras['Aṅgada'] || g.vanaras['Jāmbavān'];
+            if (n) {
+              // Walk them over to him, then talk.
+              for (const v of Object.values(g.vanaras)) if (v) v.walkTo(g.m.pos.clone().add(V(v === n ? 1.8 : -1.8, 0, 2.5)), 2.2);
+            }
+            s.wait = n ? 2.5 : 0;
+          }
+          if (s.wait > 0) { s.wait -= g.dt; if (s.wait <= 0) g.talk(S.seenSita, g.vanaras, () => s.go(4)); }
+          else if (s.wait === 0) { s.wait = -1; g.talk(S.seenSita, {}, () => s.go(4)); }
+          break;
+        case 4:
+          if (s.enter()) {
             g.goal('The search is done', 'Fly freely. <kbd>X</kbd> changes size. <kbd>Esc</kbd> for chapters.');
             g.unlock(8);
           }
@@ -597,6 +713,7 @@ export class Story {
     const g = this.g;
     const prev = this.chapter;
     prev?.end?.(g);
+    g.dialogue?.cancel();
     g.cast.clear();
     g.rings.clear();
     g.hud.clearSay();
@@ -648,6 +765,7 @@ export class Story {
   /** Restart at the chapter's last checkpoint (or its start). */
   retry() {
     const g = this.g;
+    g.dialogue?.cancel();
     const c = this.chapter;
     const cp = g.checkpoint;
     if (cp && c.checkpoint) {

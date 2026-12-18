@@ -114,7 +114,7 @@ export class Motor {
   }
 
   setMode(m) {
-    if (this.mode !== m) { this.mode = m; this.age = 0; }
+    if (this.mode !== m) { this.mode = m; this.age = 0; if (m !== 'air') this.shortHop = false; }
   }
 
   groundAt(x, z, y) {
@@ -273,6 +273,9 @@ export class Motor {
         this.emit('jump');
       }
       this.vel.y = vy;
+      // A running jump (made on the press) is cut short by letting go early;
+      // a standing jump is made on the release, so it always goes full height.
+      this.shortHop = c <= 0.25 && !I.released.jump;
       this.charge = 0;
       this.jumpBuffer = 0;
       this.setMode('air');
@@ -300,6 +303,10 @@ export class Motor {
     const hangK = this.hang > 0 ? this.releaseQuality * (1 - smoothstep(1.5, 7.5, Math.abs(this.vel.y))) : 0;
     this.hang = Math.max(0, this.hang - dt);
     let g = G * (1 - 0.5 * hangK);
+    if (this.shortHop) {
+      if (this.vel.y <= 0) this.shortHop = false;
+      else if (!I.held.jump) g *= 2.6;
+    }
     if (I.held.dive) { g *= 2.15; this.vel.y -= Math.min(190 * dt, Math.max(0, this.vel.y + 108) * dt * 2); }
     // Drag to terminal.
     const term = I.held.dive ? 108 : 95;
@@ -861,8 +868,18 @@ export class Motor {
     if (wallHit && (this.mode === 'air' || this.mode === 'ground') && !this.flying) {
       const into = I.wish ? -(I.wish.x * wallHit.nx + I.wish.z * wallHit.nz) : 0;
       const hv = Math.hypot(this.vel.x, this.vel.z) + wallHit.vn;
-      const tall = (wallHit.box.cy + wallHit.box.hy) - this.pos.y > 2.5;
-      if (into > 0.6 && tall && (this.mode === 'air' || hv > 2)) {
+      const rise = (wallHit.box.cy + wallHit.box.hy) - this.pos.y;
+      const tall = rise > 2.5 * Math.max(1, this.size);
+      if (into > 0.5 && !tall && rise > 0.6 * this.size && (this.mode === 'air' ? this.vel.y > -14 : hv > 1.5)) {
+        // Vault: a low wall or a ledge within reach is hopped onto in one
+        // bound, rather than slid against or climbed.
+        const fwd = Math.max(4.5, Math.min(9, hv * 0.7));
+        this.vel.set(-wallHit.nx * fwd, Math.sqrt(2 * G * (rise + 0.45)), -wallHit.nz * fwd);
+        this.setMode('air');
+        this.airTime = 0;
+        this.shortHop = false;
+        this.emit('mantle');
+      } else if (into > 0.6 && tall && (this.mode === 'air' || hv > 2)) {
         this.climbV0 = clamp(0.9 * wallHit.vn + 0.55 * Math.max(0, this.vel.y), 7.8, 30);
         this.setMode('climb');
         this.emit('grab');

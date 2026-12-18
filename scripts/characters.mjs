@@ -8,7 +8,7 @@
 //    to the bones.
 // 3. glTF-Transform shrinks the result for the web.
 //
-//   npm run characters                    all five
+//   npm run characters                    the whole cast
 //   npm run characters -- sita            just one
 //   npm run characters -- --reuse-rigs    keep skeletons already in .cache/rigs
 //
@@ -48,6 +48,36 @@ const CAST = {
       arm_cuffs: { color: GOLD }, gold_necklace: { color: GOLD }, bangles: { color: GOLD },
     },
     detail: 'medium',
+  },
+  // Aṅgada, the young crown prince of the vānaras.
+  angada: {
+    gender: 1, age: 0.3, muscle: 0.85, weight: 0.48, height: 0.66, proportions: 0.85, attractiveness: 0.75,
+    african: 0.3, asian: 0.15, caucasian: 0.55, skin: 'young_caucasian_male', skinTint: '#c8925a',
+    eyes: 'darkbrown', eyebrows: 'eyebrow003', hair: 'short02', hairTint: '#3a220e', facialHair: 'none',
+    earrings: 'big_hoops', earringMetal: 'gold', expression: 'determined',
+    outfit: 'none', top: 'none', jacket: 'none', bottom: 'wrapper_knee', shoes: 'none',
+    accessories: ['waist_sash', 'arm_cuffs', 'gold_necklace', 'bangles'],
+    garmentStyles: {
+      wrapper_knee: { pattern: 'solid', color: '#2e7a4a' },
+      waist_sash: { pattern: 'solid', color: '#e0b04a', color2: '#2e7a4a' },
+      arm_cuffs: { color: GOLD }, gold_necklace: { color: GOLD }, bangles: { color: GOLD },
+    },
+    detail: 'low',
+  },
+  // Jāmbavān, the aged king of the bears.
+  jambavan: {
+    gender: 1, age: 0.92, muscle: 0.75, weight: 0.82, height: 0.6, proportions: 0.6, attractiveness: 0.5,
+    african: 0.45, asian: 0.15, caucasian: 0.4, skin: 'old_caucasian_male', skinTint: '#9a7a62',
+    eyes: 'darkbrown', eyebrows: 'eyebrow006', hair: 'short02', hairTint: '#d8d0c2', facialHair: 'full_beard', beardColor: '#e8e0d0',
+    expression: 'neutral',
+    outfit: 'none', top: 'none', jacket: 'none', bottom: 'wrapper_knee', shoes: 'none',
+    accessories: ['shoulder_drape', 'waist_sash'],
+    garmentStyles: {
+      wrapper_knee: { pattern: 'solid', color: '#8a4a1e' },
+      shoulder_drape: { pattern: 'solid', color: '#c8782e' },
+      waist_sash: { pattern: 'solid', color: '#5a2a14', color2: GOLD },
+    },
+    detail: 'low',
   },
   // "She was clad in a single yellow cloth... beautiful, like a diamond covered in dust."
   sita: {

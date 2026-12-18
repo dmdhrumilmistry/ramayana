@@ -49,6 +49,13 @@ export class Hud {
       <div class="legend"><span><i class="me"></i>You</span><span><i class="goal"></i>Objective</span><span><i class="fire"></i>Burning</span></div>
     </div>`);
     this.bigCanvas = this.big.querySelector('canvas');
+    // Conversation: a name plate, the line, and Hanumān's choices.
+    this.dlg = h('div', 'dlg', '<div class="who"></div><div class="say"></div><ol class="opts"></ol><div class="more">Space ▸</div>');
+    this.dlg.addEventListener('click', (e) => {
+      const li = e.target.closest?.('li');
+      if (li) this.onDialogue?.(Number(li.dataset.i));
+      else this.onDialogue?.('next');
+    });
     this.big.addEventListener('click', (e) => {
       const v = e.target?.dataset?.v;
       if (v === 'close' || e.target === this.big) this.onMap?.();
@@ -56,7 +63,7 @@ export class Hud {
     });
     this.fade = h('div', 'fade');
     this.notice = h('div', 'notice');
-    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.fade, this.notice, this.big);
+    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.fade, this.notice, this.big, this.dlg);
     this.buildPause();
     this.buildTouch();
     this.narrQueue = [];
@@ -170,6 +177,8 @@ export class Hud {
         <button data-a="map">Map</button>
         <button data-a="sound">Sound: on</button>
         <button data-a="quality">Quality: high</button>
+        <button data-a="sens">Look speed: 1×</button>
+        <button data-a="invert">Look: normal</button>
         <button data-a="restart">Restart chapter</button>
         <button data-a="title">Chapters</button>
       </div></div>`;
@@ -185,6 +194,8 @@ export class Hud {
     if (state) {
       this.pause.querySelector('[data-a=sound]').textContent = `Sound: ${state.sound ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=quality]').textContent = `Quality: ${state.quality}`;
+      if (state.sens != null) this.pause.querySelector('[data-a=sens]').textContent = `Look speed: ${state.sens}×`;
+      if (state.invertY != null) this.pause.querySelector('[data-a=invert]').textContent = `Look: ${state.invertY ? 'inverted' : 'normal'}`;
     }
   }
 
@@ -354,6 +365,34 @@ export class Hud {
     g.beginPath();
     g.moveTo(C / 2, C / 2 - 14); g.lineTo(C / 2 + 9, C / 2 + 10); g.lineTo(C / 2, C / 2 + 5); g.lineTo(C / 2 - 9, C / 2 + 10);
     g.closePath(); g.fill();
+  }
+
+  // ---------------- conversation ----------------
+  dialogue(v) {
+    this.dlg.classList.toggle('show', v);
+    this.layer.classList.toggle('talking', v);
+    if (!v) { this.dlg.querySelector('.opts').innerHTML = ''; this.dlg.querySelector('.say').textContent = ''; }
+  }
+
+  dialogueLine(who, text, done) {
+    const w = this.dlg.querySelector('.who');
+    w.textContent = who;
+    w.style.display = who ? '' : 'none';
+    this.dlg.classList.toggle('narration', !who);
+    this.dlg.querySelector('.say').textContent = text;
+    this.dlg.querySelector('.opts').innerHTML = '';
+    const more = this.dlg.querySelector('.more');
+    more.textContent = this.touch.classList.contains('on') ? 'Tap ▸' : 'Space ▸';
+    more.style.visibility = done ? 'visible' : 'hidden';
+  }
+
+  dialogueChoices(list, pick) {
+    this.dlg.querySelector('.who').textContent = 'Hanumān';
+    this.dlg.querySelector('.who').style.display = '';
+    this.dlg.classList.remove('narration');
+    this.dlg.querySelector('.say').textContent = '';
+    this.dlg.querySelector('.more').style.visibility = 'hidden';
+    this.dlg.querySelector('.opts').innerHTML = list.map((t, i) => `<li data-i="${i}" class="${i === pick ? 'on' : ''}"><kbd>${i + 1}</kbd>${t}</li>`).join('');
   }
 
   // ---------------- full map ----------------

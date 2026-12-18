@@ -134,3 +134,16 @@ kbd { font-family: var(--serif); font-weight: 700; display: inline-block; min-wi
 /* Nothing of the play HUD shows over the title. */
 .layer:not(.on) > .obj, .layer:not(.on) > .map, .layer:not(.on) > .meters,
 .layer:not(.on) > .arrow, .layer:not(.on) > .marker, .layer:not(.on) > .timer { visibility: hidden; }
+
+/* Conversation */
+.dlg { position: absolute; left: 50%; bottom: 5%; transform: translate(-50%, 12px); width: min(92vw, 820px); background: linear-gradient(#1e1226ee, #140a1aee); border: 1px solid #ffcf6a55; border-radius: 14px; padding: 16px 24px 14px; box-shadow: 0 10px 40px #000a; pointer-events: auto; cursor: pointer; opacity: 0; visibility: hidden; transition: opacity 0.25s, transform 0.25s, visibility 0s 0.25s; }
+.dlg.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 0.25s, transform 0.25s; }
+.dlg .who { font-family: var(--display); color: var(--gold); font-size: 22px; margin-bottom: 4px; }
+.dlg .say { font-size: clamp(18px, 2.1vw, 22px); line-height: 1.45; color: #fff6e6; min-height: 1.45em; }
+.dlg.narration .say { font-style: italic; color: #f2e2c8; }
+.dlg .opts { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.dlg .opts li { padding: 8px 12px; border-radius: 10px; border: 1px solid #ffffff22; background: #ffffff0c; font-size: clamp(16px, 1.9vw, 20px); cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.dlg .opts li kbd { margin-right: 10px; }
+.dlg .opts li.on, .dlg .opts li:hover { background: #ffcf6a2a; border-color: #ffcf6a99; }
+.dlg .more { text-align: right; font-size: 13px; letter-spacing: 0.12em; color: var(--gold); opacity: 0.8; margin-top: 4px; }
+.layer.talking > .narr, .layer.talking > .strip, .layer.talking > .prompt, .layer.talking > .arrow, .layer.talking > .marker { opacity: 0 !important; }

@@ -2,7 +2,7 @@
 // a camera-relative move stick, a look delta and a few buttons. Button edges
 // are latched so a tap between two physics ticks still counts once.
 
-const BUTTONS = ['jump', 'swing', 'dive', 'sprint', 'act', 'size', 'face', 'pause', 'restart', 'walk', 'map'];
+const BUTTONS = ['jump', 'swing', 'dive', 'sprint', 'act', 'size', 'face', 'pause', 'restart', 'walk', 'map', 'next', 'c1', 'c2', 'c3', 'c4'];
 
 export class Input {
   constructor(canvas, ui) {
@@ -20,6 +20,9 @@ export class Input {
     this.locked = false;
     this.touch = { stick: null, look: null, buttons: new Map() };
     this.enabled = true;
+    // Look settings, from the pause menu.
+    this.sens = Number(localStorage.getItem('sundara.sens')) || 1;
+    this.invertY = localStorage.getItem('sundara.invertY') === '1';
     this.listen(canvas, ui);
   }
 
@@ -57,7 +60,7 @@ export class Input {
   listen(canvas) {
     const KEYMAP = {
       Space: 'jump', KeyE: 'swing', KeyQ: 'dive', ControlLeft: 'dive', ShiftLeft: 'sprint', ShiftRight: 'sprint',
-      KeyF: 'act', KeyX: 'size', KeyT: 'face', Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'walk', KeyM: 'map', Tab: 'map',
+      KeyF: 'act', KeyX: 'size', KeyT: 'face', Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'walk', KeyM: 'map', Tab: 'map', Enter: 'next', NumpadEnter: 'next', Digit1: 'c1', Digit2: 'c2', Digit3: 'c3', Digit4: 'c4',
     };
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
@@ -103,8 +106,8 @@ export class Input {
       if (!this.locked && !(this.enabled && e.buttons & 3 && e.target === canvas)) return;
       if (this.skipMove > 0) { this.skipMove--; return; }
       if (Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return;
-      this.look.x += e.movementX * 0.0026;
-      this.look.y += e.movementY * 0.00225;
+      this.look.x += e.movementX * 0.0026 * this.sens;
+      this.look.y += e.movementY * 0.00225 * this.sens * (this.invertY ? -1 : 1);
     });
     canvas.addEventListener('wheel', (e) => { this.zoom += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
 
@@ -150,8 +153,8 @@ export class Input {
         }
         const l = this.touch.look;
         if (l && l.id === t.identifier) {
-          this.look.x += (t.clientX - l.x) * 0.008;
-          this.look.y += (t.clientY - l.y) * 0.0056;
+          this.look.x += (t.clientX - l.x) * 0.008 * this.sens;
+          this.look.y += (t.clientY - l.y) * 0.0056 * this.sens * (this.invertY ? -1 : 1);
           l.x = t.clientX; l.y = t.clientY;
         }
       } else {
@@ -185,8 +188,8 @@ export class Input {
       const [lx, ly] = dz(p.axes[0], p.axes[1], 0.16);
       const [rx, ry] = dz(p.axes[2], p.axes[3], 0.14);
       if (lx || ly) { mx = lx; my = -ly; this.device = 'pad'; }
-      this.look.x += rx * 2.8 * dt;
-      this.look.y += ry * 1.6 * dt;
+      this.look.x += rx * 2.8 * dt * this.sens;
+      this.look.y += ry * 1.6 * dt * this.sens * (this.invertY ? -1 : 1);
       const map = { 0: 'jump', 7: 'swing', 1: 'dive', 6: 'sprint', 2: 'act', 3: 'size', 11: 'face', 9: 'pause', 8: 'restart' };
       for (const [i, b] of Object.entries(map)) {
         const v = p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.4);

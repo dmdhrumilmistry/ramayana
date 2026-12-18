@@ -20,6 +20,7 @@ import { Cast } from './game/npcs.js';
 import { Fire } from './game/fire.js';
 import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
 import { Story, CHAPTERS } from './game/story.js';
+import { Dialogue } from './game/dialogue.js';
 import { paint } from './render/paint.js';
 
 const canvas = document.getElementById('game');
@@ -89,7 +90,7 @@ async function boot() {
 
   // Characters load while the world builds.
   const base = import.meta.env.BASE_URL + 'characters/';
-  const kinds = ['hanuman', 'sita', 'ravana', 'guard', 'rakshasi'];
+  const kinds = ['hanuman', 'sita', 'ravana', 'guard', 'rakshasi', 'angada', 'jambavan'];
   const models = {};
   const modelsReady = Promise.all(kinds.map((k) => loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; })));
 
@@ -195,6 +196,12 @@ async function boot() {
 
   // Story hooks.
   g.story = new Story(g);
+  g.dialogue = new Dialogue(g, hud);
+  g.talk = (script, cast = {}, done = null, opts) => g.dialogue.start(script, cast, done, opts);
+  // Choices made in conversation are remembered between visits.
+  const KEEP = ['resolve', 'mainaka', 'mandodari', 'trust', 'carry', 'jewel', 'havoc'];
+  try { Object.assign(g.flags, JSON.parse(localStorage.getItem('sundara.flags') || '{}')); } catch { /* fresh */ }
+  g.saveFlags = () => localStorage.setItem('sundara.flags', JSON.stringify(Object.fromEntries(KEEP.filter((k) => k in g.flags).map((k) => [k, g.flags[k]]))));
   g.goal = (text, sub = '', target = null, label = '') => {
     const c = g.story.chapter;
     hud.objective(`${g.story.index + 1} · ${c.title}`, text, sub);
@@ -345,6 +352,17 @@ hud.onPause = (a) => {
   if (a === 'resume') { setPaused(false); g.input.lockMouse(); }
   if (a === 'map') setMap(true);
   if (a === 'sound') { g.audio.setOn(!g.audio.on); hud.showPause(true, pauseState()); }
+  if (a === 'sens') {
+    const steps = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    g.input.sens = steps[(steps.indexOf(g.input.sens) + 1) % steps.length] ?? 1;
+    localStorage.setItem('sundara.sens', String(g.input.sens));
+    hud.showPause(true, pauseState());
+  }
+  if (a === 'invert') {
+    g.input.invertY = !g.input.invertY;
+    localStorage.setItem('sundara.invertY', g.input.invertY ? '1' : '0');
+    hud.showPause(true, pauseState());
+  }
   if (a === 'quality') {
     const order = ['auto', 'high', 'medium', 'low'];
     localStorage.setItem('sundara.quality', order[(order.indexOf(qualitySetting) + 1) % order.length]);
@@ -353,7 +371,7 @@ hud.onPause = (a) => {
   if (a === 'restart') { setPaused(false); g.story.begin(g.story.index); }
   if (a === 'title') { localStorage.setItem('sundara.unlocked', String(unlocked())); location.reload(); }
 };
-const pauseState = () => ({ sound: g.audio.on, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
+const pauseState = () => ({ sound: g.audio.on, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
 function setPaused(v) {
   if (v === paused) return;
   paused = v;
@@ -410,6 +428,23 @@ function tick(dt) {
   if (I.pressed.face && g.target) cam.faceTo(g.target, m.pos);
   if (I.pressed.restart) { g.story.retry(); }
 
+  // Someone to talk to: walk up to them and press F.
+  if (!g.dialogue.active && (m.mode === 'ground' || m.mode === 'swim') && !m.locked) {
+    let near = null, nd = 1e9;
+    for (const n of g.cast.list) {
+      if (!n.talk || n.behave === 'flung' || n.behave === 'down') continue;
+      const d = n.pos.distanceTo(m.pos);
+      if (d < 3.6 * Math.max(1, n.scale, m.size) && d < nd) { nd = d; near = n; }
+    }
+    if (near) {
+      hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.name || 'them'}`);
+      if (I.pressed.act) {
+        const script = near.talk(g);
+        if (script) { I.pressed.act = false; g.talk(script, { [near.name]: near }); }
+      }
+    }
+  }
+
   // Physics at a fixed 60 Hz.
   acc += dt;
   g.ev = {};
@@ -437,6 +472,8 @@ function tick(dt) {
   }
   if (first) I.consume();
 
+  g.dialogue.update(dt, { move: I.move, pressed: g.pressed });
+
   // Story first, so it can set the target and hour.
   g.target = null;
   g.targetLabel = '';
@@ -450,7 +487,7 @@ function tick(dt) {
   if (Math.abs(g.hour - g.envHour) > 0.04) g.refreshEnv();
 
   // Stealth.
-  if (g.stealth) {
+  if (g.stealth && !g.dialogue.active) {
     let rate = 0;
     const night = g.hour > 0.7;
     for (const n of g.cast.list) if (n.kind === 'guard') rate += n.notice(m.pos, m.size, night);
