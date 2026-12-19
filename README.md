@@ -45,8 +45,15 @@ Pages (`.github/workflows/pages.yml`).
 | Pause | `Esc` | Start |
 
 Touch screens get a floating stick and buttons; tap a conversation to move on
-and tap a choice to pick it. Look speed and inverted look are in the pause
-menu.
+and tap a choice to pick it. Objective hints name the touch buttons rather than
+keys there, the minimap sits under the Map and pause buttons, and the action
+buttons step aside while a conversation is on screen. Look speed and inverted
+look are in the pause menu.
+
+In flight the view steers: left alone, the view settles back to level and he
+holds his height, pulling up over hills, rooftops and the sea. To come down,
+dive (`Q`) or look steeply down, and he lands with a roll; `E` lets go of the
+wind and drops him into a fall.
 
 ## Conversations
 

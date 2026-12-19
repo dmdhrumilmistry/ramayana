@@ -62,7 +62,7 @@ export const CHAPTERS = [
     hour: 0.12,
     start(g) {
       const p = g.P.mahendra.clone().add(V(-30, 0, 70));
-      p.y = heightAt(p.x, p.z) + 2;
+      p.y = heightAt(p.x, p.z) + 0.3;
       g.m.place(p, Math.PI);
       g.m.canFly = false;
       g.sizes = [1];
@@ -78,11 +78,13 @@ export const CHAPTERS = [
       switch (s.i) {
         case 0:
           // Jāmbavān reminds him who he is.
-          if (s.enter()) {
-            g.goal('Listen to Jāmbavān', '');
-            if (!g.flags.awakened && (g.vanaras['Jāmbavān'] || g.vanaras['Aṅgada'])) g.talk(S.jambavanAwakens, g.vanaras, () => { g.flags.awakened = true; s.go(1); });
-            else s.go(1);
-          }
+          if (s.enter()) g.goal('Listen to Jāmbavān', '');
+          // Wait until he is standing on the slope, so the scene never
+          // freezes him in mid-air.
+          if (s.talking || g.m.mode !== 'ground') break;
+          s.talking = true;
+          if (!g.flags.awakened && (g.vanaras['Jāmbavān'] || g.vanaras['Aṅgada'])) g.talk(S.jambavanAwakens, g.vanaras, () => { g.flags.awakened = true; s.go(1); });
+          else s.go(1);
           break;
         case 1:
           if (s.enter()) g.goal('Swing through the trees on Mahendra’s slopes', 'Hold <kbd>E</kbd> or right mouse near a treetop; let go on the upswing. Ask Aṅgada (<kbd>F</kbd>) if unsure.');

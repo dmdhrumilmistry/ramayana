@@ -17,6 +17,8 @@ import { heightAt, normalAt } from '../world/terrain.js';
 import { SEA } from '../world/layout.js';
 
 const G = 23.5;
+// The chase camera's resting tilt: flight with the view here holds altitude.
+export const FLY_LEVEL = 0.22;
 const UP = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
 const _n = new THREE.Vector3();
@@ -103,6 +105,9 @@ export class Motor {
 
   place(p, yaw = 0) {
     this.pos.copy(p);
+    // Never start inside a block (a rock, a plinth): stand on it instead.
+    const top = this.collider.floorAt(p.x, p.z, p.y + this.height);
+    if (top > p.y) this.pos.y = top + 0.02;
     this.vel.set(0, 0, 0);
     this.heading = yaw;
     this.setMode('air');
@@ -141,7 +146,21 @@ export class Motor {
     this.recast = Math.max(0, this.recast - dt);
     this.strikeCool = Math.max(0, this.strikeCool - dt);
     this.size = damp(this.size, this.sizeTarget, 6, dt);
-    if (this.locked) { this.vel.set(0, 0, 0); return; }
+    if (this.locked) {
+      // Held still for a scene, but never left hanging: if he was airborne,
+      // let him drop straight down onto whatever is below.
+      this.vel.x = this.vel.z = 0;
+      if (this.mode !== 'air') { this.vel.y = 0; return; }
+      this.vel.y = Math.max(this.vel.y - G * dt, -40);
+      this.pos.y += this.vel.y * dt;
+      const gy = this.groundAt(this.pos.x, this.pos.z, this.pos.y + 1);
+      if (this.pos.y <= gy) {
+        this.pos.y = gy;
+        this.vel.y = 0;
+        this.setMode('ground');
+      }
+      return;
+    }
 
     // Desired direction in world space from the camera-relative stick.
     // Camera forward is (-sin yaw, -cos yaw) in three.js convention.
@@ -165,8 +184,10 @@ export class Motor {
 
     // Water.
     this.waterY = this.waterAt(this.pos.x, this.pos.z);
-    if (this.mode !== 'fly' && this.pos.y < this.waterY - 0.9 * this.size && this.mode !== 'swim') {
+    // (Except while Siṃhikā holds his shadow: then he plunges in still flying.)
+    if (this.pos.y < this.waterY - 0.9 * this.size && this.mode !== 'swim' && !(this.mode === 'fly' && this.shadowGrabbed > 0)) {
       this.dropLine();
+      this.flying = false;
       this.setMode('swim');
       this.emit('splash', clamp(-this.vel.y / 30, 0.2, 1));
       this.vel.multiplyScalar(0.35);
@@ -214,7 +235,14 @@ export class Motor {
     const sprint = I.held.sprint;
     const walk = I.held.walk;
     const sz = Math.sqrt(this.size);
-    const top = (walk ? 2.6 : sprint ? 19 : 8.5) * sz;
+    let top = (walk ? 2.6 : sprint ? 19 : 8.5) * sz;
+    // Steep ground is climbed, not sprinted: heading uphill on a slope near
+    // the walkable limit slows him down.
+    const gn = this.groundNormal, gh = Math.hypot(gn.x, gn.z);
+    if (W.len > 0.05 && gh > 0.05) {
+      const uphill = clamp(-(gn.x * W.x + gn.z * W.z) / (gh * W.len), 0, 1);
+      top *= 1 - uphill * 0.7 * (1 - smoothstep(0.5, 0.85, gn.y));
+    }
     const want = _a.set(W.x, 0, W.z).multiplyScalar(top * (W.len > 0.05 ? 1 : 0));
     const hv = _b.set(this.vel.x, 0, this.vel.z);
     if (this.skid > 0) {
@@ -738,10 +766,12 @@ export class Motor {
   }
 
   stepFly(dt, I) {
-    // Steer toward the view: the camera is the rudder.
-    const pitch = clamp(I.camPitch, -1, 1);
+    // Steer toward the view: the camera is the rudder. Pitch is measured from
+    // the chase camera's resting tilt, so leaving the view alone flies level
+    // rather than in a slow dive.
+    const pitch = clamp(I.camPitch - FLY_LEVEL, -1, 1);
     const yaw = I.camYaw;
-    const dx = -Math.sin(yaw) * Math.cos(pitch * 0.9), dy = -Math.sin(pitch * 0.9) * 1, dz = -Math.cos(yaw) * Math.cos(pitch * 0.9);
+    const dx = -Math.sin(yaw) * Math.cos(pitch * 0.9), dy = -Math.sin(pitch * 0.9), dz = -Math.cos(yaw) * Math.cos(pitch * 0.9);
     const want = _a.set(dx, dy, dz).normalize();
     const W = I.wish;
     if (W.len > 0.1) {
@@ -749,8 +779,28 @@ export class Motor {
       _b.set(W.x, 0, W.z);
       want.addScaledVector(_b, 0.35).normalize();
     }
+    // Dive: stoop toward the ground, to come down (or to pass under).
+    if (I.held.dive) { want.y = Math.min(want.y, -0.55); want.normalize(); }
     const sp = this.vel.length() || 1;
     const dir = _c.copy(this.vel).divideScalar(sp);
+    // Terrain sense: look ahead along the path and pull up over hills, the
+    // sea and rooftops, unless he is heading down on purpose (dive, or a
+    // steep look down) to land.
+    if (!I.held.dive && dy > -0.45) {
+      const look = clamp(sp * 0.9, 20, 90);
+      const ax = this.pos.x + dir.x * look, az = this.pos.z + dir.z * look;
+      const floor = Math.max(
+        this.groundAt(ax, az, this.pos.y + 40), this.groundAt(this.pos.x, this.pos.z, this.pos.y + 1),
+        this.waterAt(ax, az), this.waterAt(this.pos.x, this.pos.z),
+      );
+      const clear = this.pos.y + dir.y * look - floor;
+      const safe = 14 * Math.max(1, this.size);
+      if (clear < safe) {
+        const lift = clamp((safe - clear) / safe, 0, 1);
+        want.y = Math.max(want.y, lerp(0.05, 0.6, lift));
+        want.normalize();
+      }
+    }
     const turn = Math.min(1, dt * 1.6);
     dir.lerp(want, turn).normalize();
     const boost = I.held.sprint ? 1 : 0;
@@ -761,9 +811,8 @@ export class Motor {
     target -= dir.y * 18;
     const ns = damp(sp, target, 1.2, dt);
     this.vel.copy(dir).multiplyScalar(ns);
-    this.vel.y -= 3 * dt; // the wind holds him up
     if (this.shadowGrabbed > 0) this.vel.multiplyScalar(1 - Math.min(0.9, this.shadowGrabbed) * dt * 3);
-    // Leaving flight: touching ground slowly, or the swing button.
+    // Leaving flight: the swing button lets go of the wind.
     if (I.pressed.swing) { this.flying = false; this.setMode('air'); this.airTime = 0; }
   }
 
@@ -777,6 +826,7 @@ export class Motor {
     let ground = false;
     let wallHit = null;
     let impactV = 0;
+    let ceiling = false;
     for (let s = 0; s < steps; s++) {
       this.pos.addScaledVector(v, h);
       // Two spheres: feet and chest.
@@ -794,13 +844,14 @@ export class Motor {
                 // A walkable surface only stops the fall: it never pushes
                 // him sideways, on foot or landing (a landing on a slope
                 // would otherwise turn the drop into a skid downhill).
-                if (this.mode !== 'swing') v.y -= vn / c.ny;
+                if (this.mode !== 'swing' && this.mode !== 'fly') v.y -= vn / c.ny;
                 else { v.x -= c.nx * vn; v.y -= c.ny * vn; v.z -= c.nz * vn; }
               }
               this.groundNormal.set(c.nx, c.ny, c.nz);
               this.groundTag = c.box.tag;
               this.groundBox = c.box;
             } else if (c.ny < -0.55) {
+              ceiling = true;
               if (vn < 0) { v.y -= c.ny * vn; }
             } else {
               // Step up onto low ledges while on foot.
@@ -827,7 +878,9 @@ export class Motor {
         const vn = v.dot(_n);
         if (vn < 0) {
           impactV = Math.max(impactV, -vn);
-          if (this.mode !== 'swing' && _n.y > 0.55) v.y -= vn / _n.y;
+          // In flight the ground only takes away the speed into it: lifting
+          // the whole drop straight up would fling him off a slope.
+          if (this.mode !== 'swing' && this.mode !== 'fly' && _n.y > 0.55) v.y -= vn / _n.y;
           else v.addScaledVector(_n, -vn);
         }
         ground = true;
@@ -836,6 +889,36 @@ export class Motor {
         this.groundBox = null;
       }
     }
+    // Running downhill, or over a crease in the ground, the slope can fall
+    // away faster than the light press holds him to it. On foot, follow the
+    // ground down a small gap instead of hopping into the air; a real ledge
+    // is deeper than this and still drops him off.
+    if (!ground && this.mode === 'ground') {
+      const hs = Math.hypot(v.x, v.z);
+      const gy = this.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.05);
+      const drop = this.pos.y - gy;
+      if (drop > -0.01 && drop < 0.25 * this.size + (hs * 1.4 + Math.max(0, v.y)) * dt) {
+        // Over a crest the slope's climb is spent: don't carry it into a hop.
+        this.pos.y = gy;
+        v.y = Math.min(v.y, 0);
+        ground = true;
+        if (heightAt(this.pos.x, this.pos.z) >= gy - 1e-3) {
+          normalAt(this.pos.x, this.pos.z, this.groundNormal);
+          this.groundTag = 'earth';
+          this.groundBox = null;
+        }
+      }
+    }
+    // Wedged between a floor and something pressing down (two blocks that
+    // leave less than his height): lift him out on top rather than leave him
+    // stuck.
+    this.pinned = ground && ceiling && (this.mode === 'ground' || this.mode === 'air') ? (this.pinned || 0) + dt : 0;
+    if (this.pinned > 0.5) {
+      this.pos.y = this.groundAt(this.pos.x, this.pos.z, this.pos.y + this.height + 8) + 0.05;
+      v.set(0, 0, 0);
+      this.pinned = 0;
+      this.setMode('air');
+    }
     this.touchingWall = !!wallHit;
     if (wallHit) this.wall = wallHit;
     this.clearance = this.pos.y - this.groundAt(this.pos.x + v.x * 0.3, this.pos.z + v.z * 0.3, this.pos.y);
@@ -843,13 +926,18 @@ export class Motor {
     // Mode transitions on contact.
     if (ground && this.mode !== 'ground' && this.mode !== 'swim' && !(this.mode === 'zip' && this.zip && !this.zip.arrived && this.zip.to) && this.mode !== 'climb') {
       const hs = Math.hypot(v.x, v.z);
-      if (this.mode === 'fly' && hs > 25 && this.pos.y > this.waterY + 3) {
-        // Skim and pull up rather than land at full flight speed.
-        v.y = Math.max(v.y, 8);
+      // (Not in the first moments of a flight: the take-off is from the ground.)
+      // (Nor under the sea in Siṃhikā's grip: he glides on toward her jaws.)
+      const seized = this.shadowGrabbed > 0 && this.pos.y < this.waterY;
+      const landing = this.mode === 'fly' && this.age > 0.5 && !seized && (I.held.dive || impactV > 0.3 * Math.max(1, v.length() + impactV));
+      if (this.mode === 'fly' && (hs > 25 || this.age <= 0.5 || seized) && !landing) {
+        // A glancing touch in flight: skim and climb away.
+        v.y = Math.max(v.y, 3);
       } else if (this.mode !== 'swing' || this.age > 0.2) {
         if (this.mode === 'swing') this.dropLine();
         this.flying = false;
         this.impact = impactV;
+        if (hs > 30) { v.x *= 30 / hs; v.z *= 30 / hs; }
         if (hs > 24) { this.roll = 0.66; this.skid = 0.66; this.emit('roll', clamp(hs / 50, 0, 1)); }
         else if (hs > 12.5) { this.skid = 0.38; this.emit('skid', clamp(hs / 30, 0, 1)); }
         this.emit('land', clamp(impactV / 30, 0, 1));

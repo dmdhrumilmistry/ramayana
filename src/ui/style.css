@@ -121,7 +121,7 @@ kbd { font-family: var(--serif); font-weight: 700; display: inline-block; min-wi
 .tbtn.dive { right: 40px; bottom: 30px; width: 62px; height: 62px; }
 .tbtn.act { right: 150px; bottom: 170px; width: 62px; height: 62px; }
 .tbtn.size { right: 60px; bottom: 236px; width: 54px; height: 54px; font-size: 13px; }
-.tbtn.pause { right: 20px; top: 70px; width: 44px; height: 44px; }
+.tbtn.tpause { right: 20px; top: 70px; width: 44px; height: 44px; }
 .tbtn.tmap { right: 72px; top: 70px; width: 44px; height: 44px; font-size: 12px; }
 
 /* Flash and fade */
@@ -146,4 +146,19 @@ kbd { font-family: var(--serif); font-weight: 700; display: inline-block; min-wi
 .dlg .opts li kbd { margin-right: 10px; }
 .dlg .opts li.on, .dlg .opts li:hover { background: #ffcf6a2a; border-color: #ffcf6a99; }
 .dlg .more { text-align: right; font-size: 13px; letter-spacing: 0.12em; color: var(--gold); opacity: 0.8; margin-top: 4px; }
+/* Touch screens: the minimap moves up under the Map and pause buttons so the
+   thumb buttons never sit on it, the objective keeps clear of them, and the
+   action buttons step aside while a conversation is on screen. */
+.layer.touchui > .map { top: 124px; right: 14px; bottom: auto; width: 116px; height: 116px; }
+.layer.touchui > .obj { max-width: calc(100vw - 150px); padding: 8px 18px 10px 12px; }
+.layer.touchui > .obj .chap { font-size: 11px; letter-spacing: 0.16em; }
+.layer.touchui > .obj .text { font-size: 18px; }
+.layer.touchui > .obj .sub { font-size: 14px; }
+.layer.touchui.talking .tbtn:not(.tpause) { visibility: hidden; }
+@media (orientation: landscape) {
+  .layer.touchui > .map { top: 10px; right: 128px; width: 100px; height: 100px; }
+  .layer.touchui > .obj { max-width: 46vw; }
+  .layer.touchui > .timer { right: 240px; }
+  .tbtn.size { right: 236px; bottom: 26px; }
+}
 .layer.talking > .narr, .layer.talking > .strip, .layer.talking > .prompt, .layer.talking > .arrow, .layer.talking > .marker { opacity: 0 !important; }

@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { clamp, damp, smoothstep, angleDelta } from '../core/math.js';
 import { heightAt } from '../world/terrain.js';
+import { FLY_LEVEL } from './motor.js';
 
 export class ChaseCam {
   constructor(camera, collider) {
@@ -65,6 +66,10 @@ export class ChaseCam {
       const want = 0.22 + 0.3 * clamp(-v.y / 29, -0.78, 1);
       this.pitch = damp(this.pitch, want, 1.6 * flight, dt);
     }
+
+    // In flight the view is the rudder: left alone a while, it settles back
+    // to the level-flight tilt so a glance down doesn't become a long dive.
+    if (flying && this.rest > 2) this.pitch = damp(this.pitch, FLY_LEVEL, 0.7, dt);
 
     // Pivot: the chest, lagging a little so steps and catches don't jolt.
     const s = m.size;

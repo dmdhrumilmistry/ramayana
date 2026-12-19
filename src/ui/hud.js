@@ -10,6 +10,9 @@ import * as THREE from 'three';
 import { LANKA, GROVE, WORLD, MAHENDRA, MAINAKA, SURASA, SIMHIKA, ARISTA, TEMPLE_HILL } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
 
+// Keyboard keys named in hints, and the touch button that does the same.
+const TOUCH_NAMES = { Space: 'Jump', E: 'Swing', Q: 'Dive', F: 'Mace', X: 'Size', Esc: '❚❚' };
+
 const h = (tag, cls, html) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -136,13 +139,23 @@ export class Hud {
   objective(chap, text, sub = '') {
     this.obj.querySelector('.chap').textContent = chap;
     this.obj.querySelector('.text').textContent = text;
-    this.obj.querySelector('.sub').innerHTML = sub;
+    this.obj.querySelector('.sub').innerHTML = this.keys(sub);
+  }
+
+  /** On a touch screen, name the on-screen buttons instead of keys. */
+  keys(html) {
+    if (!this.touchOn || !html) return html;
+    return html
+      .replace(/<kbd>Shift<\/kbd> \+ <kbd>Space<\/kbd>/g, 'the stick pushed all the way + <kbd>Jump</kbd>')
+      .replace(/<kbd>Shift<\/kbd>/g, 'the stick pushed all the way')
+      .replace(/ or (left|right) mouse/g, '')
+      .replace(/<kbd>(Space|E|Q|F|X|Esc)<\/kbd>/g, (_, k) => `<kbd>${TOUCH_NAMES[k]}</kbd>`);
   }
 
   setPrompt(html) {
     if (this._prompt === html) return;
     this._prompt = html;
-    this.prompt.innerHTML = html || '';
+    this.prompt.innerHTML = this.keys(html) || '';
     this.prompt.classList.toggle('show', !!html);
   }
 
@@ -204,7 +217,7 @@ export class Hud {
     const t = (this.touch = h('div', 'touch'));
     this.tbtn = {};
     for (const [k, label] of [['swing', 'Swing'], ['jump', 'Jump'], ['dive', 'Dive'], ['act', 'Mace'], ['size', 'Size'], ['map', 'Map'], ['pause', '❚❚']]) {
-      const b = h('div', `tbtn ${k === 'map' ? 'tmap' : k}`, label);
+      const b = h('div', `tbtn ${k === 'map' ? 'tmap' : k === 'pause' ? 'tpause' : k}`, label);
       t.appendChild(b);
       this.tbtn[k] = b;
     }
@@ -212,7 +225,9 @@ export class Hud {
   }
 
   enableTouch(input) {
+    this.touchOn = true;
     this.touch.classList.add('on');
+    this.layer.classList.add('touchui');
     for (const [k, el] of Object.entries(this.tbtn)) input.bindTouchButton(el, k);
   }
 
