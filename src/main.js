@@ -101,7 +101,7 @@ async function boot() {
 
   hud.progress(0.12, 'Raising Trikuta and Mahendra…');
   await nextFrame();
-  scene.add(buildTerrain(Qs.terrain));
+  scene.add((g.terrain = buildTerrain(Qs.terrain)));
 
   hud.progress(0.3, 'Building Lanka…');
   await nextFrame();
@@ -647,6 +647,8 @@ function render(dt) {
 if (import.meta.env.DEV) {
   window.sundara = {
     g,
+    THREE,
+    heightAt,
     run(seconds, keys = {}) {
       const I = g.input;
       for (const [k, v] of Object.entries(keys)) { if (k === 'move') Object.assign(I.move, v); else I.held[k] = v; }

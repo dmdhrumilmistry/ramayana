@@ -1,7 +1,8 @@
 // The land: Laṅkā on Trikūṭa's summit, Arista on its northern shore, the open
 // sea, and the mainland coast with Mount Mahendra. One analytic height
-// function drives both the meshes and the physics, so what you see is what
-// you stand on.
+// function (fieldAt) builds the meshes; heightAt reads back the triangles that
+// were actually drawn, so on a coarse phone mesh what you see is still exactly
+// what you stand on.
 
 import * as THREE from 'three';
 import { makeNoise2, fbm, smoothstep, clamp, lerp } from '../core/math.js';
@@ -17,8 +18,8 @@ function ridged(x, z, f) {
   return 1 - Math.abs(n3(x * f, z * f));
 }
 
-/** Terrain height at (x, z). */
-export function heightAt(x, z) {
+/** The smooth analytic terrain height at (x, z), before meshing. */
+export function fieldAt(x, z) {
   const dx = x - LANKA.x, dz = z - LANKA.z;
   const r = Math.hypot(dx, dz);
 
@@ -78,11 +79,34 @@ export function heightAt(x, z) {
   return h;
 }
 
-/** Surface normal by central differences. */
+// Tiles built so far, finest first, so heightAt can follow the drawn mesh.
+const TILES = [];
+
+/**
+ * Height of the rendered ground at (x, z): the triangle of the finest tile
+ * that covers the point, interpolated exactly as the GPU draws it. Before any
+ * terrain is built, the analytic field.
+ */
+export function heightAt(x, z) {
+  for (const t of TILES) {
+    const fx = (x - t.x0) / t.step, fz = (z - t.z0) / t.step;
+    const i = Math.floor(fx), j = Math.floor(fz);
+    if (i < 0 || j < 0 || i >= t.seg || j >= t.seg) continue;
+    if (t.skip && t.skip(t.x0 + (i + 0.5) * t.step, t.z0 + (j + 0.5) * t.step)) continue;
+    const u = fx - i, v = fz - j, n = t.seg + 1, hs = t.hs;
+    const a = j * n + i, b = a + 1, d = a + n, e = d + 1;
+    // Quads are split along b–d: triangles (a, d, b) and (b, d, e).
+    if (u + v <= 1) return hs[a] + (hs[b] - hs[a]) * u + (hs[d] - hs[a]) * v;
+    return hs[e] + (hs[d] - hs[e]) * (1 - u) + (hs[b] - hs[e]) * (1 - v);
+  }
+  return fieldAt(x, z);
+}
+
+/** Smooth surface normal by central differences of the analytic field. */
 export function normalAt(x, z, out = new THREE.Vector3()) {
   const e = 1.5;
-  const hx = heightAt(x + e, z) - heightAt(x - e, z);
-  const hz = heightAt(x, z + e) - heightAt(x, z - e);
+  const hx = fieldAt(x + e, z) - fieldAt(x - e, z);
+  const hz = fieldAt(x, z + e) - fieldAt(x, z - e);
   return out.set(-hx, 2 * e, -hz).normalize();
 }
 
@@ -143,7 +167,7 @@ function buildTile(cx, cz, size, seg, mat, skip) {
     for (let i = 0; i <= seg; i++) {
       const k = j * (seg + 1) + i;
       const x = x0 + i * step, z = z0 + j * step;
-      hs[k] = heightAt(x, z);
+      hs[k] = fieldAt(x, z);
       pos[k * 3] = x; pos[k * 3 + 1] = hs[k]; pos[k * 3 + 2] = z;
     }
   }
@@ -196,12 +220,15 @@ function buildTile(cx, cz, size, seg, mat, skip) {
   g.setAttribute('color', new THREE.BufferAttribute(CC, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
+  TILES.push({ x0, z0, step, seg, hs, skip });
+  TILES.sort((p, q) => p.step - q.step);
   const m = new THREE.Mesh(g, mat);
   m.receiveShadow = true;
   return m;
 }
 
 export function buildTerrain(quality = 1) {
+  TILES.length = 0;
   const mat = painted({ vertexColors: true, roughness: 0.95 }, { pattern: 'earth' });
   const group = new THREE.Group();
   const fine = { cx: LANKA.x, cz: LANKA.z, size: 2800 };
