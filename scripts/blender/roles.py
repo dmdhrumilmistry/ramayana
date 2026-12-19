@@ -42,6 +42,22 @@ ROLES = {
         look=dict(skin='#94688e', warm='#9a3a5a', lips='#4a1a3a', brow='#120a0e', iris='#d8a020', blush=0.7, liner=1.4),
         hair=('long', '#120a0e'), body_tris=12000,
     ),
+    # Aṅgada, Vālī's son and crown prince of the vānaras, who led the search
+    # party south: young, golden-skinned, in green and gold.
+    'angada': dict(
+        build=dict(bulk=0.75, fat=0.1, female=0.0, face='vanara'),
+        look=dict(skin='#c08a4e', face_tint='#c8703a', warm='#b0562e', lips='#8a4a2c', brow='#2a1a0c', bare_chest=True,
+                  iris='#5a3410', blush=0.7, liner=0.9),
+        hair=('short', '#3a220e'), body_tris=14000,
+    ),
+    # Jāmbavān, king of the bears, oldest of the party, who reminded Hanumān
+    # of the powers he had been made to forget: dark, grizzled, white-bearded.
+    'jambavan': dict(
+        build=dict(bulk=1.0, fat=0.35, female=0.0, face='vanara', head_scale=1.04),
+        look=dict(skin='#80604a', face_tint='#7a5a44', warm='#8a5038', lips='#3a2420', brow='#e8e0d0', bare_chest=True,
+                  iris='#3a2410', blush=0.3, liner=0.8, brow_w=1.4),
+        hair=('short', '#d8d0c2'), body_tris=14000,
+    ),
 }
 
 
@@ -60,6 +76,27 @@ def dress(name, D):
         D.necklace(drop=0.1)
         D.earrings('hoop')
         D.crown(height=0.1)
+    elif name == 'angada':
+        D.hair('short', '#3a220e')
+        D.dhoti('#2e7a4a', GOLD, top=T(0.2)[2], hem=knee + 0.03, flare=0.018)
+        D.band('#e0b04a', '#2e7a4a', T(0.16)[2], T(0.24)[2], thick=0.02, name='Sash', flap=(0.07, 0.07, T(0.17)[2], T(-0.28)[2]))
+        D.armlets()
+        D.bangles(2)
+        D.necklace(drop=0.08)
+        D.earrings('hoop')
+        D.crown(height=0.08, petals=8, gem='#1a8a4a', scale=0.98)
+    elif name == 'jambavan':
+        D.hair('short', '#d8d0c2')
+        D.hair_fall('#d8d0c2', length=0.22, width=0.09)
+        D.beard('#e8e0d0')
+        D.dhoti('#8a4a1e', '#d9a441', top=T(0.2)[2], hem=knee + 0.08, flare=0.02)
+        D.band('#5a2a14', '#d9a441', T(0.15)[2], T(0.25)[2], thick=0.022, name='Sash')
+        sl = J['LeftArm']
+        D.drape('#c8782e', '#5a2a14', [T(0.2, -0.17) + np.array([-0.12, 0, 0]), T(0.6, -0.15) + np.array([0.02, 0, 0]),
+                                       sl + np.array([-0.05, -0.04, 0.07]), sl + np.array([-0.06, 0.1, 0.05]),
+                                       T(0.4, 0.16) + np.array([-0.06, 0, 0])], width=0.13, name='Drape')
+        D.necklace(drop=0.11, color='#6a3a1a', pendant=False, name='Beads')
+        D.armlets(0.5)
     elif name == 'sita':
         D.hair('long', '#140c08', part_line=True)
         D.braid('#140c08', length=0.5)
