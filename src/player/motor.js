@@ -693,6 +693,7 @@ export class Motor {
   stepClimb(dt, I) {
     const w = this.wall;
     if (!w) { this.setMode('air'); return; }
+    if (this.lip) { this.stepLip(dt); return; }
     const rise = 7.8 + ((this.climbV0 ?? 7.8) - 7.8) * Math.exp(-1.18 * this.age);
     const W = I.wish;
     // Lateral input along the wall.
@@ -718,6 +719,44 @@ export class Motor {
     }
     if (I.held.swing && this.recast <= 0) this.tryCatch(I, false);
     if (into < -0.5 || I.held.dive) { this.vel.set(w.nx * 4, 0, w.nz * 4); this.setMode('air'); }
+  }
+
+  /**
+   * A cornice or coping juts out over the climb: swing out from the wall,
+   * up past its edge, and in over the top.
+   */
+  stepLip(dt) {
+    const { box: b, nx, nz } = this.lip;
+    const top = b.cy + b.hy, out = this.lipReach(b, nx, nz);
+    this.lip.t += dt;
+    if (this.pos.y > top + 0.04) {
+      this.vel.set(-nx * 6, 4.5, -nz * 6);
+      this.lip = null;
+      this.setMode('air');
+      this.airTime = 0;
+      this.emit('mantle');
+    } else if (this.lip.t > 1.4) {
+      this.lip = null;
+      this.vel.set(nx * 3, 0, nz * 3);
+      this.setMode('air');
+    } else {
+      const o = clamp(out / dt, 0, 9);
+      this.vel.set(nx * o, out > 0.04 ? 0 : 9, nz * o);
+    }
+  }
+
+  /** Something overhead while climbing: a ledge he can reach round? */
+  meetLip(box) {
+    if (this.lip?.box === box || box.hy > 2) return;
+    const { nx, nz } = this.lip ?? this.wall;
+    const out = this.lipReach(box, nx, nz);
+    if (out > 0.02 && out < 3.2 + 1.5 * this.size) this.lip = { box, nx, nz, t: 0 };
+  }
+
+  /** How much further out along (nx, nz) he must be to clear a shape. */
+  lipReach(b, nx, nz) {
+    const ext = Math.abs(nx * b.c - nz * b.s) * b.hx + Math.abs(nx * b.s + nz * b.c) * b.hz;
+    return (b.cx - this.pos.x) * nx + (b.cz - this.pos.z) * nz + ext + this.radius + 0.03;
   }
 
   stepWallRun(dt, I) {
@@ -852,6 +891,7 @@ export class Motor {
               this.groundBox = c.box;
             } else if (c.ny < -0.55) {
               ceiling = true;
+              if (this.mode === 'climb' && this.wall) this.meetLip(c.box);
               if (vn < 0) { v.y -= c.ny * vn; }
             } else {
               // Step up onto low ledges while on foot.
@@ -949,7 +989,9 @@ export class Motor {
     }
     this.grounded = ground;
     if (this.mode === 'ground' && !ground) {
-      // Keep coyote time running in stepGround.
+      // Ran off an edge (a jump has already left this mode): the slope he was
+      // on must not throw him into the sky.
+      v.y = Math.min(v.y, 2.5 * Math.sqrt(this.size));
     }
 
     // Wall interactions from the air.
@@ -969,6 +1011,7 @@ export class Motor {
         this.emit('mantle');
       } else if (into > 0.6 && tall && (this.mode === 'air' || hv > 2)) {
         this.climbV0 = clamp(0.9 * wallHit.vn + 0.55 * Math.max(0, this.vel.y), 7.8, 30);
+        this.lip = null;
         this.setMode('climb');
         this.emit('grab');
       } else if (this.mode === 'air' && tall && into > -0.1 && into < 0.6) {

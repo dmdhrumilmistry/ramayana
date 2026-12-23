@@ -6,8 +6,10 @@ import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../core/math.js';
 
 export const U = {
+  uWhirl: { value: new THREE.Vector3(0, 0, 0) }, // x, z, radius of the hole Siṃhikā opens in the sea
   uTime: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0.4, 0.3, -0.8).normalize() },
+  uKeyDir: { value: new THREE.Vector3(0, 1, 0) }, // the light that casts shadows: sun by day, moon by night
   uMoonDir: { value: new THREE.Vector3(-0.5, 0.55, 0.66).normalize() },
   uSunColor: { value: new THREE.Color() },
   uSkyTop: { value: new THREE.Color() },
@@ -82,6 +84,7 @@ export function setHour(hour) {
   lighting.keyDir.copy(U.uSunDir.value).lerp(U.uMoonDir.value, night).normalize();
   if (lighting.keyDir.y < 0.12) lighting.keyDir.y = 0.12;
   lighting.keyDir.normalize();
+  U.uKeyDir.value.copy(lighting.keyDir);
   lighting.keyColor.setRGB(...sun).multiplyScalar(lerp(1, 0.55, night));
   lighting.ambient = lerp(a.amb, b.amb, t);
   lighting.hemiSky.setRGB(...top).lerp(new THREE.Color(...hor), 0.5).multiplyScalar(1.4);

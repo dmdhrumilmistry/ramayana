@@ -3,14 +3,14 @@
 // know about it: colliders, grip anchors, burnable roofs, named places.
 
 import * as THREE from 'three';
-import { Kit, geo } from './kit.js';
+import { Kit } from './kit.js';
+import { assets } from './assets.js';
 import { Collider } from './collide.js';
 import { heightAt } from './terrain.js';
 import { plantTrees, scatterRocks } from './nature.js';
 import { mansion, torana, gopura, goldenWall, palace, pushpaka, groveTemple, guardianTemple, chhatri, PAL, seeded } from './architecture.js';
 import { LANKA, GROVE, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, WORLD } from './layout.js';
 import { rng, angleDelta } from '../core/math.js';
-import { painted } from '../render/paint.js';
 
 const AVENUES = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
 const DIAGONALS = [-Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4];
@@ -44,7 +44,8 @@ export function buildWorld(mats) {
     // Drawbridge over the moat.
     kit.site(x, z);
     kit.push(x, Y, z, -g.a + Math.PI / 2);
-    kit.box('stone', PAL.darkStone, 0, -0.6, 20, 12, 1.2, 34, true);
+    kit.box('gems', PAL.none, 0, -0.6, 20, 12, 1.2, 34, { topTile: 'pave', bay: 4.6, under: true });
+    for (const e of [-1, 1]) kit.box('parapet', PAL.none, e * 5.8, 0.5, 20, 0.35, 1.0, 34, { topTile: 'marble', bay: 4.6 });
     kit.pop();
   }
 
@@ -58,13 +59,13 @@ export function buildWorld(mats) {
       for (const s of [-1, 1]) {
         const x = Math.cos(a) * r + Math.cos(a + Math.PI / 2) * s * 10;
         const z = Math.sin(a) * r + Math.sin(a + Math.PI / 2) * s * 10;
-        kit.lamp(x, heightAt(x, z) + 3.4, z, 0.4);
-        if ((r / 12) % 2 < 1) {
-          kit.site(x, z);
-          kit.push(x, heightAt(x, z), z, 0);
-          kit.cyl('gold', PAL.gold, 0, 1.6, 0, 0.12, 3.2, 6, false);
-          kit.pop();
-        }
+        const y = heightAt(x, z);
+        kit.lamp(x, y + 3.3, z, 0.26);
+        kit.site(x, z);
+        kit.push(x, y - 0.05, z, 0);
+        kit.part('lamppost', 0, 0, 0, 1, 1, 1, { detail: true });
+        kit.solidCyl(0, 0, 0, 0.14, 3.2);
+        kit.pop();
       }
     }
   }
@@ -106,10 +107,11 @@ export function buildWorld(mats) {
     const y = heightAt(sq.x, sq.z);
     kit.site(sq.x, sq.z);
     kit.push(sq.x, y, sq.z, -sq.a);
-    kit.box('stone', PAL.stone, 0, 0.25, 0, 18, 0.5, 18, true);
+    kit.box('plinth', PAL.none, 0, -0.25, 0, 20, 1.5, 20, { topTile: 'pave', bay: 4.6 });
     for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      kit.cyl('gold', PAL.gold, u * 9, 3, v * 9, 0.25, 6, 8, true);
-      kit.lamp(u * 9, 6.4, v * 9, 0.6);
+      kit.part('lamppost', u * 9, 0.5, v * 9, 1.8, 1.8, 1.8);
+      kit.solidCyl(u * 9, 0.5, v * 9, 0.3, 5.6);
+      kit.lamp(u * 9, 6.4, v * 9, 0.5);
       kit.anchor(u * 9, 6.4, v * 9, 'pole');
     }
     kit.pop();
@@ -135,7 +137,7 @@ export function buildWorld(mats) {
         const x = Math.cos(am) * rr, z = Math.sin(am) * rr;
         kit.site(x, z);
         kit.push(x, heightAt(x, z), z, -am + Math.PI / 2);
-        kit.box('stone', PAL.moon, 0, 0.6, 0, (2 * Math.PI * rr) / 48 + 0.4, 1.2, 1.2, true);
+        kit.box('vine', PAL.none, 0, 0.35, 0, (2 * Math.PI * rr) / 48 + 0.4, 1.7, 1.2, { topTile: 'marble', bay: 4.6 });
         kit.pop();
       }
     }
@@ -156,14 +158,22 @@ export function buildWorld(mats) {
     kit.push(x, heightAt(x, z), z, -am + Math.PI / 2);
     if (i === 33) {
       // Golden, gem-encrusted arches at the entrance.
-      for (const s of [-1, 1]) kit.box('gold', PAL.gold, s * 5, 5, 0, 2, 10, 2.4);
-      kit.put(geo.arch(), 'gold', PAL.gold, 0, 9, 0, 10, 5, 4);
-      kit.lamp(0, 9.5, 1.3, 0.5);
+      for (const s of [-1, 1]) {
+        kit.box('panel', PAL.none, s * 5.6, 5, 0, 2.6, 10, 2.6, { topTile: 'gold', bay: 2.6 });
+        kit.part('finial', s * 5.6, 10, 0, 1.4, 2.6, 1.4);
+      }
+      kit.part('arch', 0, 6.4, 0, 9.4, 9, 9);
+      kit.box('gems', PAL.none, 0, 11.3, 0, 13.4, 0.9, 1.6, { topTile: 'gold', bay: 4.6, under: true });
+      kit.lamp(0, 9.7, 1.0, 0.34);
       kit.anchor(0, 12, 0, 'arch');
       places.groveGate = kit.world(0, 0, -6);
     } else {
-      kit.box('plain', PAL.cream, 0, 3.5, 0, (2 * Math.PI * GROVE.r) / 44 + 0.3, 7, 1.6, true, 'gardenwall');
-      kit.box('gold', PAL.gold, 0, 7.2, 0, (2 * Math.PI * GROVE.r) / 44 + 0.3, 0.4, 2, false);
+      const len = (2 * Math.PI * GROVE.r) / 44 + 0.3;
+      kit.walls(0, -1.4, 0, len, 1.4, 1.6, 'ashlar', PAL.stone);
+      kit.walls(0, 0, 0, len, 7, 1.6, (side, b) => (b % 2 ? 'niche' : 'panel'), PAL.cream, { bay: 5 });
+      kit.solid(0, 3.4, 0, len, 7.6, 1.6, 'gardenwall');
+      kit.eave(PAL.tileGreen, 0, 7.9, 0, len, 0.3, 1.0, 0.75);
+      kit.solid(0, 7.4, 0, len, 0.7, 1.9);
     }
     kit.pop();
   }
@@ -180,13 +190,21 @@ export function buildWorld(mats) {
     kit.push(x, heightAt(x, z), z, a);
     for (let s = 0; s < 16; s++) {
       const b = (s / 16) * Math.PI * 2;
-      kit.box('gold', PAL.gold, Math.cos(b) * (9.5 + i), 0.25, Math.sin(b) * (9.5 + i), 4.2, 0.5, 1, true);
+      kit.push(Math.cos(b) * (9.5 + i), 0, Math.sin(b) * (9.5 + i), -b + Math.PI / 2);
+      kit.box('gems', PAL.none, 0, 0.1, 0, 4.4 + i * 0.4, 0.8, 1.1, { topTile: 'gold' });
+      kit.pop();
     }
     kit.pop();
   }
   places.pools = pools;
   places.simshapa = new THREE.Vector3(GROVE.simshapa.x, gy, GROVE.simshapa.z);
   places.sita = new THREE.Vector3(GROVE.simshapa.x + 7, heightAt(GROVE.simshapa.x + 7, GROVE.simshapa.z + 5), GROVE.simshapa.z + 5);
+  places.sitaYaw = Math.PI * 0.8;
+  // The low stone seat under the simshapa where Sītā waits.
+  kit.site(places.sita.x, places.sita.z);
+  kit.push(places.sita.x, places.sita.y, places.sita.z, places.sitaYaw);
+  kit.box('plinth', PAL.none, -0.34, 0.12, -0.70, 1.5, 0.56, 0.72, { topTile: 'marble', bay: 0.75 });
+  kit.pop();
 
   // ---- Trees ----
   const trees = [];
@@ -258,7 +276,7 @@ export function buildWorld(mats) {
   const my = heightAt(MAHENDRA.x, MAHENDRA.z);
   kit.site(MAHENDRA.x, MAHENDRA.z);
   kit.push(MAHENDRA.x, my, MAHENDRA.z, 0);
-  kit.box('stone', PAL.darkStone, 0, 0.8, 0, 14, 1.6, 14, true);
+  kit.box('ashlar', PAL.darkStone, 0, 0.2, 0, 14, 2.8, 14, { topTile: 'pave' });
   chhatri(kit, -9, 0, -9, 5, false);
   kit.pop();
   places.mahendra = new THREE.Vector3(MAHENDRA.x, my + 1.6, MAHENDRA.z);
@@ -267,14 +285,15 @@ export function buildWorld(mats) {
   kit.build(group);
 
   // Lamps: one instanced mesh of glowing gems; they bloom at night.
-  const lampGeo = new THREE.IcosahedronGeometry(1, 1);
+  const lampGeo = assets.parts.get('flame');
   const lamps = new THREE.InstancedMesh(lampGeo, mats.lamp, kit.lamps.length);
   const m = new THREE.Matrix4();
   kit.lamps.forEach((l, i) => { m.makeScale(l.s, l.s * 1.3, l.s); m.setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, m); });
   lamps.computeBoundingSphere();
   group.add(lamps);
 
-  return { group, collider, anchors, roofs, places, lamps: kit.lamps, moats, pools, forest };
+  const detail = { update: (cam, dist, shadows) => kit.updateDetail(cam, dist, shadows) };
+  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, moats, pools, forest };
 }
 
 /** Flat water rings for the palace moats and discs for the grove pools. */
@@ -297,9 +316,7 @@ export function buildMoatWater(moats, pools, makeWaterMesh) {
 
 /** Lotus pads and blossoms on the moats. */
 export function lotuses(moats, pools, mat) {
-  const pad = new THREE.CylinderGeometry(0.9, 0.9, 0.08, 10);
-  const flower = new THREE.ConeGeometry(0.45, 0.6, 7);
-  flower.translate(0, 0.35, 0);
+  const pad = assets.nature.get('lotus_pad'), flower = assets.nature.get('lotus');
   const pts = [];
   const R = rng(99);
   for (const m of moats) for (let i = 0; i < 160; i++) {
@@ -311,24 +328,14 @@ export function lotuses(moats, pools, mat) {
     pts.push([p.x + Math.cos(a) * r, p.y + 0.05, p.z + Math.sin(a) * r, R()]);
   }
   const g = new THREE.Group();
-  const padMesh = new THREE.InstancedMesh(pad, mat.pad, pts.length);
+  const padMesh = new THREE.InstancedMesh(pad, mat.rock, pts.length);
   const flowers = pts.filter((p) => p[3] < 0.45);
-  const flMesh = new THREE.InstancedMesh(flower, mat.flower, flowers.length);
-  const m = new THREE.Matrix4();
-  pts.forEach((p, i) => { m.makeRotationY(p[3] * 20); m.setPosition(p[0], p[1], p[2]); padMesh.setMatrixAt(i, m); });
-  flowers.forEach((p, i) => { m.makeRotationY(p[3] * 9); m.setPosition(p[0] + 0.2, p[1], p[2]); flMesh.setMatrixAt(i, m); });
+  const flMesh = new THREE.InstancedMesh(flower, mat.rock, flowers.length);
+  const m = new THREE.Matrix4(), k = new THREE.Vector3();
+  pts.forEach((p, i) => { m.makeRotationY(p[3] * 20); m.scale(k.setScalar(0.6 + 0.7 * ((p[3] * 7) % 1))); m.setPosition(p[0], p[1], p[2]); padMesh.setMatrixAt(i, m); });
+  flowers.forEach((p, i) => { m.makeRotationY(p[3] * 9); m.scale(k.setScalar(0.9 + p[3])); m.setPosition(p[0] + 0.2, p[1], p[2]); flMesh.setMatrixAt(i, m); });
   padMesh.computeBoundingSphere();
   flMesh.computeBoundingSphere();
   g.add(padMesh, flMesh);
   return g;
-}
-
-export function natureMaterials(base) {
-  return {
-    ...base,
-    goldLeaf: painted({ vertexColors: true, metalness: 0.7, roughness: 0.35, emissive: 0x332200, emissiveIntensity: 0.4 }, { pattern: 'leaf', sway: 1, ink: 0.5 }),
-    rock: painted({ vertexColors: true, roughness: 0.95 }, { pattern: 'stone' }),
-    pad: painted({ color: 0x2f6a30, roughness: 0.6 }, { pattern: 'leaf' }),
-    flower: painted({ color: 0xff8fb0, roughness: 0.5, emissive: 0x401020, emissiveIntensity: 0.6 }, { pattern: 'none' }),
-  };
 }

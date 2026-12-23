@@ -1,10 +1,9 @@
 // Painted materials. Each is a MeshStandardMaterial (so it keeps real shadows,
 // skinning and instancing) with extra shader code injected:
-//   - world-space surface patterns (ashlar courses, hammered gold, lime
-//     plaster, roof tiles, leaves, earth) so no texture files are needed,
-//   - a watercolour wash: low-frequency hue drift and paper grain,
-//   - cool ink hatching laid into the shadowed side,
-//   - lit lamp windows that wake up at night,
+//   - the texture sheets baked in Blender: carved walls and gold for the
+//     city (with windows that light at night), leaves and bark for nature,
+//   - a watercolour wash: low-frequency hue drift,
+//   - soft shadows tinted by the sky, and a rim that lifts silhouettes,
 //   - painterly height fog that takes the sky's colour.
 
 import * as THREE from 'three';
@@ -20,6 +19,14 @@ varying vec3 vWPos;
 varying vec3 vWNorm;
 uniform float uTime;
 uniform float uSway;
+#ifdef HAS_METAL
+attribute float metal;
+varying float vMetal;
+#endif
+#ifdef HAS_ROOM
+attribute float room;
+varying float vRoom;
+#endif
 `;
 
 const VERT_BODY = /* glsl */ `
@@ -35,6 +42,12 @@ const VERT_BODY = /* glsl */ `
   #endif
   wp = modelMatrix * wp;
   vWPos = wp.xyz;
+  #ifdef HAS_METAL
+  vMetal = metal;
+  #endif
+  #ifdef HAS_ROOM
+  vRoom = room;
+  #endif
   vWNorm = normalize(mat3(modelMatrix) * wn);
 }
 `;
@@ -42,8 +55,15 @@ const VERT_BODY = /* glsl */ `
 const FRAG_HEAD = /* glsl */ `
 varying vec3 vWPos;
 varying vec3 vWNorm;
-uniform float uTime, uNight, uFogDensity, uPattern, uWindows, uFire, uInk, uFigure;
-uniform vec3 uFogColor, uSkyHorizon, uSkyGlow, uSunDir, uShadowTint, uPlayer;
+uniform vec3 uWhirl;
+uniform float uTime, uNight, uFogDensity, uPattern, uWindows, uFire, uInk, uFigure, uSkin, uHair;
+#ifdef HAS_METAL
+varying float vMetal;
+#endif
+#ifdef HAS_ROOM
+varying float vRoom;
+#endif
+uniform vec3 uFogColor, uSkyHorizon, uSkyGlow, uSunDir, uShadowTint, uPlayer, uKeyDir;
 uniform float uSeeThrough;
 ${NOISE_GLSL}
 
@@ -98,8 +118,35 @@ vec3 surfacePattern(vec3 p, vec3 n, float kind, inout vec3 glow, inout float rou
     float l2 = vnoise3(p * 6.);
     return vec3(.6 + .6 * l) * (.85 + .3 * l2);
   }
-  if (kind < 6.5) { // earth, handled by terrain shader colours; add grit
-    return vec3(.85 + .3 * grain);
+  if (kind < 6.5) {
+    // The sea bed opens under Siṃhikā's whirlpool.
+    if (uWhirl.z > 0. && distance(p.xz, uWhirl.xy) < uWhirl.z) discard;
+    // The ground: grass, strata on the steep, flagstones in the city
+    float R = length(p.xz);
+    float d = length(p - cameraPosition);
+    float fine = 1. - smoothstep(40., 160., d);
+    vec3 c = vec3(.80 + .36 * grain);
+    float steep = smoothstep(.86, .66, n.y);
+    float strata = vnoise(vec2(p.y * .8 + vnoise3(p * .06) * 7., (p.x + p.z) * .05));
+    c *= mix(vec3(1.), vec3(.66 + .62 * strata) * vec3(1.04, 1., .95), steep);
+    float blades = vnoise(p.xz * vec2(9., 7.)) * .6 + vnoise(p.zx * 23.) * .4;
+    c *= mix(1., .72 + .56 * blades, fine * (1. - steep));
+    float city = smoothstep(429., 426., R) * step(119., R) * smoothstep(70.6, 71.4, p.y) * smoothstep(75.5, 74.5, p.y) * smoothstep(.97, .985, n.y) * smoothstep(104., 107., length(p.xz - vec2(215., 150.)));
+    if (city > 0.) {
+      vec2 uv = p.xz / 2.6;
+      float row = floor(uv.y);
+      uv.x += .5 * mod(row, 2.);
+      vec2 q = fract(uv), id = floor(uv);
+      vec2 w = fwidth(p.xz / 2.6) + .012;
+      vec2 e = smoothstep(vec2(0.), w + .02, q) * smoothstep(vec2(0.), w + .02, 1. - q);
+      float joint = mix(1., .52 + .48 * e.x * e.y, 1. - smoothstep(60., 190., d));
+      float worn = .86 + .24 * hash12(id) + .12 * (fbm2(p.xz * 1.3) - .5);
+      vec3 flag = mix(vec3(.93, .82, .70), vec3(1.0, .93, .86), hash12(id + 7.)) * worn * joint;
+      // A darker border of inlay every ninth course.
+      flag *= mix(vec3(1.), vec3(.80, .56, .48), step(8.5, mod(row, 9.)) * .8);
+      c = mix(c, flag, city);
+    }
+    return c;
   }
   if (kind < 7.5) { // woven cloth
     vec2 uv = (b.x > b.z ? p.zy : p.xy) * 12.;
@@ -130,31 +177,79 @@ const FRAG_COLOR = /* glsl */ `
 }
 `;
 
+// The city's sheet. Vertex colour is the building's own paint, laid only where
+// the sheet's surface map asks for it (red); vertex alpha is baked occlusion.
+const SHEET_COLOR = /* glsl */ `
+{
+  vec3 srf = texture2D(roughnessMap, vRoughnessMapUv).rgb;
+  diffuseColor.rgb *= mix(vec3(1.), vColor.rgb, srf.r);
+  float ao = vColor.a;
+  diffuseColor.rgb *= mix(vec3(.40, .36, .38), vec3(1.), ao);
+  float stain = vnoise(vWPos.xz * .11 + vWPos.y * vec2(.13, -.09));
+  diffuseColor.rgb *= mix(vec3(.90, .90, .93), vec3(1.05, 1.02, .97), stain);
+  // Rain streaks and dust gather low down and under ledges.
+  float streak = vnoise(vec2((abs(vWNorm.x) > .5 ? vWPos.z : vWPos.x) * 1.9, vWPos.y * .12));
+  diffuseColor.rgb *= 1. - .16 * smoothstep(.5, .8, streak) * (1. - abs(vWNorm.y)) * srf.r;
+  // Lamplight behind the screens: some rooms are lit, some asleep.
+  float glow = texture2D(normalMap, vNormalMapUv).b;
+  float h = vRoom;
+  float lit = step(h, .66);
+  float flick = .88 + .12 * sin(uTime * 2.7 + h * 50.);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(.30, .26, .30), vec3(1.), lit), glow);
+  vPatternGlow = glow * lit * vec3(2.5, 1.22, .40) * flick * (.10 + uNight * 1.05);
+  vRough = -1.;
+}
+`;
+
+// Leaves, bark and rock. The normal map's blue is how far light passes
+// through; the metal attribute gilds the grove's gold and silver trees.
+const NATURE_COLOR = /* glsl */ `
+{
+  diffuseColor.rgb *= vColor.rgb;
+  #ifdef USE_NORMALMAP
+  vThin = texture2D(normalMap, vNormalMapUv).b;
+  #else
+  vThin = .5;
+  #endif
+  float wash = vnoise(vWPos.xz * .06 + vWPos.y * .05);
+  diffuseColor.rgb *= mix(vec3(.88, .94, .92), vec3(1.10, 1.04, .92), wash);
+  vPatternGlow = vec3(0.);
+  vRough = mix(.92, .62, vThin);
+}
+`;
+
+const BEAST_COLOR = /* glsl */ `
+{
+  diffuseColor.rgb *= vColor.rgb;
+  vPatternGlow = vec3(0.);
+  vRough = -1.;
+}
+`;
+
 const FRAG_LIGHT_END = /* glsl */ `
 {
-  // How much of this pixel faces away from the key light: lay cool ink
-  // hatching and a shadow tint into it, like a wash over a pen drawing.
+  // How much of this pixel faces away from the key light: lay
+  // a shadow tint into it.
   float lit = clamp(dot(reflectedLight.directDiffuse, vec3(.333)) / max(dot(diffuseColor.rgb, vec3(.333)), .02), 0., 4.);
   float shade = 1. - smoothstep(.05, .8, lit);
-  vec2 sp = gl_FragCoord.xy;
   if (uFigure > .5) {
-    // Figures keep their own texture detail: no hatching or paper, a lifted
-    // shadow side and a bright rim so they read against the city.
-    reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * 1.3 + .65, shade * .35);
-    float bandsF = floor(lit * 4. + .5) / 4.;
-    reflectedLight.directDiffuse *= mix(1., clamp(bandsF / max(lit, .001), .7, 1.25), .2);
+    // Figures are lit as solid things: no hatching, paper or bands. Skin
+    // lets a little warm light through where it turns from the sun, and a
+    // thin rim of sky separates every figure from the city behind.
     vec3 Vf = normalize(cameraPosition - vWPos);
-    float rimF = pow(1. - max(dot(normalize(vWNorm), Vf), 0.), 2.5);
-    reflectedLight.indirectDiffuse += diffuseColor.rgb * (uSkyGlow * .9 + vec3(.25)) * rimF * (1. - uNight * .5);
+    float nl = dot(normalize(vWNorm), uKeyDir);
+    float wrap = smoothstep(-.35, .15, nl) * (1. - smoothstep(.05, .5, nl));
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .32, .18) * wrap * uSkin * .30 * (1. - uNight * .7);
+    reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * .9 + .75, shade * .3);
+    // After dark a soft fill from the eye's side keeps faces readable.
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.60, .54, .56) * (.25 + .75 * max(dot(normalize(vWNorm), Vf), 0.)) * (.04 + .42 * uNight) * shade;
+    float rimF = pow(1. - abs(dot(normalize(vWNorm), Vf)), 3.5) * (1. - uHair * .75);
+    reflectedLight.indirectDiffuse += (diffuseColor.rgb * .8 + .05) * (uSkyHorizon * .7 + uSkyGlow * .3) * rimF * .8;
   } else {
-  float hatch = smoothstep(.55, .9, sin((sp.x + sp.y) * .55 + vnoise(sp * .03) * 6.) * .5 + .5);
-  float paper = vnoise(sp * .35) * .5 + vnoise(sp * 1.1) * .5;
-  reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * 1.6 + .45, shade * .45);
-  reflectedLight.indirectDiffuse *= 1. - hatch * shade * shade * .14 * uInk;
-  reflectedLight.directDiffuse *= .9 + paper * .2;
-  // Soft bands on the lit side, the hallmark of a painted surface.
-  float bands = floor(lit * 3. + .5) / 3.;
-  reflectedLight.directDiffuse *= mix(1., clamp(bands / max(lit, .001), .6, 1.3), .35);
+  reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * 1.6 + .45, shade * .40);
+  // Leaves let the sun through when it stands behind them.
+  float through = pow(max(dot(normalize(vWPos - cameraPosition), uKeyDir), 0.), 3.) * .8 + .22 * max(0., -dot(normalize(vWNorm), uKeyDir));
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 1.2, .45) * vThin * through * (1. - uNight * .85) * .9;
   // Warm rim along silhouettes facing the sky glow.
   vec3 V = normalize(cameraPosition - vWPos);
   float rim = pow(1. - max(dot(normalize(vWNorm), V), 0.), 3.);
@@ -178,10 +273,11 @@ const FRAG_FOG = /* glsl */ `
 
 /**
  * Patch a standard material into the painted style.
- * opts: { pattern, windows, ink, sway }
+ * opts: { pattern | surface, sway, flutter, metalAttr, figure, skin, hair }
  */
 export function paint(mat, opts = {}) {
   const pattern = PATTERN[opts.pattern ?? 'none'] ?? 0;
+  const surface = opts.surface ?? null; // 'sheet' | 'nature' | 'beast'
   mat.userData.painted = true;
   const own = {
     uPattern: { value: pattern },
@@ -189,10 +285,17 @@ export function paint(mat, opts = {}) {
     uInk: { value: opts.ink ?? 1 },
     uSway: { value: opts.sway ?? 0 },
     uFigure: { value: opts.figure ? 1 : 0 },
+    uSkin: { value: opts.skin ? 1 : 0 },
+    uHair: { value: opts.hair ? 1 : 0 },
   };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, own);
-    sh.vertexShader = VERT_HEAD + sh.vertexShader;
+    const defs = (opts.metalAttr ? '#define HAS_METAL\n' : '') + (surface === 'sheet' ? '#define HAS_ROOM\n' : '') + (surface && mat.normalMap ? '#define USE_PACKED_NORMALMAP\n' : '');
+    sh.vertexShader = defs + VERT_HEAD + sh.vertexShader;
+    if (opts.flutter) {
+      sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        transformed += objectNormal * .13 * sin(uTime * 5. + position.x * 1.6 + position.z * 1.6 + position.y);`);
+    }
     if (opts.sway) {
       // Wind: sway foliage by height above its local origin.
       sh.vertexShader = sh.vertexShader.replace(
@@ -210,9 +313,10 @@ export function paint(mat, opts = {}) {
       );
     }
     sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_BODY);
-    sh.fragmentShader = FRAG_HEAD + 'vec3 vPatternGlow; float vRough;\n' + sh.fragmentShader;
+    sh.fragmentShader = defs + FRAG_HEAD + 'vec3 vPatternGlow; float vRough; float vThin = 0.;\n' + sh.fragmentShader;
+    const own_color = { sheet: SHEET_COLOR, nature: NATURE_COLOR, beast: BEAST_COLOR }[surface];
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAG_COLOR)
+      .replace('#include <color_fragment>', own_color ?? '#include <color_fragment>\n' + FRAG_COLOR)
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\n if (vRough >= 0.) roughnessFactor = vRough;',
@@ -223,6 +327,17 @@ export function paint(mat, opts = {}) {
       )
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHT_END)
       .replace('#include <fog_fragment>', FRAG_FOG);
+    if (opts.metalAttr) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = vMetal; roughnessFactor = mix(roughnessFactor, .34, vMetal);');
+    // Leaf cards are lit as parts of a round crown, the same on both faces.
+    if (surface === 'nature') sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `
+      float faceDirection = gl_FrontFacing ? 1. : -1.;
+      vec3 normal = normalize(vNormal);
+      #ifdef USE_NORMALMAP
+      mat3 tbn = getTangentFrame(-vViewPosition, normal, vNormalMapUv);
+      #endif
+      vec3 nonPerturbedNormal = normal;`);
+    // Hair cards are lit from the head's own roundness on both sides.
+    if (opts.hair) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
     if (opts.sway) {
       // Foliage is not in the camera's collider, so open a hole through any
       // leaves at the lens or on the line from the camera to Hanumān.
@@ -242,7 +357,7 @@ export function paint(mat, opts = {}) {
       );
     }
   };
-  mat.customProgramCacheKey = () => `paint-${pattern}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}`;
   return mat;
 }
 
@@ -252,18 +367,23 @@ export function painted(params, opts) {
   return paint(m, opts);
 }
 
-/** The shared material set for architecture and nature. */
-export function makeMaterials() {
-  return {
-    stone: painted({ vertexColors: true, roughness: 0.9 }, { pattern: 'stone' }),
-    gold: painted({ vertexColors: true, metalness: 0.85, roughness: 0.35, emissive: 0x3a1a00, emissiveIntensity: 0.25 }, { pattern: 'gold', ink: 0.5 }),
-    plaster: painted({ vertexColors: true, roughness: 0.8 }, { pattern: 'plaster', windows: true }),
-    plain: painted({ vertexColors: true, roughness: 0.85 }, { pattern: 'plaster' }),
-    tile: painted({ vertexColors: true, roughness: 0.7 }, { pattern: 'tile' }),
-    leaf: painted({ vertexColors: true, roughness: 0.9 }, { pattern: 'leaf', sway: 1 }),
-    bark: painted({ vertexColors: true, roughness: 0.95 }, { pattern: 'stone', ink: 0.7 }),
-    cloth: painted({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }, { pattern: 'cloth', sway: 0.6 }),
-    gem: painted({ vertexColors: true, metalness: 0.2, roughness: 0.15, emissive: 0x220011, emissiveIntensity: 1 }, { pattern: 'none', ink: 0.3 }),
+/** The shared material set for the world, over the loaded texture sheets. */
+export function makeMaterials(assets) {
+  const { color, normal, surface } = assets.sheet, L = assets.leaves;
+  const sheetMaps = { map: color, normalMap: normal, normalScale: new THREE.Vector2(1.1, -1.1), roughnessMap: surface, metalnessMap: surface, roughness: 1, metalness: 1, vertexColors: true };
+  const leafy = (o) => paint(new THREE.MeshLambertMaterial({ map: L.color, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, ...o }), { surface: 'nature', sway: 1 });
+  const mats = {
+    sheet: painted({ ...sheetMaps, envMapIntensity: 2.6 }, { surface: 'sheet' }),
+    cloth: painted({ ...sheetMaps, side: THREE.DoubleSide }, { surface: 'sheet', flutter: true }),
+    // Leaves cover much of the screen, so most trees use the light diffuse
+    // model; only the grove's gold and silver trees need reflections.
+    nature: leafy({ normalMap: L.normal, normalScale: new THREE.Vector2(0.8, -0.8) }),
+    far: leafy({}),
+    gilded: painted({ map: L.color, normalMap: L.normal, normalScale: new THREE.Vector2(0.8, -0.8), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, envMapIntensity: 1.8 }, { surface: 'nature', sway: 1, metalAttr: true }),
+    rock: paint(new THREE.MeshLambertMaterial({ map: L.color, normalMap: L.normal, normalScale: new THREE.Vector2(1.2, -1.2), vertexColors: true }), { surface: 'nature' }),
+    beast: painted({ vertexColors: true, roughness: 0.42, envMapIntensity: 2 }, { surface: 'beast', metalAttr: true }),
     lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.9), toneMapped: false }),
   };
+  assets.mats = mats;
+  return mats;
 }

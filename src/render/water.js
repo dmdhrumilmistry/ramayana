@@ -77,10 +77,11 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
     fragmentShader: /* glsl */ `
       uniform float uTime, uLevel, uNight, uFogDensity, uFire, uStill;
       uniform vec3 uSunDir, uMoonDir, uSkyTop, uSkyHorizon, uSkyGlow, uSunColor, uFogColor;
-      uniform sampler2D tHeight; uniform vec4 uWorld;
+      uniform sampler2D tHeight; uniform vec4 uWorld; uniform vec3 uWhirl;
       varying vec3 vW; varying vec3 vN; varying float vCrest;
       ${NOISE_GLSL}
       void main(){
+        if (uWhirl.z > 0. && distance(vW.xz, uWhirl.xy) < uWhirl.z) discard;
         vec2 huv = (vW.xz - uWorld.xy) / uWorld.z;
         float ground = texture2D(tHeight, huv).r;
         float depth = uLevel - ground;

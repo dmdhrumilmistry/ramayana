@@ -7,12 +7,14 @@ import { makeMaterials } from './render/paint.js';
 import { Post } from './render/post.js';
 import { makeWater, bakeHeightTexture } from './render/water.js';
 import { buildTerrain, heightAt } from './world/terrain.js';
-import { buildWorld, buildMoatWater, lotuses, natureMaterials } from './world/lanka.js';
+import { buildWorld, buildMoatWater, lotuses } from './world/lanka.js';
+import { loadAssets, assets } from './world/assets.js';
+import { treeRange } from './world/nature.js';
 import { Input } from './core/input.js';
 import { clamp, damp, smoothstep } from './core/math.js';
 import { Motor } from './player/motor.js';
 import { ChaseCam } from './player/camera.js';
-import { Character, Tail, loadGLB } from './player/character.js';
+import { Character, Tail, furMaterial, loadGLB } from './player/character.js';
 import { Particles, makeFlecks } from './fx/particles.js';
 import { Audio } from './audio/audio.js';
 import { Hud } from './ui/hud.js';
@@ -21,7 +23,6 @@ import { Fire } from './game/fire.js';
 import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
 import { Story, CHAPTERS } from './game/story.js';
 import { Dialogue } from './game/dialogue.js';
-import { paint } from './render/paint.js';
 
 const canvas = document.getElementById('game');
 const hud = new Hud(document.getElementById('ui'));
@@ -30,9 +31,9 @@ const coarse = matchMedia('(pointer: coarse)').matches;
 // `ratio` caps the device pixel ratio; `minScale` is how far the automatic
 // resolution may drop below it to hold the frame rate.
 const QUALITY = {
-  high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4, minScale: 0.6 },
-  medium: { ratio: 1.25, shadow: 1536, terrain: 0.75, samples: 2, minScale: 0.55 },
-  low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, minScale: 0.5 },
+  high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4, minScale: 0.6, trees: 240, detail: 170 },
+  medium: { ratio: 1.25, shadow: 1536, terrain: 0.75, samples: 2, minScale: 0.55, trees: 130, detail: 95 },
+  low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, minScale: 0.5, trees: 80, detail: 70 },
 };
 const TIERS = ['low', 'medium', 'high'];
 
@@ -94,6 +95,10 @@ async function boot() {
   const models = {};
   const modelsReady = Promise.all(kinds.map((k) => loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; })));
 
+  // So do the city's pieces and textures; the world waits for those.
+  const worldReady = loadAssets(import.meta.env.BASE_URL, { half: qualityName === 'low' });
+  treeRange.near = Qs.trees;
+
   hud.progress(0.05, 'Painting the sky…');
   await nextFrame();
   const sky = makeSky();
@@ -105,7 +110,8 @@ async function boot() {
 
   hud.progress(0.3, 'Building Lanka…');
   await nextFrame();
-  const mats = natureMaterials(makeMaterials());
+  await worldReady;
+  const mats = makeMaterials(assets);
   const world = (g.world = buildWorld(mats));
   scene.add(world.group);
   g.P = world.places;
@@ -113,14 +119,14 @@ async function boot() {
   hud.progress(0.62, 'Filling the ocean…');
   await nextFrame();
   const heightTex = bakeHeightTexture(coarse ? 512 : 768);
-  const ocean = makeWater({ level: 0, heightTex });
+  const ocean = makeWater({ seg: qualityName === 'low' ? 130 : 190, level: 0, heightTex });
   scene.add(ocean);
   // A calm far sea out to the horizon, under the near waves.
   const farSea = makeWater({ level: -1.2, size: 40000, seg: 80, amp: 0, heightTex });
   farSea.renderOrder = -1;
   scene.add(farSea);
   scene.add(buildMoatWater(world.moats, world.pools, (geo, y) => {
-    const m = makeWater({ level: y, size: 1, seg: 1, heightTex, still: true });
+    const m = makeWater({ level: y, size: 1, seg: 1, amp: 0.015, heightTex, still: true });
     m.geometry.dispose();
     m.geometry = geo;
     return m;
@@ -173,7 +179,7 @@ async function boot() {
     scene.add(hero.char.root);
     hero.tail = hero.char.tail;
   } else {
-    hero.tail = new Tail(paint(new THREE.MeshStandardMaterial({ color: 0xc27840, roughness: 0.9 }), { pattern: 'skin', ink: 0.8 }));
+    hero.tail = new Tail(furMaterial(0xdc9a62));
   }
   scene.add(hero.tail.mesh);
   hero.tailMat = hero.tail.mesh.material;
@@ -306,9 +312,11 @@ function adaptResolution(dt) {
 // Apply a tier to the running game. Terrain density is fixed at boot; the
 // rest changes live.
 g.setTier = setTier;
+let shadowBeat = 0;
 function setTier(name) {
   qualityName = name;
   Qs = QUALITY[name];
+  treeRange.near = Qs.trees;
   adapt.slow = adapt.fast = adapt.good = 0; adapt.hold = 6;
   const { renderer, post, lights } = g;
   renderer.setPixelRatio(Math.min(devicePixelRatio, Qs.ratio));
@@ -629,7 +637,12 @@ function render(dt) {
     camera.lookAt(P.x, P.y + 10, P.z - 200);
   }
   g.world.forest?.update(camera.position);
+  g.world.detail.update(camera.position, Qs.detail, qualityName !== 'low');
   if (g.hero.char) g.hero.char.lod(camera.position.distanceTo(m.pos) / Math.max(1, m.size));
+  // The light tier redraws the shadows every other frame.
+  const sm = g.renderer.shadowMap;
+  sm.autoUpdate = qualityName !== 'low';
+  if (!sm.autoUpdate) sm.needsUpdate = (shadowBeat ^= 1) === 1;
   post.render(scene, camera);
 
   if (playing) {
@@ -647,6 +660,15 @@ function render(dt) {
 if (import.meta.env.DEV) {
   window.sundara = {
     g,
+    /** Light the scene for a still taken at `at`. */
+    light(at, ext = 55) {
+      applyLight();
+      if (Math.abs(g.hour - g.envHour) > 0.01) g.refreshEnv();
+      const { sun } = g.lights, sc = sun.shadow.camera;
+      sc.left = sc.bottom = -ext; sc.right = sc.top = ext; sc.updateProjectionMatrix();
+      sun.target.position.copy(at); sun.position.copy(at).addScaledVector(lighting.keyDir, 400);
+      sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
+    },
     THREE,
     heightAt,
     run(seconds, keys = {}) {

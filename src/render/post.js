@@ -134,7 +134,8 @@ export class Post {
         edge = max(edge, smoothstep(.012, .04, crease / max(d0, .5)) * .6);
         // Wobble the line weight like a brush pen.
         edge *= .75 + .5 * hash(floor(gl_FragCoord.xy / 3.) + floor(uTime * 6.));
-        edge *= 1. - smoothstep(250., 1400., d0);
+        // The pen belongs to the distance: near things stand as solid forms.
+        edge *= smoothstep(14., 70., d0) * (1. - smoothstep(250., 1400., d0));
         bool sky = d0 > uFar * .98;
         if (sky) edge = 0.;
         vec3 ink = mix(vec3(.05, .03, .08), uShadowTint * .4, .5);
@@ -170,7 +171,7 @@ export class Post {
       }`, {
       tColor: { value: null }, tDepth: { value: null }, tBloom: { value: null },
       uRes: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 1000 },
-      uTime: U.uTime, uNight: U.uNight, uExposure: { value: 1 }, uBloom: { value: 0.55 }, uInkAmt: { value: 0.85 },
+      uTime: U.uTime, uNight: U.uNight, uExposure: { value: 1 }, uBloom: { value: 0.55 }, uInkAmt: { value: 0.4 },
       uSpeed: { value: 0 }, uFlash: { value: 0 }, uFire: U.uFire, uShadowTint: U.uShadowTint, uSkyGlow: U.uSkyGlow,
     });
   }

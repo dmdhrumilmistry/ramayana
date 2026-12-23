@@ -2,20 +2,22 @@
 //
 // 1. ara3d (MIT; CC0 MakeHuman data; CMU motion capture) exports MakeHuman's
 //    base body shaped to each role, with its skeleton, weights and clips.
-// 2. Blender (scripts/blender/build.py, run with bpy) keeps the bare skin and
-//    dresses it: hair, costume and jewellery sculpted as distance fields
-//    fitted to the skin, everything painted with vertex colours and skinned
-//    to the bones.
+// 2. Blender (scripts/blender/figure, run with bpy) refines the body and
+//    dresses it: painted skin with real pores and muscle, eyes, face shapes
+//    for speech and blinking, combed hair, draped and simulated cloth with
+//    woven borders, and modelled jewellery, all skinned to the bones.
 // 3. glTF-Transform shrinks the result for the web.
 //
 //   npm run characters                    the whole cast
 //   npm run characters -- sita            just one
 //   npm run characters -- --reuse-rigs    keep skeletons already in .cache/rigs
+//   npm run characters -- --pack          only repack figures already in .cache/fig
 //
 // BLENDER_PYTHON names a Python with bpy installed (pip install bpy
-// scikit-image). The first ara3d run downloads about 50 MB and caches it.
+// scipy pillow). The first ara3d run downloads about 50 MB and caches it.
 
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,7 +85,7 @@ const CAST = {
   sita: {
     gender: 0, age: 0.5, muscle: 0.4, weight: 0.42, height: 0.52, proportions: 0.9, attractiveness: 0.92,
     african: 0.25, asian: 0.1, caucasian: 0.65, breastSize: 0.5, skin: 'young_caucasian_female', skinTint: '#e6b088',
-    eyes: 'blackbrown', eyebrows: 'eyebrow010', eyelashes: 'eyelashes02', hair: 'long01', hairTint: '#140c08',
+    eyes: 'darkbrown', eyebrows: 'eyebrow010', eyelashes: 'eyelashes02', hair: 'long01', hairTint: '#140c08',
     makeup: 0.35, earrings: 'pearl_drops',
     // MakeHuman's face sliders: an oval face, a soft narrow jaw and small chin,
     // large eyes, a fine nose, full lips, a slender neck.
@@ -165,10 +167,11 @@ const npx = (args) => execFileSync('npx', ['--yes', ...args], { encoding: 'utf8'
 //   node scripts/characters.mjs [names]          rigs, then Blender, then compress to public/characters
 const argv = process.argv.slice(2);
 const rigsOnly = argv.includes('--rigs');
-const reuseRigs = argv.includes('--reuse-rigs');
+const packOnly = argv.includes('--pack');
+const reuseRigs = packOnly || argv.includes('--reuse-rigs');
 const only = argv.filter((a) => !a.startsWith('--'));
 const rigDir = join(root, '.cache', 'rigs');
-const builtDir = join(root, '.cache', 'blender');
+const builtDir = join(root, '.cache', 'fig');
 mkdirSync(rigDir, { recursive: true });
 mkdirSync(builtDir, { recursive: true });
 mkdirSync(out, { recursive: true });
@@ -209,25 +212,33 @@ function exportRig(name, params) {
 // Blender as a Python module (pip install bpy); BLENDER_PYTHON points at its interpreter.
 const blenderPython = process.env.BLENDER_PYTHON || 'python3';
 
-for (const [name, params] of Object.entries(CAST)) {
-  if (only.length && !only.includes(name)) continue;
-  console.log(`\n${name}`);
-  const cached = join(rigDir, `${name}.glb`);
-  const rig = reuseRigs && existsSync(cached) ? cached : exportRig(name, params);
-  console.log(`  rig -> ${rig}`);
-  if (rigsOnly) continue;
+const run = promisify(execFile);
+const opts = { maxBuffer: 1 << 26 };
+
+async function build(name, rig) {
   const built = join(builtDir, `${name}.glb`);
-  process.stdout.write(execFileSync(blenderPython, [join(root, 'scripts', 'blender', 'build.py'), name, rig, built], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }));
-  // For the web: meshopt-compressed geometry and animation, keyframes
-  // resampled. Materials keep their names (the game dresses parts by them).
+  if (!packOnly) await run(blenderPython, [join(root, 'scripts', 'blender', 'figure', 'figure.py'), name, rig, built], opts);
+  // For the web: WebP textures, meshopt geometry and animation, keyframes
+  // resampled. Materials and meshes keep their names (the game finishes and
+  // swaps parts by them).
   const lean = join(builtDir, `${name}.lean.glb`);
-  const small = join(builtDir, `${name}.small.glb`);
-  npx([GLTF, 'optimize', built, lean, '--compress', 'false', '--texture-compress', 'false',
-    '--palette', 'false', '--join', 'false', '--flatten', 'false', '--instance', 'false', '--simplify', 'false']);
+  const file = join(out, `${name}.glb`);
+  await run('npx', ['--yes', GLTF, 'optimize', built, lean, '--compress', 'false', '--texture-compress', 'webp', '--texture-size', '2048',
+    '--palette', 'false', '--join', 'false', '--flatten', 'false', '--instance', 'false', '--simplify', 'false', '--prune-attributes', 'false'], opts);
   // Every part shares one skin, so they must share one quantization grid.
-  npx([GLTF, 'meshopt', lean, small, '--quantization-volume', 'scene']);
+  await run('npx', ['--yes', GLTF, 'meshopt', lean, file, '--quantization-volume', 'scene', '--quantize-texcoord', '14'], opts);
   rmSync(lean);
-  renameSync(small, join(out, `${name}.glb`));
-  const kb = Math.round(statSync(join(out, `${name}.glb`)).size / 1024);
-  console.log(`  -> public/characters/${name}.glb (${kb} KB)`);
+  console.log(`  ${name} -> public/characters/${name}.glb (${Math.round(statSync(file).size / 1024)} KB)`);
+}
+
+const names = Object.keys(CAST).filter((n) => !only.length || only.includes(n));
+const rigs = {};
+for (const name of names) {
+  const cached = join(rigDir, `${name}.glb`);
+  rigs[name] = reuseRigs && existsSync(cached) ? cached : exportRig(name, CAST[name]);
+}
+// Each figure takes a minute or two on one core: work on three at a time.
+if (!rigsOnly) {
+  const queue = [...names];
+  await Promise.all([0, 1, 2].map(async () => { while (queue.length) { const n = queue.shift(); await build(n, rigs[n]); } }));
 }

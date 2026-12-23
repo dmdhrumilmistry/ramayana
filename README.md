@@ -107,51 +107,42 @@ landing on a slope stops the fall instead of skidding.
 
 ## Characters
 
-Every figure is built in Blender, in code (`scripts/blender`), on MakeHuman's
-base body and a motion-captured skeleton:
+Every figure is built in Blender, in code (`scripts/blender/figure`), on
+MakeHuman's base body and a motion-captured skeleton:
 
 1. [ara3d](https://ara3dgen.com) exports, for each role, MakeHuman's base
    mesh (CC0, an artist-made human figure) shaped to the role's build and
-   face sliders, with its skeleton, skinning weights and the motion-capture
-   clips (CMU Graphics Lab Motion Capture Database). Only the bare skin is
-   kept: its own clothes, hair, teeth and hair cards are dropped.
-2. Blender, driven from Python (`bpy`), turns that skin into a distance
-   field, and dresses the figure from it: clothes are the body's field
-   pushed out and clipped (dhoti with its pleated front, sari skirt and
-   pallu, blouses, tunics, armour), and hair, braids, beards, horns,
-   crowns, armlets, bangles, necklaces and earrings are sculpted the same
-   way. Hanumān's muzzle and the Rākṣasas' pointed ears are shaped into the
-   mesh. The skin is painted with vertex colours: the role's skin tone
-   carrying the detail of MakeHuman's skin texture, with lips, brows and
-   lashes (read from MakeHuman's hair cards), eyeliner, blush, a bindi for
-   Sītā and ambient occlusion read from the field. Skin under clothes is
-   removed, each part is reduced (the face keeps its own budget), and the
-   clothes take their weights from the skin.
-3. glTF-Transform compresses the result (meshopt, one quantization grid for
-   the shared skin).
+   face sliders, with its skin, skeleton, face shapes and motion-capture
+   clips (CMU Graphics Lab Motion Capture Database).
+2. Blender, driven from Python (`bpy`), finishes the figure:
+   - `physique.py` sculpts the men: chest, abdomen, obliques, back,
+     shoulders, arms and calves, as real relief on the body with the finer
+     edges in the skin's normal map.
+   - `grace.py` shapes the women's features and paints their kohl, brows and
+     lips.
+   - `skin.py` regrades the skin to the role's complexion and paints fur
+     along the lie of the body, marks and blushes.
+   - `cloth.py` drapes the dhotis, saris, shawls and armour over the body;
+     `jewel.py` and `regalia.py` make the crowns, necklaces and armlets;
+     `groom.py` grows hair, beards and braids as strands.
+   - `cast.py` says what each of them looks like and wears.
+3. glTF-Transform compresses the result.
 
 `npm run characters` makes them again (`BLENDER_PYTHON` names a Python with
-`bpy` and `scikit-image`; `--reuse-rigs` skips step 1).
+`bpy`, `numpy` and `scipy`; `--reuse-rigs` skips step 1, `--pack` only
+compresses). `scripts/viewer.html` shows one figure on the dev server.
 
-- **Hanumān**: a heroic build, a short vanara muzzle and a face "red like
-  the rising sun", a kirīṭa crown with a ruby, a saffron dhoti with a
-  pleated front and gold hem, a red sash, armlets, bangles, necklace and
-  hoops. The game adds his mace and the long verlet tail that becomes the
-  swing line and, in chapter 7, burns.
-- **Sītā**: a yellow sari (blouse, ankle-length skirt and the pallu over her
-  shoulder), a long braid, pearl drops, a gold pendant and bangles.
-- **Rāvaṇa**: tall, slate-blue "like a dark cloud", in a crimson tunic with a
-  gold skirt, sash and drape, two necklaces, armlets, a curled moustache, a
-  taller crown with a sapphire, and the game's blue-shining sword.
-- **Rākṣasa guards and Rākṣasīs**: olive and mauve skin, horns, fangs and
-  slanted eyes; the guards bearded, in leather armour, belt and a dark
-  dhoti, with spears and lanterns from the game; the Rākṣasīs in dark
-  blouses and skirts with beads, hoops and long hair.
-
-The figures get their own shading in the game (no world-space patterns or
-hatching, a lifted shadow side and a rim light), so they stay crisp against
-the painted city. If a file is missing the game still runs and says so; the
+The figures blink, move their lips when they speak, and have lighter versions
+for the distance. If a file is missing the game still runs and says so; the
 missing cast is left out rather than replaced with stand-ins.
+
+## World models
+
+The city, trees, rocks, lotuses and props, the flight rings, Maināka, Surasā
+and Siṃhikā are modelled in Blender too (`scripts/blender/world`):
+`npm run world` builds them and their texture sheet into `public/world`.
+`src/world/assets.js` loads them, and the collision shapes follow the models
+(a tree's trunk is solid, its crown gives way from below and holds from above).
 
 ## Performance
 
@@ -168,11 +159,11 @@ and shadows with distance, and share one skeleton per character.
 
 ## How it is built
 
-Three.js and Vite. The world uses no textures: everything is drawn by shaders.
+Three.js and Vite. Models and their textures come from Blender; ground, sky,
+sea and weathering are drawn by shaders.
 
-- `src/render`: the painterly look. Standard materials are patched with
-  world-space patterns (stone, gold, plaster with lit windows, tile, leaf,
-  cloth, fur), a watercolour wash, shadow hatching, soft light bands and a
+- `src/render`: the painterly look. The models' materials are patched
+  with weathering, lamplight, a watercolour wash, shadow hatching, soft light bands and a
   rim light. A post pass adds ink outlines from depth, bloom, a slight
   colour misregistration, grading and paper grain. One time-of-day value
   repaints sky, fog, light and water from afternoon to a moonlit night.
@@ -191,5 +182,5 @@ Three.js and Vite. The world uses no textures: everything is drawn by shaders.
 ## Licence
 
 Code: MIT. Narration: quoted from Krishna Dharma's *Rāmāyaṇa*. Characters:
-bodies from MakeHuman's CC0 base mesh via ara3d (MIT), dressed and painted
-in this repository; animation from the CMU Graphics Lab Motion Capture Database.
+bodies from MakeHuman's CC0 base mesh via ara3d (MIT), sculpted, dressed and
+painted in this repository; animation from the CMU Graphics Lab Motion Capture Database.
