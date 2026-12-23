@@ -1,10 +1,10 @@
 // Every sound is synthesized in the browser at load: no samples.
-//   score   a tanpura drone (Pa Sa Sa Sa) with buzzing jawari, a tabla loop
-//           in teental that thickens with flow, and bansuri phrases in
-//           rāga Bhūpālī (S R G P D)
+//   score   written live, bar by bar, in score.js
 //   foley   wind rush scaled by speed, tail catch whips, landings, splashes,
 //           mace strikes, fire crackle, temple bells and the conch
 // The mix is a function of game state, set every frame (after swing city).
+
+import { Score } from './score.js';
 
 const SR = 44100;
 
@@ -18,52 +18,6 @@ function buffer(ctx, seconds, fill) {
 
 let seed = 12345;
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
-
-/** Karplus-Strong string with a buzzing bridge, for the tanpura. */
-function pluck(out, start, freq, dur, amp, buzz = 0.25) {
-  const period = Math.round(SR / freq);
-  const line = new Float32Array(period);
-  for (let i = 0; i < period; i++) line[i] = rnd();
-  let idx = 0, last = 0;
-  const n = Math.min(out.length - start, Math.floor(dur * SR));
-  for (let i = 0; i < n; i++) {
-    const cur = line[idx];
-    const next = line[(idx + 1) % period];
-    let v = 0.4985 * (cur + next);
-    line[idx] = v;
-    idx = (idx + 1) % period;
-    // Jawari: a soft clipping bridge that brightens the attack and shimmers.
-    const env = Math.exp(-i / (SR * dur * 0.45));
-    const s = Math.tanh(cur * (1 + buzz * 6)) * env;
-    last = last * 0.6 + s * 0.4;
-    out[start + i] += last * amp;
-  }
-}
-
-function tablaStroke(L, R, at, kind, amp) {
-  // dha = bayan + dayan; na/ta = dayan rim; tin = open dayan; ge = bayan; ka = flat bayan slap.
-  const n = Math.floor(SR * 0.6);
-  for (let i = 0; i < n && at + i < L.length; i++) {
-    const t = i / SR;
-    let v = 0;
-    if (kind === 'ge' || kind === 'dha') {
-      const f = 70 + 60 * Math.exp(-t * 9); // the bayan's pitch bend
-      v += Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 6) * 0.9;
-    }
-    if (kind === 'na' || kind === 'dha' || kind === 'ta') {
-      const f0 = 330;
-      v += (Math.sin(2 * Math.PI * f0 * t) + 0.5 * Math.sin(2 * Math.PI * f0 * 2.01 * t) + 0.3 * Math.sin(2 * Math.PI * f0 * 3.02 * t)) * Math.exp(-t * 14) * 0.5;
-      v += rnd() * Math.exp(-t * 90) * 0.4;
-    }
-    if (kind === 'tin') {
-      const f0 = 330;
-      v += (Math.sin(2 * Math.PI * f0 * t) + 0.6 * Math.sin(2 * Math.PI * f0 * 1.5 * t)) * Math.exp(-t * 5) * 0.4;
-    }
-    if (kind === 'ka') v += rnd() * Math.exp(-t * 60) * 0.6;
-    L[at + i] += v * amp;
-    R[at + i] += v * amp * 0.9;
-  }
-}
 
 function bell(L, R, at, f, amp, dur = 3) {
   // Inharmonic partials of a temple bell.
@@ -79,26 +33,13 @@ function bell(L, R, at, f, amp, dur = 3) {
   }
 }
 
-function flute(L, R, at, f, dur, amp) {
-  const n = Math.floor(SR * dur);
-  let ph = 0, lp = 0;
-  for (let i = 0; i < n && at + i < L.length; i++) {
-    const t = i / SR;
-    const env = Math.min(1, t / 0.12) * Math.min(1, (dur - t) / 0.25);
-    const vib = 1 + 0.006 * Math.sin(2 * Math.PI * 5.2 * t) * Math.min(1, t / 0.4);
-    ph += (2 * Math.PI * f * vib) / SR;
-    lp = lp * 0.9 + rnd() * 0.1;
-    const v = (Math.sin(ph) + 0.25 * Math.sin(2 * ph) + 0.08 * Math.sin(3 * ph) + lp * 0.5) * env;
-    L[at + i] += v * amp;
-    R[at + i] += v * amp;
-  }
-}
-
 export class Audio {
   constructor() {
     this.ctx = null;
     this.on = localStorage.getItem('sundara.sound') !== 'off';
+    this.musicOn = localStorage.getItem('sundara.music') !== 'off';
     this.ready = false;
+    this.piece = null;
   }
 
   async start() {
@@ -121,8 +62,27 @@ export class Audio {
     vg.gain.value = 0.35;
     this.verb.connect(vg).connect(this.master);
     this.build();
+    this.score = new Score(ctx, this.master, this.verb);
+    this.score.on = this.musicOn;
+    this.score.build().then(() => { if (this.piece != null) this.score.play(this.piece); });
     this.ready = true;
+    // Nothing plays while the page is out of sight.
+    document.addEventListener('visibilitychange', () => { if (document.hidden) ctx.suspend(); else ctx.resume(); });
   }
+
+  /** The music for a chapter (its number) or a piece by name. */
+  music(what) {
+    this.piece = what;
+    if (this.score?.ready) this.score.play(what);
+  }
+
+  setMusic(v) {
+    this.musicOn = v;
+    localStorage.setItem('sundara.music', v ? 'on' : 'off');
+    if (this.score) this.score.on = v;
+  }
+
+  sting(kind) { this.score?.sting(kind); }
 
   setOn(v) {
     this.on = v;
@@ -145,49 +105,6 @@ export class Audio {
 
   build() {
     const ctx = this.ctx;
-    const sa = 138.6; // C#3
-    const bpm = 76;
-    const beat = 60 / bpm;
-    const bars = 4;
-    const loopLen = beat * 16 * bars;
-    this.loopLen = loopLen;
-    // Tanpura: Pa Sa Sa Sa, each string ringing into the next.
-    this.drone = this.loop(buffer(ctx, loopLen, (L, R) => {
-      const cycle = beat * 4;
-      for (let c = 0; c * cycle < loopLen; c++) {
-        const notes = [sa * 1.5 / 2, sa, sa, sa / 2];
-        notes.forEach((f, k) => {
-          const at = Math.floor((c * cycle + k * beat) * SR);
-          pluck(k % 2 ? L : R, at, f, cycle * 1.8, 0.16);
-          pluck(k % 2 ? R : L, at, f, cycle * 1.8, 0.07);
-        });
-      }
-    }), 0.5, 0.3);
-    // Tabla: teental thekā (dha dhin dhin dha | dha dhin dhin dha | dha tin tin ta | ta dhin dhin dha).
-    const thekaKind = ['dha', 'tin', 'tin', 'dha', 'dha', 'tin', 'tin', 'dha', 'dha', 'tin', 'tin', 'na', 'na', 'tin', 'tin', 'dha'];
-    this.tabla = this.loop(buffer(ctx, loopLen, (L, R) => {
-      for (let b = 0; b < 16 * bars; b++) {
-        const k = thekaKind[b % 16];
-        tablaStroke(L, R, Math.floor(b * beat * SR), k === 'tin' ? 'tin' : k, b % 16 === 0 ? 0.5 : 0.32);
-      }
-    }), 0, 0.15);
-    // Fast layer: tirakita fills in sixteenths that enter with flow.
-    this.tablaFast = this.loop(buffer(ctx, loopLen, (L, R) => {
-      const pattern = ['ka', 'na', 'ge', 'na', 'ka', 'ta', 'ge', 'na'];
-      for (let b = 0; b < 64 * bars; b++) {
-        tablaStroke(L, R, Math.floor((b * beat * SR) / 4), pattern[b % 8], 0.16 + (b % 4 === 0 ? 0.08 : 0));
-      }
-    }), 0, 0.1);
-    // Bansuri phrases in Bhūpālī.
-    const scale = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2];
-    this.flute = this.loop(buffer(ctx, loopLen, (L, R) => {
-      const phrase = [[2, 2], [3, 1], [4, 1], [3, 2], [2, 1], [1, 1], [0, 3], [-1, 1], [3, 1], [4, 1], [5, 3], [4, 1], [3, 2], [2, 2], [1, 1], [2, 4]];
-      let t = beat * 2;
-      for (const [d, len] of phrase) {
-        if (d >= 0) flute(L, R, Math.floor(t * SR), sa * 2 * scale[d], len * beat * 0.95, 0.11);
-        t += len * beat;
-      }
-    }), 0, 0.5);
     // Wind: band-passed noise loop, shaped live.
     const noise = buffer(ctx, 4, (L, R, n) => { for (let i = 0; i < n; i++) { L[i] = rnd(); R[i] = rnd(); } });
     this.noise = noise;
@@ -311,11 +228,7 @@ export class Audio {
     const sp = Math.min(1, state.speed / 70);
     this.windGain.gain.setTargetAtTime(0.02 + sp * sp * 0.5, t, 0.15);
     this.windFilter.frequency.setTargetAtTime(250 + sp * 1600, t, 0.2);
-    const music = state.music ?? 1;
-    this.drone.gain.gain.setTargetAtTime(0.45 * music, t, 1);
-    this.tabla.gain.gain.setTargetAtTime((0.12 + 0.45 * Math.min(1, state.flow * 1.4 + sp * 0.6)) * music * (state.calm ? 0.3 : 1), t, 0.6);
-    this.tablaFast.gain.gain.setTargetAtTime(Math.max(0, state.flow - 0.35) * 0.9 * music * (state.calm ? 0 : 1), t, 0.8);
-    this.flute.gain.gain.setTargetAtTime((state.calm ? 0.5 : 0.22) * music, t, 2);
+    this.score.mix(state.drive ?? 0, state.quiet ?? 0, state.music ?? 1);
     this.fire.gain.gain.setTargetAtTime(Math.min(1, state.fire) * 0.7, t, 0.5);
   }
 }

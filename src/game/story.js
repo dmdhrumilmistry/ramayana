@@ -71,7 +71,7 @@ export const CHAPTERS = [
       const help = () => S.angadaHelp();
       g.vanaras = {
         'Aṅgada': g.cast.add('angada', { at: p.clone().add(V(2, 0, -4.5)), yaw: 0.35, name: 'Aṅgada', talk: help }),
-        'Jāmbavān': g.cast.add('jambavan', { at: p.clone().add(V(-2.2, 0, -4.2)), yaw: -0.4, name: 'Jāmbavān', talk: help, clip: 'sit' }),
+        'Jāmbavān': g.cast.add('jambavan', { at: p.clone().add(V(-2.2, 0, -4.2)), yaw: -0.4, name: 'Jāmbavān', talk: help, clip: 'sit', rock: true }),
       };
     },
     update(g, s) {
@@ -740,6 +740,8 @@ export class Story {
     this.aim = fromPrev ? 0 : 0.5;
     g.hud.showCard(`Chapter ${i + 1}`, c.title, c.line);
     g.unlock(i);
+    if (fromPrev) g.audio.sting('win');
+    g.audio.music(i);
   }
 
   update(dt) {

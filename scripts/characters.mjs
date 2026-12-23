@@ -225,6 +225,8 @@ async function build(name, rig) {
   const file = join(out, `${name}.glb`);
   await run('npx', ['--yes', GLTF, 'optimize', built, lean, '--compress', 'false', '--texture-compress', 'webp', '--texture-size', '2048',
     '--palette', 'false', '--join', 'false', '--flatten', 'false', '--instance', 'false', '--simplify', 'false', '--prune-attributes', 'false'], opts);
+  // The hair sheet is mostly fine noise: it takes far less with nothing to see.
+  await run('npx', ['--yes', GLTF, 'webp', lean, lean, '--pattern', '*hair*', '--quality', '45', '--effort', '80'], opts);
   // Every part shares one skin, so they must share one quantization grid.
   await run('npx', ['--yes', GLTF, 'meshopt', lean, file, '--quantization-volume', 'scene', '--quantize-texcoord', '14'], opts);
   rmSync(lean);

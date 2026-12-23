@@ -94,6 +94,7 @@ def earrings(f, style='kundala', gem=RUBY, r=0.017):
         e = B.ear[sd]
         lobe = e + np.array([sd * 0.002, -0.010, -0.024]) * s
         S.ball(lobe, 0.0045 * s, 'Head', rings=4, segs=8)
+        since = len(S.pieces)
         if style == 'kundala':       # heavy rings with a stone
             a = np.linspace(0, 2 * np.pi, 21)[:-1]
             c = lobe + np.array([sd * 0.002, 0, -r - 0.003]) * [1, 1, s]
@@ -110,6 +111,7 @@ def earrings(f, style='kundala', gem=RUBY, r=0.017):
             for k in range(9):
                 an = k / 9 * 2 * np.pi
                 S.ball(top + np.array([np.cos(an) * 0.0095, np.sin(an) * 0.0095, -0.0175]) * s, 0.0019 * s, 'Head', PEARL, rings=3, segs=5)
+        f.dangles(since, 'drop', lobe[2] - 0.002 * s)
 
 
 def collar_plate(f, drop, width=0.022, gems=(RUBY, EMERALD), leaves=9, half=0.07, leaf_h=0.03, surf=None, rise=0.0, gap=0.004):
@@ -141,16 +143,20 @@ def collar_plate(f, drop, width=0.022, gems=(RUBY, EMERALD), leaves=9, half=0.07
 def garland(f, drop, r=0.0042, half=0.08, pendant=None, color=GOLD, every=None, alt=None, surf=None, gap=0.004, power=1.3, pend_h=0.045):
     """A long string of beads, with a pendant."""
     S = f.smith
+    since = len(S.pieces)
     P = f.collar(drop, half=half, power=power, surf=surf, gap=gap + r)
     P = np.concatenate([P, P[:1]])
     W = f.body.weights_at(P)
     S.beads(P, r, 'Spine2', color=color, W=W, every=every, alt=alt)
     if pendant is not None:
+        # Square to the chest, not to the crease at the breastbone.
         _, N, _, _ = f.body.surface.nearest(P[:1], 0.5)
-        n = N[0]
+        n = unit(N[0] * [0, 1, 0.5])
         dn = unit(np.array([0, 0, -1.0]) - n * -n[2])
         S.leaf(P[0] + dn * r + n * 0.001, n, pend_h * 0.8, pend_h, 'Spine2', up=dn, gem=pendant, curl=-0.04, W=W[0])
         S.ball(P[0] + dn * (pend_h * 1.08) + n * 0.003, 0.0042, 'Spine2', PEARL, W=W[0])
+    if drop >= 0.12:                 # a long one swings from the collarbones
+        f.dangles(since, 'beads', P[:, 2].min() + 0.6 * (P[:, 2].max() - P[:, 2].min()), k=2)
 
 
 def armlet(f, t=0.36, width=0.028, gem=RUBY, plate=True, h=0.062):
@@ -234,9 +240,16 @@ def thread(f, r=0.0022, color='#f0e6cc'):
         d = u * np.cos(an) * R * 1.02 + v * np.sin(an) * 0.2
         o = c + d * 1.6
         h = f.body.surface.ray(o, unit(c + u * np.cos(an) * R * 0.9 - o), 1.0)
-        out.append(h[0] + h[1] * (r + 0.001) if h else c + d)
+        out.append(h[0] + h[1] * (r + 0.002) if h else c + d)
     P = np.array(out)
-    P = np.stack([ndimage.gaussian_filter1d(P[:, k], 1.0, mode='wrap') for k in range(3)], 1)
+    # A taut thread spans the hollows: it is smoothed, lifted out of the flesh
+    # wherever that sank it, and smoothed again, on twice as many points.
+    P = np.stack([np.interp(np.arange(120) / 2, np.arange(61), np.append(P[:, k], P[0, k])) for k in range(3)], 1)
+    for _ in range(6):
+        P = np.stack([ndimage.gaussian_filter1d(P[:, k], 1.6, mode='wrap') for k in range(3)], 1)
+        Q, N, _, _ = f.body.surface.nearest(P, 0.5)
+        gap = ((P - Q) * N).sum(1)
+        P = P + N * np.maximum(0, r + 0.0022 - gap)[:, None]
     W = f.body.weights_at(P)
     return P, W, matte(color), r
 

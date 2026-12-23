@@ -16,8 +16,8 @@ def strand_sheet(size, strips=4, root='#1a100a', tip='#3a2414', seed=0, density=
     s = 1 - t                               # along the strand from its root
     for k in range(strips):
         cx = (k + 0.5) * sw
-        spread = 0.40 * (1 - 0.12 * k)
-        for j in range(-density // 3, density):
+        spread = 0.42 * (1 - 0.10 * k)
+        for j in range(-density // 4, density):
             # First a few broad dark locks behind, so the hair reads as a mass.
             under = j < 0
             x0 = rng.uniform(-1, 1)
@@ -25,13 +25,20 @@ def strand_sheet(size, strips=4, root='#1a100a', tip='#3a2414', seed=0, density=
             conv = 1 - (0.35 + 0.3 * rng.random()) * s ** 1.5
             wob = rng.normal(0, 0.05) * np.sin(s * rng.uniform(2, 6) + rng.uniform(0, 6))
             x = cx + sw * (spread * x0 * conv + wob * s)
-            r = np.maximum(0.55, sw * 0.012 * (1 - 0.75 * s / L)) * rng.uniform(0.7, 1.3) * (2.6 if under else 1.15)
-            a = np.clip((L - s) / 0.12, 0, 1) * np.clip((s - 0.14 * rng.random() ** 1.5) / 0.02, 0, 1)
-            tone = rng.uniform(0.5, 0.7) if under else rng.uniform(0.6, 1.25)
+            # Single hairs, about a pixel and a half wide, over the mass of the lock.
+            fine = np.maximum(0.62, 1.05 * (1 - 0.55 * s / L)) * rng.uniform(0.75, 1.35)
+            r = np.maximum(0.8, sw * 0.040 * (1 - 0.8 * s / L)) if under else fine
+            # Locks come to a point at the root too, or their ends show as blocks.
+            s0 = rng.uniform(0.02, 0.20) if under else 0.20 * rng.random() ** 1.3
+            if under:
+                r = np.maximum(0.6, r * smooth(-0.02, 0.22, s - s0))
+            a = np.clip((L - s) / 0.12, 0, 1) * np.clip((s - s0) / 0.02, 0, 1)
+            tone = rng.uniform(0.38, 0.55) if under else rng.uniform(0.45, 1.45) ** 1.1
             if not under and rng.random() < grey:
                 tone = 2.6
-            lo = np.clip(np.floor(x - 3).astype(int), int(k * sw) + 1, int((k + 1) * sw) - 8)
-            for d in range(7):
+            reach = int(np.ceil(r.max() * 1.5)) + 1
+            lo = np.clip(np.floor(x - reach).astype(int), int(k * sw) + 1, int((k + 1) * sw) - 2 * reach - 2)
+            for d in range(2 * reach + 1):
                 xi = lo + d
                 c = np.clip(1.4 - np.abs(xi + 0.5 - x) / r, 0, 1) * a
                 row = np.arange(h)

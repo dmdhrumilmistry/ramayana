@@ -65,6 +65,12 @@ varying float vRoom;
 #endif
 uniform vec3 uFogColor, uSkyHorizon, uSkyGlow, uSunDir, uShadowTint, uPlayer, uKeyDir;
 uniform float uSeeThrough;
+#ifdef STRANDS
+uniform vec3 uHairSun;
+#endif
+#ifdef PORES
+uniform sampler2D uPores;
+#endif
 ${NOISE_GLSL}
 
 vec3 triBlend(vec3 n){ vec3 b = pow(abs(n), vec3(4.)); return b / (b.x + b.y + b.z); }
@@ -239,12 +245,37 @@ const FRAG_LIGHT_END = /* glsl */ `
     vec3 Vf = normalize(cameraPosition - vWPos);
     float nl = dot(normalize(vWNorm), uKeyDir);
     float wrap = smoothstep(-.35, .15, nl) * (1. - smoothstep(.05, .5, nl));
-    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .32, .18) * wrap * uSkin * .30 * (1. - uNight * .7);
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .26, .13) * wrap * uSkin * .10 * (1. - uNight * .7);
     reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * .9 + .75, shade * .3);
     // After dark a soft fill from the eye's side keeps faces readable.
-    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.60, .54, .56) * (.25 + .75 * max(dot(normalize(vWNorm), Vf), 0.)) * (.04 + .42 * uNight) * shade;
-    float rimF = pow(1. - abs(dot(normalize(vWNorm), Vf)), 3.5) * (1. - uHair * .75);
-    reflectedLight.indirectDiffuse += (diffuseColor.rgb * .8 + .05) * (uSkyHorizon * .7 + uSkyGlow * .3) * rimF * .8;
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.60, .54, .56) * (.25 + .75 * max(dot(normalize(vWNorm), Vf), 0.)) * (.17 + .33 * uNight) * shade;
+    float rimF = pow(max(1. - abs(dot(normalize(vWNorm), Vf)), 0.), 4.) * (1. - uHair * .75);
+    reflectedLight.indirectDiffuse += (diffuseColor.rgb * .8 + .03) * (uSkyHorizon * .7 + uSkyGlow * .3) * rimF * .42;
+    #ifdef STRANDS
+    {
+      // Hair shines across its strands, in two bands: the light off the
+      // surface, and deeper, broader, the light that has been through it.
+      vec3 px = dFdx(vWPos), py = dFdy(vWPos);
+      vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv);
+      float turn = ux.x * uy.y - uy.x * ux.y;
+      vec3 T = (py * ux.x - px * uy.x) * sign(turn);
+      if (dot(T, T) > 1e-14) {
+        vec3 N = normalize(vWNorm);
+        // Along the scalp, whichever way the card itself is tipped.
+        T = normalize(T) ; T = normalize(T - N * dot(T, N) * .8);
+        vec3 H = normalize(uKeyDir + Vf);
+        float tone = dot(diffuseColor.rgb, vec3(.333));
+        float mane = step(vMapUv.y, .75); // long hair; the rest of the sheet is fur
+        float jit = fract(vMapUv.x * 61.) * .16 + tone * .3;
+        vec3 T1 = normalize(T + N * (.05 + jit * .5)), T2 = normalize(T - N * (.12 - jit * .4));
+        float a = dot(T1, H), b = dot(T2, H);
+        float s1 = pow(max(1. - a * a, 0.), 42.), s2 = pow(max(1. - b * b, 0.), 11.);
+        float face = smoothstep(-.15, .45, dot(N, uKeyDir)) * smoothstep(.02, .35, lit);
+        reflectedLight.directSpecular *= .15;
+        reflectedLight.directSpecular += uHairSun * face * (vec3(.02 + .055 * smoothstep(.08, .0, tone)) * s1 * mane + (diffuseColor.rgb * .34 + .012 * mane) * s2 * (.45 + .55 * mane));
+      }
+    }
+    #endif
   } else {
   reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * 1.6 + .45, shade * .40);
   // Leaves let the sun through when it stands behind them.
@@ -252,7 +283,7 @@ const FRAG_LIGHT_END = /* glsl */ `
   reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 1.2, .45) * vThin * through * (1. - uNight * .85) * .9;
   // Warm rim along silhouettes facing the sky glow.
   vec3 V = normalize(cameraPosition - vWPos);
-  float rim = pow(1. - max(dot(normalize(vWNorm), V), 0.), 3.);
+  float rim = pow(clamp(1. - dot(normalize(vWNorm), V), 0., 1.), 3.);
   reflectedLight.indirectDiffuse += diffuseColor.rgb * uSkyGlow * rim * .35 * (1. - uNight * .6);
   }
 }
@@ -270,6 +301,69 @@ const FRAG_FOG = /* glsl */ `
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogC, clamp(f, 0., 1.));
 }
 `;
+
+/** Fine skin detail, left out on the light tier. */
+export const pores = { on: true };
+let poreTex = null;
+/** Pores and the fine creases between them, as slopes in a tiling sheet. */
+function poreTexture() {
+  if (poreTex) return poreTex;
+  const n = 256, h = new Float32Array(n * n), d = new Uint8Array(n * n * 4);
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // Cells: distance to the nearest of many points, deep at the points.
+  const cells = 30, pts = [];
+  for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) pts.push([(i + rnd()) / cells * n, (j + rnd()) / cells * n, 0.5 + rnd()]);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const ci = Math.floor((x / n) * cells), cj = Math.floor((y / n) * cells);
+    let a = 1e9, b = 1e9, w = 1;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const q = pts[((cj + dj + cells) % cells) * cells + ((ci + di + cells) % cells)];
+      let dx = Math.abs(q[0] - x), dy = Math.abs(q[1] - y);
+      dx = Math.min(dx, n - dx); dy = Math.min(dy, n - dy);
+      const r = Math.hypot(dx, dy);
+      if (r < a) { b = a; a = r; w = q[2]; } else if (r < b) b = r;
+    }
+    h[y * n + x] = -1.1 * w * Math.exp(-(a * a) / 4.5) - 0.55 * Math.exp(-((b - a) ** 2) / 3) + rnd() * 0.12;
+  }
+  const at = (x, y) => h[((y + n) % n) * n + ((x + n) % n)];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const p = (y * n + x) * 4;
+    d[p] = 128 + 90 * (at(x - 1, y) - at(x + 1, y)); d[p + 1] = 128 + 90 * (at(x, y - 1) - at(x, y + 1));
+    d[p + 2] = 235 + 60 * at(x, y); d[p + 3] = 255;
+  }
+  poreTex = new THREE.DataTexture(d, n, n);
+  poreTex.wrapS = poreTex.wrapT = THREE.RepeatWrapping;
+  poreTex.magFilter = THREE.LinearFilter; poreTex.minFilter = THREE.LinearMipmapLinearFilter;
+  poreTex.generateMipmaps = true; poreTex.anisotropy = 4; poreTex.needsUpdate = true;
+  return poreTex;
+}
+
+/**
+ * Skin: light enters, scatters and comes out a little way off, red furthest.
+ * So red wraps furthest past the edge of the light and sees the least of the
+ * surface's relief, while the shine sees all of it.
+ */
+function skinLight(sh) {
+  const pars = THREE.ShaderChunk.lights_physical_pars_fragment.replace('reflectedLight.directDiffuse += irradiance *', `
+    float ndl = dot(geometryNormal, directLight.direction), soft = dot(gSoft, directLight.direction);
+    vec3 n3 = vec3(mix(ndl, soft, .75), mix(ndl, soft, .35), mix(ndl, soft, .15));
+    const vec3 far = vec3(.24, .10, .05);
+    vec3 within = directLight.color * pow(saturate((n3 + far) / (1. + far)), vec3(1.30, 1.10, 1.05));
+    reflectedLight.directDiffuse += within *`);
+  if (pars === THREE.ShaderChunk.lights_physical_pars_fragment) console.warn('skin light: three.js changed its shader');
+  sh.fragmentShader = 'vec3 gSoft;\n' + sh.fragmentShader
+    .replace('#include <lights_physical_pars_fragment>', pars)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      gSoft = nonPerturbedNormal;
+      #ifdef PORES
+      {
+        vec3 fine = texture2D(uPores, vNormalMapUv * 19.).xyz;
+        normal = normalize(normal + tbn * vec3((fine.xy - .5) * .62, 0.));
+        diffuseColor.rgb *= mix(1., fine.z * 1.09, .55);
+      }
+      #endif`);
+}
 
 /**
  * Patch a standard material into the painted style.
@@ -290,7 +384,9 @@ export function paint(mat, opts = {}) {
   };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, own);
-    const defs = (opts.metalAttr ? '#define HAS_METAL\n' : '') + (surface === 'sheet' ? '#define HAS_ROOM\n' : '') + (surface && mat.normalMap ? '#define USE_PACKED_NORMALMAP\n' : '');
+    if (opts.skin && pores.on) sh.uniforms.uPores = { value: poreTexture() };
+    if (opts.skin) skinLight(sh);
+    const defs = (opts.hair ? '#define STRANDS\n' : '') + (opts.skin && pores.on ? '#define PORES\n' : '') + (opts.metalAttr ? '#define HAS_METAL\n' : '') + (surface === 'sheet' ? '#define HAS_ROOM\n' : '') + (surface && mat.normalMap ? '#define USE_PACKED_NORMALMAP\n' : '');
     sh.vertexShader = defs + VERT_HEAD + sh.vertexShader;
     if (opts.flutter) {
       sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -336,6 +432,9 @@ export function paint(mat, opts = {}) {
       mat3 tbn = getTangentFrame(-vViewPosition, normal, vNormalMapUv);
       #endif
       vec3 nonPerturbedNormal = normal;`);
+    // The eyeball lies in the shade of its lids.
+    if (opts.eyes) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      reflectedLight.indirectSpecular *= .2 + .8 * vColor.r;`);
     // Hair cards are lit from the head's own roundness on both sides.
     if (opts.hair) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
     if (opts.sway) {
@@ -357,7 +456,7 @@ export function paint(mat, opts = {}) {
       );
     }
   };
-  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}-${opts.skin ? 1 + +pores.on : 0}-${opts.eyes ? 1 : 0}`;
   return mat;
 }
 

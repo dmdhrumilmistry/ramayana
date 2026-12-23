@@ -65,6 +65,8 @@ export class Dialogue {
     this.g.m.locked = this.wasLocked;
     this.g.cam.cinematic = null;
     this.g.cam.cut = true;
+    this.g.talkingTo = null;
+    for (const n of Object.values(this.npcs)) if (n) n.watch = null;
     for (const n of Object.values(this.npcs)) if (n && n.clip === 'talk') n.clip = n.restClip ?? null;
     this.hud.dialogue(false);
     if (run && done) done(this.g);
@@ -142,6 +144,9 @@ export class Dialogue {
     const hero = g.m.pos;
     const other = who && who !== 'Hanumān' && this.npcs[who] ? this.npcs[who] : npc;
     const a = other.pos;
+    // Eyes go to whoever speaks; the speaker's go to Hanumān, or to her listener.
+    g.talkingTo = this.overheard ? null : other;
+    for (const f of Object.values(this.npcs)) if (f) f.watch = f !== this.npcs[who] && this.npcs[who] ? this.npcs[who] : null;
     // Turn them to each other.
     g.m.heading = Math.atan2(a.x - hero.x, a.z - hero.z);
     if (!this.overheard) for (const f of Object.values(this.npcs)) if (f && f.behave !== 'flung') f.yaw = Math.atan2(hero.x - f.pos.x, hero.z - f.pos.z);
@@ -151,6 +156,7 @@ export class Dialogue {
       const sp = this.npcs[who] || npc;
       // The speaker turns to whom she addresses; the lens stands before her.
       const listener = Object.entries(this.npcs).find(([k, f]) => f && f !== sp && (k === 'Sītā' || who === 'Sītā'))?.[1];
+      if (listener) sp.watch = listener;
       if (listener) sp.yaw = Math.atan2(listener.pos.x - sp.pos.x, listener.pos.z - sp.pos.z);
       const toward = new THREE.Vector3(Math.sin(sp.yaw), 0, Math.cos(sp.yaw));
       const across = new THREE.Vector3(-toward.z, 0, toward.x);

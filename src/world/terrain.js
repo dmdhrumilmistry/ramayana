@@ -220,6 +220,10 @@ function buildTile(cx, cz, size, seg, mat, skip) {
   g.setAttribute('color', new THREE.BufferAttribute(CC, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
+  // The skirt is drawn from both sides, so its own normals cancel to nothing
+  // (and light divided by nothing sparkles): it takes those of the edge.
+  const N = g.attributes.normal.array;
+  ring.forEach((k, s) => { for (let c = 0; c < 3; c++) N[(base + s) * 3 + c] = N[k * 3 + c]; });
   TILES.push({ x0, z0, step, seg, hs, skip });
   TILES.sort((p, q) => p.step - q.step);
   const m = new THREE.Mesh(g, mat);

@@ -10,8 +10,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from scipy import ndimage
 
-# Bones that carry no skin of their own: leaf ends, eyes and jaw.
-NON_DEFORM = ('_End', 'Eye', 'Jaw', 'Weapon')
+# Bones that carry no skin of their own: leaf ends and jaw.
+NON_DEFORM = ('_End', 'Jaw', 'Weapon')
 
 
 # -- small maths ---------------------------------------------------------------

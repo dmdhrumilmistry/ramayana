@@ -114,12 +114,13 @@ HAIR, FUR = (0.0, 0.25, 1.0, 0.75), (0.5, 0.0, 0.5, 0.25)
 
 
 def sheets(f, root, tip, fur_root, fur_tip, density=58, grey=0.0):
-    f.hair_sheet[256:, :] = strand_sheet((768, 1024), 4, root, tip, seed=2, density=density, grey=grey)
-    f.hair_sheet[:256, 512:] = strand_sheet((256, 512), 4, fur_root, fur_tip, seed=4, density=34, ragged=0.6, grey=grey)
+    k = f.hk
+    f.hair_sheet[256 * k:, :] = strand_sheet((768 * k, 1024 * k), 4, root, tip, seed=2, density=int(density * 2.1 * k ** 0.6), grey=grey)
+    f.hair_sheet[:256 * k, 512 * k:] = strand_sheet((256 * k, 512 * k), 4, fur_root, fur_tip, seed=4, density=int(64 * k ** 0.6), ragged=0.6, grey=grey)
     f.hair_mean = srgb(root) * 0.5 + srgb(tip) * 0.5
 
 
-def mane(f, count=420, length=0.26, zmax=0.075, width=0.030, front=False, curl=0.10, layer=0.022):
+def mane(f, count=680, length=0.26, zmax=0.075, width=0.021, front=False, curl=0.10, layer=0.022):
     """Hair from the back and sides of the head, falling to the shoulders."""
     B = f.body
 
@@ -135,8 +136,10 @@ def mane(f, count=420, length=0.26, zmax=0.075, width=0.030, front=False, curl=0
         d = d - n * (d * n).sum(1, keepdims=True) * 0.8
         return d
     low = smooth(-0.075, 0.075, r[:, 2])
+    a = f.groom.n
     grow(f, P, N, flow, length * (0.72 + 0.4 * low), width, HAIR, segs=7, lift=0.35, gravity=0.55, gap=0.004, curl=curl, layer=layer,
          center=B.h(0, 0.07, -0.03), W=lambda P3: hang(f, P3))
+    f.hangs(a, 'hair', 5, 2, B.h(0, 0, -0.055)[2], B.h(0, 0.06, 0))
 
 
 def hang(f, P3):
@@ -153,7 +156,7 @@ def hang(f, P3):
     return W
 
 
-def whiskers(f, count=300, length=0.045, width=0.012, chin=True, full=False):
+def whiskers(f, count=560, length=0.045, width=0.0078, chin=True, full=False):
     """Fur framing the face: down the cheeks and round the jaw."""
     B = f.body
     L = B.rel(B.lips)
@@ -185,6 +188,50 @@ def tufts(f, count, region, length=0.03, width=0.012, lift=0.35):
     grow(f, P, N, lambda p, n, t: skin.flow_down(B, p, n), length, width, FUR, segs=2, lift=lift, gravity=0.15, gap=0.0015, layer=0.002)
 
 
+def brow_line(body, d):
+    """The curve of one eyebrow, off MakeHuman's own: z over x, and its ends."""
+    q = body.rel(body.V[np.unique(body.tris['Eyebrows'])])
+    q = q[q[:, 0] * d > 0]
+    return np.polyfit(q[:, 0] * d, q[:, 2], 3), *np.quantile(q[:, 0] * d, [0.03, 0.97])
+
+
+def brows(f, thick=0.0040, count=170, length=0.0105, lift=0.0, wild=0.0):
+    """Eyebrows hair by hair: upright by the nose, lying outward, thinning to a tail."""
+    B, rng = f.body, f.groom.rng
+    f.brows_grown = True
+    a = f.groom.n
+    for d in (-1, 1):
+        k, lo, hi = brow_line(B, d)
+        t = rng.random(count) ** 0.85
+        x = lo + (hi - lo) * t
+        half = thick * (0.80 + 0.35 * np.sin(np.pi * np.clip(t * 1.3, 0, 1))) * (1 - 0.72 * t ** 1.8)
+        z = np.polyval(k, x) + lift + np.clip(rng.normal(0, 0.45, count), -1, 1) * half
+        P, N, T = [], [], []
+        for u, v, w in zip(x, z, t):
+            h = B.surface.ray(B.h(d * u, -0.25, v), (0, 1, 0), 0.6)
+            if h:
+                P.append(h[0]); N.append(h[1]); T.append(w)
+        P, N, T = np.array(P), np.array(N), np.array(T)
+        dirs = np.stack([d * lerp(0.35, 1.0, smooth(0, 0.35, T)), np.full(len(T), 0.10), lerp(1.0, -0.42, smooth(0.0, 0.85, T))], 1)
+        grow(f, P, N, lambda p, n, u, dirs=dirs: dirs - n * (dirs * n).sum(1, keepdims=True), length * (1 - 0.25 * T), 0.0042, HAIR, segs=2, lift=0.16 + wild, gravity=0.0, gap=0.0007,
+             layer=0.0008, jitter=0.10 + wild, tuck=0.0006, taper=0.7)
+    f.on_skin = [*f.on_skin, (a, f.groom.n)]
+
+
+def brow_shade(color, half=0.0034, w=0.6):
+    """The skin under the brows, darkened by them."""
+    def fn(body, col, rough, rel, N, P):
+        front = smooth(0.35, 0.0, N[..., 1]) * (rel[..., 1] < 0.02)
+        for d in (-1, 1):
+            k, lo, hi = brow_line(body, d)
+            x = rel[..., 0] * d
+            f = np.clip((x - lo) / (hi - lo), 0, 1)
+            m = smooth(1.5, 0.3, np.abs(rel[..., 2] - np.polyval(k, x)) / (half * (1 - 0.7 * f ** 1.8))) * smooth(lo - 0.003, lo + 0.006, x) * smooth(hi + 0.001, hi - 0.006, x)
+            col = mix(col, srgb(color), m * front * w)
+        return col, rough
+    return fn
+
+
 # -- shared pieces -----------------------------------------------------------------------
 
 def dhoti(f, cloth_, trim, sash, hem, top_up=0.085, fan=0.09, ends=True, back=True, plate=0.070, gem=RUBY, flare=0.034, belt=True, sash_look=None, px=384):
@@ -194,17 +241,25 @@ def dhoti(f, cloth_, trim, sash, hem, top_up=0.085, fan=0.09, ends=True, back=Tr
     top = J['Hips'][2] + top_up
     plain = {**cloth_, 'butti': None}
     for side in ('Left', 'Right'):
-        f.leg_tube('Dhoti' + side, side, top, hem, ease=0.010, flare=flare, fold=0.018, folds=7, **cloth_).px = (px, px)
-    f.pleats('Pleats', 0.0, top + 0.004, hem - fan, 0.09, 0.20, n=7, depth=0.013, **plain).px = (256, 384)
+        s = f.leg_tube('Dhoti' + side, side, top, hem, ease=0.010, flare=flare, fold=0.018, folds=7, **cloth_)
+        s.px = (px, px)
+        s.soft = dict(kind='hem', cols=4, links=2, spans=[(0.5, 1)], hold=0.4)
+    s = f.pleats('Pleats', 0.0, top + 0.004, hem - fan, 0.09, 0.20, n=7, depth=0.013, **plain)
+    s.px = (256, 384)
+    s.soft = dict(kind='panel', cols=2, links=3, spans=[(0.10, 1)])
     if back:
-        f.pleats('Tuck', 0.0, top - 0.01, hem + 0.20, 0.07, 0.10, n=4, depth=0.010, back=True, **plain).px = (128, 256)
+        s = f.pleats('Tuck', 0.0, top - 0.01, hem + 0.20, 0.07, 0.10, n=4, depth=0.010, back=True, **plain)
+        s.px = (128, 256)
+        s.soft = dict(kind='panel', cols=1, links=2, spans=[(0.15, 1)])
     look = dict(base=sash, gold=trim, bottom=[(0.004, 0.008, 'solid')], top=[(0.004, 0.008, 'solid')])
     look.update(sash_look or {})
     f.sash('Sash', top - 0.030, top + 0.034, thick=0.013, **look).px = (640, 96)
     if ends:
         for sd, ln in ((1, 0.46), (-1, 0.34)):
-            f.pleats('SashEnd' + str(sd), sd * 0.085, top - 0.012, top - ln, 0.045, 0.085, n=3, depth=0.007, rows=60, cols=48, gap=0.012, sweep=sd * 0.05,
-                     base=sash, gold=trim, bottom=[(0.0, 0.010, 'solid'), (0.014, 0.030, 'diamond'), (0.048, 0.005, 'solid')], sides=[(0.0, 0.004, 'solid')]).px = (96, 288)
+            s = f.pleats('SashEnd' + str(sd), sd * 0.085, top - 0.012, top - ln, 0.045, 0.085, n=3, depth=0.007, rows=60, cols=48, gap=0.012, sweep=sd * 0.05,
+                     base=sash, gold=trim, bottom=[(0.0, 0.010, 'solid'), (0.014, 0.030, 'diamond'), (0.048, 0.005, 'solid')], sides=[(0.0, 0.004, 'solid')])
+            s.px = (96, 288)
+            s.soft = dict(kind='panel', cols=1, links=3, spans=[(0.06, 1)])
     if belt:
         rg.belt(f, top + 0.002, gem, width=0.020, surf=f.surfaces(), plate=plate, gap=0.004)
     return top
@@ -232,12 +287,17 @@ def shawl(f, look, width=0.24, back=0.42, front=0.50, side=1, sim=False):
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.array(pts), axis=0), axis=1))]
     t = d / d[-1]
     s = f.strip('Shawl', np.array(pts), width, rows=110, cols=48, pleat=0.010, npleat=5, normals=np.array(nor), pins=[(t[12], t[17])],
-                widths=[1.10, 0.96, 0.66, 0.46, 0.60, 0.9, 1.1], gap=0.008, frames=35, sim=sim, **look)
+                widths=[1.10, 0.96, 0.66, 0.46, 0.60, 0.9, 1.1], gap=0.008, frames=35, sim=sim, blur=1.6, **look)
     s.px = (128, 640)
+    # Room for the chest to move under it: a finger's breadth more in front.
+    z = s.P[..., 2]
+    front = smooth(0.0, -0.05, s.P[..., 1] - f.J['Spine2'][1]) * smooth(f.J['LeftArm'][2] + 0.04, f.J['LeftArm'][2] - 0.06, z) * smooth(f.J['Spine'][2] - 0.12, f.J['Spine'][2] + 0.02, z)
+    s.P = s.P + np.array([0, -1.0, 0]) * (0.017 * front)[..., None]
+    s.soft = dict(kind='shawl', cols=2, links=3, spans=[(0.24, 0), (0.72, 1)])
     return s
 
 
-def beard(f, count=420, length=0.09, width=0.014, point=0.0, moustache=0.05, curl=0.0, hair=HAIR, shape=None):
+def beard(f, count=700, length=0.09, width=0.009, point=0.0, moustache=0.05, curl=0.0, hair=HAIR, shape=None):
     """A full beard and moustache as cards."""
     B = f.body
     L = B.rel(B.lips)
@@ -266,13 +326,13 @@ def beard(f, count=420, length=0.09, width=0.014, point=0.0, moustache=0.05, cur
             r = B.rel(P)
             x = np.abs(r[:, 0])
             return (np.abs(r[:, 2] - (L[2] + 0.0135 - 0.10 * x)) < 0.0042) * (x < 0.026) * (r[:, 1] < 0.0)
-        P, N, _ = f.groom.roots(130, lip)
+        P, N, _ = f.groom.roots(230, lip)
 
         def flow2(p, n, t):
             q = B.rel(p)
             d = np.stack([np.sign(q[:, 0]) * np.ones(len(p)), np.full(len(p), 0.15), -0.42 + curl * 1.5 * t - 0 * t], 1)
             return d - n * (d * n).sum(1, keepdims=True) * 0.7
-        grow(f, P, N, flow2, moustache, 0.0085, hair, segs=5, lift=0.25, gravity=0.0, gap=0.0022, curl=0.02, layer=0.0035, jitter=0.06, tuck=0.001)
+        grow(f, P, N, flow2, moustache, 0.0056, hair, segs=5, lift=0.25, gravity=0.0, gap=0.0022, curl=0.02, layer=0.0035, jitter=0.06, tuck=0.001)
     f.beard_range = (a, f.groom.n) if f.beard_range is None else (f.beard_range[0], f.groom.n)
 
 
@@ -291,19 +351,36 @@ def stubble(color='#0c0908', w=0.8):
     return fn
 
 
-def hairline(r, front):
+def noble(B):
+    """A hero's bones: a broad jaw, a firm chin, high cheeks, a deep-set brow."""
+    L = B.rel(B.lips)
+    for d in (-1, 1):
+        push(B, (d * 0.060, 0.030, -0.080), (0.022, 0.035, 0.022), (d * 0.0055, 0, -0.0015))
+        push(B, (d * 0.050, -0.005, -0.028), (0.018, 0.028, 0.013), (d * 0.0030, -0.0040, 0.0012))
+        push(B, (d * 0.045, 0.0, -0.060), (0.014, 0.028, 0.016), (-d * 0.0020, 0.0020, 0))
+        push(B, (d * 0.030, -0.030, 0.019), (0.020, 0.024, 0.008), (0, -0.0040, -0.0016))
+    push(B, (0, -0.030, L[2] - 0.034), (0.020, 0.028, 0.015), (0, -0.0050, -0.0025))
+    push(B, (0, -0.035, -0.014), (0.010, 0.022, 0.016), (0, -0.0030, 0))
+
+
+def brow_curve(x):
+    """A woman's hairline falls away from the parting in an arch."""
+    return 5.5 * x ** 2 + 90 * np.clip(x - 0.045, 0, 1) ** 2
+
+
+def hairline(r, front, arch=False):
     """Height over the hairline: high at the brow with a slight peak, one curve
     down past the temples to the ears."""
     x, y = np.abs(r[..., 0]), r[..., 1]
-    return r[..., 2] - (front - 0.0035 * np.exp(-(x / 0.007) ** 2) - 0.30 * np.clip(y + 0.01, 0, 1) - 13 * np.clip(y, 0, 1) ** 2 - 2.5 * np.clip(x - 0.030, 0, 1) ** 2)
+    return r[..., 2] - (front - 0.0035 * np.exp(-(x / 0.007) ** 2) - 0.30 * np.clip(y + 0.01, 0, 1) - 13 * np.clip(y, 0, 1) ** 2 - (brow_curve(x) if arch else 2.5 * np.clip(x - 0.030, 0, 1) ** 2))
 
 
-def combed(f, count=520, front=0.058, width=0.022, seed=0, zlow=-0.055, gather=(0, 0.175, -0.045), length=0.17, parting=0.0, fine=0):
+def combed(f, count=760, front=0.058, width=0.0150, seed=0, zlow=-0.055, gather=(0, 0.175, -0.045), length=0.17, parting=0.0, fine=0, arch=False):
     """Hair lying close to the head, combed from a parting back to the nape."""
     B = f.body
     g = np.array(gather)
 
-    line = lambda r: hairline(r, front)  # noqa: E731
+    line = lambda r: hairline(r, front, arch)  # noqa: E731
 
     def region(P, N):
         r = B.rel(P)
@@ -328,13 +405,14 @@ def combed(f, count=520, front=0.058, width=0.022, seed=0, zlow=-0.055, gather=(
     if fine:
         P, N, _ = f.groom.roots(fine, lambda P, N: (np.abs(line(B.rel(P)) - 0.002) < 0.007) * (B.rel(P)[:, 1] < 0.075) * (B.rel(P)[:, 2] > zlow))
         near = np.linalg.norm(B.rel(P) - g, axis=1)
-        grow(f, P, N, flow, np.minimum(0.075, near), 0.0085, HAIR, segs=4, lift=0.03, gravity=0.0, gap=0.0012, curl=0.01, layer=0.004, jitter=0.08, taper=0.5,
+        grow(f, P, N, flow, np.minimum(0.075, near), 0.0060, HAIR, segs=4, lift=0.03, gravity=0.0, gap=0.0012, curl=0.01, layer=0.004, jitter=0.08, taper=0.5,
              center=B.h(0, 0.08, 0.0), tuck=0.0015, hug=True)
 
 
 def plait(f, start, length=0.55, r=0.017, n=60, turns=9, out=0.018):
     """A three-strand braid down the back, wearing the strand texture."""
     B = f.body
+    hair0, gold0 = f.groom.n, len(f.smith.pieces)
     srf = [B.surface, *f.surfaces()]
     z = np.linspace(0, -length, n)
     P = []
@@ -373,6 +451,8 @@ def plait(f, start, length=0.55, r=0.017, n=60, turns=9, out=0.018):
     a = np.arange(14) / 14 * 2 * np.pi
     for dz in (0.0, 0.008):
         f.smith.tube(e + np.stack([np.cos(a) * r * 0.62, np.sin(a) * r * 0.55, 0 * a + dz], 1), 0.0026, 'Spine2', seg=5, closed=True, W=np.repeat(W1, 14, 0))
+    bind = f.hangs(hair0, 'braid', 1, 5, start[2] - 0.05, start)
+    f.dangles(gold0, 'braid', 0, bind=bind)
     return P
 
 
@@ -407,9 +487,10 @@ def dress_hanuman(f):
     P, W, c, r = rg.thread(f)
     f.smith.tube(P, r, 'Spine2', seg=5, closed=True, color=c, W=W)
     f.log('hair')
-    sheets(f, '#3a1c0a', '#a86428', '#a4683a', '#d2a06a')
+    sheets(f, '#2a1509', '#8e5626', '#7e5230', '#c6996a')
     mane(f)
-    whiskers(f)
+    whiskers(f, count=700, length=0.050, full=False)
+    brows(f, thick=0.0050, count=230, length=0.0115)
 
 
 # -- Sītā -----------------------------------------------------------------------------------
@@ -424,8 +505,11 @@ def dress_sita(f):
     f.shell('Blouse', f.torso_phi(lerp(J['Spine1'], J['Spine2'], 0.65)[2], neck_r=0.082, neck_drop=0.115, sleeve=0.52, back_drop=0.13), off=0.0035, px=(512, 192), relax=10,
             base=maroon, gold=GOLDTHREAD, bottom=[(0.0, 0.007, 'solid')], butti='flower', butti_gap=0.032, butti_size=0.009)
     f.log('sari')
-    f.skirt('Sari', top, hem, ease=0.007, flare=0.045, fold=0.012, folds=9, **silk).px = (704, 448)
-    f.pleats('SariPleats', 0.02, top + 0.004, hem + 0.004, 0.085, 0.20, n=8, depth=0.011, rows=90, cols=120, gap=0.006, **{**silk, 'butti': None}).px = (320, 448)
+    s = f.skirt('Sari', top, hem, ease=0.007, flare=0.045, fold=0.012, folds=9, **silk)
+    s.px = (704, 448)
+    s.soft = dict(kind='skirt', cols=8, links=3, spans=[(0.22, 1)])
+    s = f.pleats('SariPleats', 0.02, top + 0.004, hem + 0.004, 0.085, 0.20, n=8, depth=0.011, rows=90, cols=120, gap=0.006, **{**silk, 'butti': None})
+    s.px, s.follow = (320, 448), 'Sari'
     # The pallu: tucked in at the right of the waist, up across the breast,
     # over the left shoulder and down the back.
     srf = f.surfaces()
@@ -448,6 +532,7 @@ def dress_sita(f):
                 widths=[0.22, 0.42, 0.56, 0.48, 0.30, 0.27, 0.42, 0.62, 0.76, 0.84], gap=0.006, frames=40, bend=0.12, base=yellow, gold=GOLDTHREAD, second=(maroon, 0.16),
                 bottom=[(0.006, 0.010, 'solid'), (0.026, 0.050, 'paisley'), (0.086, 0.030, 'temple'), (0.13, 0.008, 'solid')], sides=[(0.0, 0.004, 'solid'), (0.007, 0.018, 'vine'), (0.028, 0.003, 'solid')], dirt=0.25)
     s.px = (192, 960)
+    s.soft = dict(kind='shawl', cols=2, links=4, spans=[(0.62, 1)])
     f.log('jewels')
     rg.tikka(f)
     rg.earrings(f, 'jhumka')
@@ -457,9 +542,10 @@ def dress_sita(f):
     rg.anklets(f, t=0.93, r=0.0028)
     f.log('hair')
     sheets(f, '#0b0705', '#22140d', '#0b0705', '#22140d', density=95)
-    combed(f, fine=520, front=0.054)
+    combed(f, fine=1300, front=0.0665, arch=True)
     nape = B.h(0, 0.172, -0.052)
     plait(f, nape, length=0.56)
+    brows(f, thick=0.0017, count=125, length=0.0066)
     jasmine(f, nape + [0, 0.006, 0.0], (0, 0.75, -0.65), r=0.024, n=16)
 
 
@@ -473,10 +559,10 @@ def sita_marks(body, col, rough, rel, N, P):
     return mix(col, srgb('#9c1616'), p * 0.9), rough
 
 
-def long_cap(front=0.058, parted=False):
+def long_cap(front=0.058, parted=False, arch=False):
     def fn(body, rel, N):
         x = np.abs(rel[..., 0])
-        e = hairline(rel, front) + 0.0030 * noise(rel.shape[:2], rel.shape[0] / 220, 6, 2)
+        e = hairline(rel, front, arch) + 0.0030 * noise(rel.shape[:2], rel.shape[0] / 220, 6, 2)
         part = 1 - parted * smooth(0.0016, 0.0008, x) * (rel[..., 1] < 0.075) * (rel[..., 2] > 0.04) * 0.9
         return smooth(-0.003, 0.009, e) * smooth(-0.075, -0.05, rel[..., 2]) * part
     return fn
@@ -519,8 +605,9 @@ def dress_ravana(f):
     f.smith.tube(P, r, 'Spine2', seg=5, closed=True, color=c, W=W)
     f.log('hair')
     sheets(f, '#060507', '#1c1a22', '#060507', '#1c1a22', density=80)
-    mane(f, count=460, length=0.27, width=0.030, curl=0.16)
+    mane(f, count=720, length=0.27, width=0.021, curl=0.14)
     beard(f, count=0, moustache=0.075, curl=0.85)
+    brows(f, thick=0.0052, count=230, length=0.0120)
 
 
 # -- Rākṣasas -----------------------------------------------------------------------------------
@@ -576,8 +663,9 @@ def dress_guard(f):
     rg.earrings(f, 'kundala', RUBY, r=0.018)
     f.log('hair')
     sheets(f, '#080605', '#2a1a12', '#080605', '#2a1a12', density=66)
-    mane(f, count=300, length=0.20, width=0.030, curl=0.2)
-    beard(f, count=900, length=0.070, width=0.011, point=0.6, moustache=0.050, curl=-0.1)
+    mane(f, count=560, length=0.20, width=0.021, curl=0.16)
+    beard(f, count=1900, length=0.066, width=0.0078, point=0.5, moustache=0.046, curl=-0.1)
+    brows(f, thick=0.0062, count=260, length=0.0130, wild=0.08)
 
 
 def dress_rakshasi(f):
@@ -588,8 +676,11 @@ def dress_rakshasi(f):
     f.shell('Blouse', f.torso_phi(lerp(J['Spine1'], J['Spine2'], 0.45)[2], neck_r=0.085, neck_drop=0.10, sleeve=0.32, back_drop=0.08), off=0.0045, px=(512, 192), relax=10,
             base='#1d2c4e', gold='#b88a48', bottom=[(0.0, 0.010, 'solid'), (0.014, 0.020, 'temple')], butti='flower', butti_gap=0.040, butti_size=0.012)
     rag = dict(base='#3a1230', gold='#b88a48', bottom=[(0.0, 0.010, 'solid'), (0.016, 0.040, 'diamond'), (0.062, 0.007, 'solid')], butti='flower', butti_gap=0.08, butti_size=0.02, dirt=0.5)
-    f.skirt('Skirt', top, hem, ease=0.007, flare=0.06, fold=0.016, folds=9, **rag).px = (704, 384)
-    f.pleats('SkirtPleats', 0.0, top + 0.004, hem + 0.01, 0.085, 0.18, n=6, depth=0.012, rows=80, cols=96, **{**rag, 'butti': None}).px = (256, 384)
+    s = f.skirt('Skirt', top, hem, ease=0.007, flare=0.06, fold=0.016, folds=9, **rag)
+    s.px = (704, 384)
+    s.soft = dict(kind='skirt', cols=8, links=3, spans=[(0.22, 1)])
+    s = f.pleats('SkirtPleats', 0.0, top + 0.004, hem + 0.01, 0.085, 0.18, n=6, depth=0.012, rows=80, cols=96, **{**rag, 'butti': None})
+    s.px, s.follow = (256, 384), 'Skirt'
     f.sash('Sash', top - 0.030, top + 0.034, thick=0.012, base='#8a5a1a', gold='#d0a050', bottom=[(0.004, 0.008, 'solid')], top=[(0.004, 0.008, 'solid')]).px = (640, 96)
     f.log('jewels')
     srf = f.surfaces()
@@ -605,8 +696,9 @@ def dress_rakshasi(f):
     rg.fangs(f, length=0.006, r=0.0018)
     f.log('hair')
     sheets(f, '#0a0608', '#3a1c28', '#0a0608', '#3a1c28', density=64)
-    mane(f, count=520, length=0.40, width=0.034, curl=0.16, zmax=0.09, layer=0.024)
-    combed(f, count=300, front=0.056, length=0.14, gather=(0, 0.20, -0.02), fine=300)
+    mane(f, count=800, length=0.40, width=0.023, curl=0.12, zmax=0.09, layer=0.024)
+    combed(f, count=460, front=0.056, length=0.14, gather=(0, 0.20, -0.02), fine=700)
+    brows(f, thick=0.0030, count=170, length=0.0095)
 
 
 # -- the vānaras and the bear ------------------------------------------------------------------
@@ -618,49 +710,69 @@ def dress_angada(f):
     f.log('dhoti')
     dhoti(f, silk, GOLDTHREAD, '#d9a02c', knee - 0.04, fan=0.09, plate=0.062, gem=EMERALD, sash_look=dict(gold='#0f5a3a'))
     f.log('gold')
-    rg.crown(f, height=0.80, gems=(EMERALD, RUBY), front=EMERALD, plates=5, plate_h=0.060)
+    rg.crown(f, height=0.52, gems=(EMERALD, RUBY), front=EMERALD, plates=3, plate_h=0.066)
     rg.earrings(f, 'kundala', EMERALD, r=0.015)
     rg.collar_plate(f, 0.045, width=0.018, gems=(EMERALD, RUBY), leaves=7, leaf_h=0.024)
     rg.garland(f, 0.15, r=0.0045, half=0.082, pendant=EMERALD, color=PEARL, every=5, alt=GOLD, pend_h=0.036)
     rg.armlet(f, gem=EMERALD, width=0.022, h=0.05)
     rg.cuffs(f, gem=EMERALD, width=0.040)
     f.log('hair')
-    sheets(f, '#5a3410', '#d09a4a', '#b98a4a', '#e4c48a')
-    mane(f, count=360, length=0.17, curl=0.14)
-    whiskers(f, count=260, length=0.034)
+    sheets(f, '#4a2c10', '#b98a48', '#9a7a48', '#dcc090')
+    mane(f, count=520, length=0.15, curl=0.16)
+    whiskers(f, count=420, length=0.022, chin=False)
+    brows(f, thick=0.0034, count=170, length=0.0095)
 
 
 def bear(B):
-    """A bear king: a long deep muzzle, small eyes under a heavy brow."""
+    """A bear king: a long deep muzzle, small eyes set close under a sloping brow."""
     L = B.rel(B.lips)
-    push(B, L + (0, 0.0, 0.010), (0.034, 0.050, 0.030), (0, -0.036, 0.002))
-    push(B, L + (0, -0.02, 0.026), (0.022, 0.034, 0.014), (0, -0.020, 0.004))
-    push(B, (0, -0.045, -0.034), (0.019, 0.026, 0.014), (0, -0.004, 0.004))
-    scale_about(B, (0, -0.045, -0.040), (0.024, 0.034, 0.016), (1.45, 1, 1.0))
-    push(B, (0, -0.03, -0.004), (0.018, 0.022, 0.020), (0, -0.007, 0))
+    # The human nose goes back into the face before the muzzle comes out.
+    push(B, (0, -0.050, -0.038), (0.020, 0.030, 0.015), (0, 0.016, 0.002))
+    scale_about(B, (0, -0.030, -0.036), (0.026, 0.040, 0.018), (0.72, 1, 1))
+    push(B, (0, -0.035, -0.012), (0.018, 0.030, 0.018), (0, -0.007, -0.002))
+    # Out in two stages, the second narrower: a cone with a blunt end.
+    push(B, (0, -0.035, -0.052), (0.040, 0.080, 0.034), (0, -0.030, 0.002))
+    push(B, (0, -0.070, -0.052), (0.034, 0.070, 0.031), (0, -0.026, 0.003))
+    for d in (-1, 1):                                # a broad blunt end, not a point
+        push(B, (d * 0.020, -0.095, -0.050), (0.018, 0.035, 0.026), (d * 0.0085, -0.004, 0))
+    push(B, (0, -0.095, -0.036), (0.026, 0.035, 0.012), (0, -0.002, 0.005))
+    push(B, (0, -0.100, L[2] - 0.004), (0.030, 0.050, 0.014), (0, 0.006, 0.004))     # the lower jaw set back
+    push(B, (0, -0.030, 0.050), (0.050, 0.05, 0.030), (0, 0.006, 0.004))             # the brow slopes away
     for d in (-1, 1):
-        push(B, (d * 0.028, -0.03, 0.021), (0.024, 0.026, 0.009), (0, -0.007, -0.0015))
-        push(B, (d * 0.058, 0.01, -0.045), (0.024, 0.04, 0.035), (d * 0.010, 0, 0))
+        push(B, (d * 0.030, -0.03, 0.022), (0.024, 0.026, 0.010), (0, -0.0040, 0.0020))
+        push(B, (d * 0.062, 0.020, -0.050), (0.028, 0.045, 0.040), (d * 0.016, 0, 0))   # heavy cheeks
+        push(B, (d * 0.060, 0.050, 0.030), (0.030, 0.050, 0.040), (d * 0.010, 0, 0))
+        scale_about(B, tuple(B.rel(B.eyes[d][0])), (0.020, 0.05, 0.016), (0.88, 0.94, 0.90))
         # The human ears go; a bear's sit high.
         e = B.rel(B.ear[d])
         w = smooth(0.0, 0.010, (B.rel(B.V)[:, 0] - (e[0] - d * 0.012)) * d) * blob(B.rel(B.V), e, (0.03, 0.035, 0.05))
         B.V[:, 0] -= w * (B.V[:, 0] - (B.O[0] + (e[0] - d * 0.012) * B.s)) * 0.8
 
 
+def muzzle(B):
+    """The tip of the muzzle: (point between lip and nose, in head units)."""
+    h = B.surface.ray(B.h(0, -0.4, -0.046), (0, 1, 0), 0.8)
+    return B.rel(h[0])
+
+
 def bare_bear(body, P, N, rel, face):
     L = body.rel(body.lips)
-    nose = blob(rel, (0, -0.072, -0.036), (0.017, 0.020, 0.011))
-    lips = blob(rel, L + (0, -0.03, 0), (0.030, 0.03, 0.006))
+    nose = blob(rel, muzzle(body) + (0, 0, 0.004), (0.017, 0.020, 0.012))
+    lips = blob(rel, L + (0, 0, 0), (0.034, 0.05, 0.0045))
     b = np.maximum(smooth(0.35, 0.7, nose), smooth(0.4, 0.8, lips))
     for d in (-1, 1):
-        b = np.maximum(b, smooth(0.016, 0.012, np.linalg.norm(P - body.eyes[d][0], axis=-1) / body.s))
+        b = np.maximum(b, smooth(0.013, 0.010, np.linalg.norm(P - body.eyes[d][0], axis=-1) / body.s))
     return np.maximum(b, 0.8 * bare_vanara(body, P, N, rel, face * 0) * (P[..., 2] < body.heads['Spine2'][2] + 9) * (np.abs(P[..., 0]) > 0.3))
 
 
 def bear_nose(body, col, rough, rel, N, P):
-    m = smooth(0.35, 0.65, blob(rel, (0, -0.074, -0.034), (0.017, 0.020, 0.011)))
-    pale = blob(rel, body.rel(body.lips) + (0, -0.02, 0.014), (0.036, 0.06, 0.034)) * smooth(0.01, -0.03, rel[..., 1])
-    col = mix(col, col * 0.4 + srgb('#a8886a') * 0.55, pale * 0.75)
+    M = muzzle(body)
+    m = smooth(0.35, 0.65, blob(rel, M + (0, 0, 0.004), (0.015, 0.018, 0.010)))
+    # A line from the nose to the lip, dark lips, and a pale muzzle.
+    m = np.maximum(m, smooth(0.0022, 0.0010, np.abs(rel[..., 0])) * smooth(M[1] + 0.03, M[1] + 0.01, rel[..., 1]) * (rel[..., 2] < M[2]) * (rel[..., 2] > body.rel(body.lips)[2]))
+    m = np.maximum(m, 0.8 * smooth(0.45, 0.8, blob(rel, body.rel(body.lips), (0.036, 0.06, 0.0045))))
+    pale = np.clip(1.5 * blob(rel, (0, -0.075, -0.052), (0.040, 0.050, 0.036)), 0, 1)
+    col = mix(col, col * 0.5 + srgb('#8a6a4e') * 0.45, pale * 0.6)
     chest = blob(P - np.array([0, body.heads['Neck'][1] - 0.1, body.heads['Neck'][2] - 0.16]), (0, 0, 0), (0.13, 0.25, 0.035)) * (N[..., 1] < 0)
     col = mix(col, srgb('#d8c49a'), np.clip(chest * 1.3, 0, 0.8))
     return mix(col, np.array([0.012, 0.010, 0.010]), m), rough * (1 - 0.5 * m)
@@ -683,34 +795,82 @@ def dress_jambavan(f):
     ring, _ = rg.head_ring(f, 0.055, 40, 0.012 * B.s, 0.10)
     f.smith.sweep(ring, [(-0.002, -0.008), (0.004, -0.007), (0.0025, 0), (0.004, 0.007), (-0.002, 0.008)], 'Head')
     f.smith.leaf(ring[0] + np.array([0, -0.004, -0.006]), (0, -1, 0.1), 0.036, 0.058, 'Head', gem=RUBY)
-    # Round furred ears, high on the head.
-    dark, inner = matte('#33221a'), matte('#7a5442')
-    for d in (-1, 1):
-        h = B.surface.ray(B.h(d * 0.02, 0.07, 0.03), unit(np.array([d * 0.78, 0.0, 0.62])), 0.3)
-        c = h[0] + unit(np.array([d * 0.7, 0, 0.7])) * 0.012 * B.s
+    # Round ears, high on the head: a cup of skin, furred at the back and rim.
+    def ears():
+        k = f.hk * 256
+        t = noise((k, k), 10, 5, 3)[..., None]
+        f.hair_sheet[:k, :k // 2, :3] = srgb('#6a4a3c') * (1 + 0.2 * t[:, :k // 2])
+        f.hair_sheet[:k, k // 2:k, :3] = srgb('#2a1c14') * (1 + 0.25 * t[:, k // 2:])
+        f.hair_sheet[:k, :k, 3] = 1
         from jewel import frame_of
-        R = frame_of(unit(np.array([d * 0.25, -1.0, 0.15])))
-        f.smith.ball(c, 0.030 * B.s, 'Head', dark, rings=8, segs=14, scale=(1, 1, 0.45), R=R)
-        f.smith.ball(c + unit(np.array([d * 0.25, -1.0, 0.15])) * 0.008 * B.s, 0.020 * B.s, 'Head', inner, rings=6, segs=12, scale=(1, 1, 0.45), R=R)
-        P = c + (np.stack([np.cos(np.linspace(0, 6.28, 46)), np.sin(np.linspace(0, 6.28, 46)), 0 * np.arange(46)], 1) @ R) * 0.026 * B.s
-        grow(f, P, unit(P - c), lambda p, n, t, c=c: unit(p - c), 0.022, 0.012, FUR, segs=2, lift=0.2, gravity=0, gap=0.0, W=lambda P3: hang(f, P3), jitter=0.3)
+        for d in (-1, 1):
+            h = B.surface.ray(B.h(d * 0.02, 0.07, 0.03), unit(np.array([d * 0.80, 0.0, 0.60])), 0.3)
+            face = unit(np.array([d * 0.30, -1.0, 0.10]))
+            R = frame_of(face)                       # x across, y up, z forward
+            c = h[0] + unit(np.array([d * 0.7, 0, 0.7])) * 0.011 * B.s
+            n, m = 9, 25
+            q, a = np.meshgrid(np.linspace(0, 1, n), np.linspace(0, 2 * np.pi, m), indexing='ij')
+            rad = 0.031 * B.s
+            for side in (0, 1):                      # the cup, then its back
+                x, y = q * np.cos(a) * rad * 0.95, q * np.sin(a) * rad
+                z = (q ** 2 * 0.40 - 0.42 - 0.10 * side) * rad + (0.02 if not side else 0) * rad
+                V = c + np.stack([x, y, z], -1).reshape(-1, 3) @ R
+                N = np.stack([-x * 0.5, -y * 0.5, np.full_like(x, rad)], -1).reshape(-1, 3) @ R * (1 - 2 * side)
+                uv = np.stack([(0.0625 + 0.05 * q * np.cos(a)) + 0.125 * side, 0.125 + 0.10 * q * np.sin(a)], -1).reshape(-1, 2)
+                i = (np.arange(n - 1)[:, None] * m + np.arange(m - 1)[None]).ravel()
+                F = np.concatenate([np.stack([i, i + m, i + m + 1], 1), np.stack([i, i + m + 1, i + 1], 1)])
+                f.groom.push(V, uv, unit(N), F, hang(f, V))
+            rng = f.groom.rng
+            A = rng.uniform(0, 2 * np.pi, 260)
+            Q = np.sqrt(rng.uniform(0.35, 1, 260))
+            loc = np.stack([Q * np.cos(A) * 0.95, Q * np.sin(A), Q ** 2 * 0.40 - 0.54], 1) * rad
+            out = np.stack([np.cos(A) * Q, np.sin(A) * Q, -1.25 + Q * 0.9], 1)
+            grow(f, c + loc @ R, unit(out @ R), lambda p, nn, u, o=unit(out @ R + np.array([0, 0, 0.35])): o, 0.017, 0.0075, FUR, segs=2, lift=0.1, gravity=0, gap=0.0, W=lambda P3: hang(f, P3), jitter=0.22)
+            Q = rng.uniform(0.55, 0.95, 60)          # wisps before the cup
+            A = rng.uniform(0, 2 * np.pi, 60)
+            loc = np.stack([Q * np.cos(A), Q * np.sin(A), Q ** 2 * 0.40 - 0.40], 1) * rad
+            inn = np.stack([-np.cos(A), -np.sin(A), np.full(60, 0.7)], 1)
+            grow(f, c + loc @ R, unit(inn @ R), lambda p, nn, u, o=unit(inn @ R): o, 0.015, 0.006, FUR, segs=2, lift=0.0, gravity=0, gap=0.0, W=lambda P3: hang(f, P3), jitter=0.25)
+    M = muzzle(B)
+    wet = matte('#0c0908')
+    f.smith.ball(B.h(0, M[1] - 0.001, M[2] + 0.006), 0.0165 * B.s, 'Head', wet, rings=10, segs=18, scale=(1.18, 0.62, 0.78))
+    for d in (-1, 1):
+        f.smith.ball(B.h(d * 0.0095, M[1] - 0.0015, M[2] + 0.003), 0.0070 * B.s, 'Head', wet, rings=7, segs=12, scale=(0.9, 0.95, 0.85))
+        f.smith.ball(B.h(d * 0.0072, M[1] - 0.0078, M[2] + 0.0025), 0.0028 * B.s, 'Head', matte('#000000'), rings=5, segs=8, scale=(1.2, 0.5, 0.8))
     f.log('fur')
-    sheets(f, '#241812', '#6a5644', '#33221a', '#5c4434', grey=0.05)
+    sheets(f, '#33231a', '#8c705a', '#5c4333', '#9a7a60', grey=0.10)
+    f.brows_grown = True
+    ears()
 
     def everywhere(P, N):
         r = B.rel(P)
-        hidden = f.covered([s for s in f.sheets if s.covers])
-        del hidden
-        face = (r[:, 1] < 0.012) & (r[:, 2] > -0.105) & (np.abs(r[:, 0]) < 0.047)
+        # No fur under cloth: it would come through.
+        srf = f.surfaces()
+        under = np.array([r[i, 2] < -0.11 and any(q.ray(P[i] - N[i] * 0.004, N[i], 0.06) for q in srf) for i in range(len(P))])
+        face = (r[:, 1] < 0.012) & (r[:, 2] > -0.105) & (np.abs(r[:, 0]) < 0.052)
         hands = np.zeros(len(P))
         for s in ('Left', 'Right'):
             hands = np.maximum(hands, np.linalg.norm(P - J[s + 'HandMiddle1'], axis=1) < 0.085)
         head = r[:, 2] > -0.11
         low = (P[:, 2] < J['Hips'][2] + 0.10) & (P[:, 2] > knee - 0.03) & (np.abs(P[:, 0]) < 0.33)
-        return (~face) * (1 - hands) * (P[:, 2] > 0.10) * (~low) * (1 + 1.6 * head)
-    tufts(f, 3600, everywhere, length=0.040, width=0.016, lift=0.28)
-    whiskers(f, count=260, length=0.060, width=0.016)
-    beard(f, count=200, length=0.10, width=0.018, moustache=0, hair=(0.0, 0.25, 1.0, 0.75), shape=lambda r: (r[:, 2] < -0.075) * 1.0)
+        return (~face) * (~under) * (1 - hands) * (P[:, 2] > 0.10) * (~low) * (1 + 1.6 * head)
+    tufts(f, 4600, everywhere, length=0.040, width=0.012, lift=0.28)
+
+    def cheeks(P, N):                    # short fur over the face, clear of eyes, nose and lips
+        r = B.rel(P)
+        eye = np.min([np.linalg.norm(P - B.eyes[d][0], axis=1) for d in (-1, 1)], 0) / B.s
+        lip = blob(r, B.rel(B.lips), (0.034, 0.06, 0.007))
+        return (r[:, 1] < 0.03) * (r[:, 2] > -0.12) * (r[:, 2] < 0.07) * (np.abs(r[:, 0]) < 0.075) * (eye > 0.0215) * (lip < 0.4) * (np.linalg.norm(r - M, axis=1) > 0.019)
+    a = f.groom.n
+    P, N, _ = f.groom.roots(2600, cheeks)
+
+    def lie(p, n, t):                    # back from the nose, up over the brow
+        d = p - B.h(0, M[1] - 0.02, M[2])
+        return d - n * (d * n).sum(1, keepdims=True)
+    grow(f, P, N, lie, lerp(0.009, 0.022, smooth(-0.09, 0.0, B.rel(P)[:, 1])), 0.0065, FUR, segs=2, lift=0.16, gravity=0.05, gap=0.001, layer=0.0015, jitter=0.1, center=B.h(0, 0.03, -0.03))
+    f.on_skin = [*f.on_skin, (a, f.groom.n)]
+    whiskers(f, count=420, length=0.060, width=0.012)
+    beard(f, count=320, length=0.10, width=0.013, moustache=0, hair=(0.0, 0.25, 1.0, 0.75), shape=lambda r: (r[:, 2] < -0.075) * 1.0)
 
 
 def rakshasa_ears(B):
@@ -728,31 +888,31 @@ ROLES = {
     # "His body was like a mountain... his face was red like the rising sun."
     'hanuman': dict(
         expression={'browDownLeft': 0.15, 'browDownRight': 0.15, 'mouthSmile': 0.18},
-        shape=both(heroic(), sculpt(1.0), vanara(1.45)), dress=dress_hanuman, skin_size=2048,
+        shape=both(heroic(), sculpt(1.0), noble, vanara(1.55)), dress=dress_hanuman, skin_size=2048, hair_size=2048,
         look=dict(skin='#c98a60', face='#cc7252', face_w=0.75, lips='#a8443a', lips_w=0.5, warm='#c23a28', blush=0.9, kohl=0.6, iris='#8a4a12', brow='#3a1c0a', lash='#140a06',
-                  fur=dict(color='#a4683a', light='#d2a06a', bare=bare_vanara, depth=0.24), marks=[tilak()],
+                  fur=dict(color='#8e5f3a', light='#c39a6c', bare=bare_vanara, depth=0.30), marks=[brow_shade('#2a140a'), tilak()],
                   cap=('#3a1e0c', under_crown(0.052)), rough=0.5),
     ),
     # "She was clad in a single yellow cloth... beautiful, like a diamond covered in dust."
     'sita': dict(
         expression={'browInnerUp': 0.22, 'mouthSmile': 0.22, 'eyeBlinkLeft': 0.06, 'eyeBlinkRight': 0.06},
-        shape=graceful(1.0, 1.0), dress=dress_sita, skin_size=2048,
+        shape=graceful(1.0, 1.0), dress=dress_sita, skin_size=2048, hair_size=2048,
         look=dict(skin='#cf966c', contrast=0.62, reds=0.7, lips='#b03840', lips_w=0.45, warm='#cc5344', blush=1.0, kohl=0.85, shadow=0.35, iris='#c47e3c', brow='#120a06', lash='#080504',
-                  marks=[makeup(), sita_marks], cap=('#0c0806', long_cap(0.054, parted=True)), rough=0.48),
+                  marks=[makeup(), sita_marks], cap=('#0c0806', long_cap(0.0665, parted=True, arch=True)), rough=0.48),
     ),
     # "His complexion was like a dark cloud... robes of gold and crimson."
     'ravana': dict(
         expression={'browDownLeft': 0.55, 'browDownRight': 0.55, 'noseSneerLeft': 0.15, 'noseSneerRight': 0.15, 'mouthSmile': 0.10},
-        shape=both(heroic(0.9, 0.006), sculpt(1.0)), dress=dress_ravana, skin_size=2048,
+        shape=both(heroic(0.9, 0.006), sculpt(1.0), noble), dress=dress_ravana, skin_size=2048, hair_size=2048,
         look=dict(skin='#565b74', reds=0.55, lips='#5a3440', lips_w=0.6, warm='#6a3a4a', blush=0.5, kohl=0.9, iris='#a8501a', brow='#050405', lash='#050405', brow_w=1.7,
-                  marks=[tripundra()], cap=('#0a090c', under_crown(0.050)), rough=0.46),
+                  marks=[brow_shade('#050405', 0.0042, 0.8), tripundra()], cap=('#0a090c', under_crown(0.050)), rough=0.46),
     ),
     # The Rākṣasa guards and Kiṅkaras: "fierce, with terrible forms".
     'guard': dict(
         expression={'browDownLeft': 0.9, 'browDownRight': 0.9, 'noseSneerLeft': 0.6, 'noseSneerRight': 0.6, 'mouthFrown': 0.4},
-        shape=both(heroic(0.9, 0.006), sculpt(1.0), lambda B: rakshasa_ears(B)), dress=dress_guard, skin_size=1024,
+        shape=both(heroic(0.9, 0.006), sculpt(1.0), noble, lambda B: rakshasa_ears(B)), dress=dress_guard, skin_size=1024,
         look=dict(skin='#69705a', reds=0.6, contrast=1.15, lips='#4a3230', lips_w=0.6, warm='#7a3a2a', blush=0.7, kohl=0.9, shadow=1.0, iris='#d8781a', brow='#080605', lash='#080605', brow_w=1.8,
-                  marks=[stubble()], cap=('#0c0908', long_cap(0.062)), rough=0.52),
+                  marks=[brow_shade('#080605', 0.0046, 0.8), stubble(w=0.95)], cap=('#0c0908', long_cap(0.062)), rough=0.52),
     ),
     # The Rākṣasīs who guard Sītā in the grove.
     'rakshasi': dict(
@@ -764,16 +924,16 @@ ROLES = {
     # Aṅgada, Vālī's son, the young crown prince who led the search party south.
     'angada': dict(
         expression={'browInnerUp': 0.2, 'mouthSmile': 0.25},
-        shape=both(heroic(0.7, 0.002), sculpt(0.9), vanara(1.25, 1.2)), dress=dress_angada, skin_size=1024,
-        look=dict(skin='#d09a6a', face='#cf8058', face_w=0.7, lips='#a84c3c', lips_w=0.5, warm='#c24a30', blush=0.8, kohl=0.5, iris='#7a5014', brow='#5a3410', lash='#1a0e06',
-                  fur=dict(color='#b98a4a', light='#e4c48a', bare=bare_vanara, depth=0.22), marks=[tilak('#c81a1a')],
+        shape=both(heroic(0.7, 0.002), sculpt(0.9), graceful(0.55, 0.9, 0.0), vanara(0.95, 1.35)), dress=dress_angada, skin_size=1024,
+        look=dict(skin='#c89468', face='#c08a68', face_w=0.8, lips='#a05a4c', lips_w=0.5, warm='#b85a40', blush=0.5, kohl=0.5, iris='#a8762a', brow='#5a3410', lash='#1a0e06',
+                  fur=dict(color='#a8864e', light='#dcc294', bare=bare_vanara, depth=0.26), marks=[brow_shade('#3a200c', 0.0028), tilak('#c81a1a')],
                   cap=('#5a3812', under_crown(0.052)), rough=0.5),
     ),
     # Jāmbavān, king of the bears, oldest of the party, who woke Hanumān to his powers.
     'jambavan': dict(
         expression={'browInnerUp': 0.3},
         shape=both(sculpt(0.6, 0.0), bear), dress=dress_jambavan, skin_size=1024,
-        look=dict(skin='#4a3428', reds=0.5, lips='#241814', lips_w=0.7, warm='#5a3020', blush=0.2, kohl=0.8, iris='#6a3a10', brow='#8a7a68', lash='#0a0806', brow_w=0.4,
-                  fur=dict(color='#3c281d', light='#6a4c36', bare=bare_bear, depth=0.34, grey=0.55), marks=[bear_nose], rough=0.6),
+        look=dict(skin='#6a4c39', reds=0.5, lips='#241814', lips_w=0.7, warm='#5a3020', blush=0.2, kohl=0.8, iris='#8a4a14', sclera=0.35, brow='#8a7a68', lash='#0a0806', brow_w=0.4,
+                  fur=dict(color='#523a29', light='#8c6a4e', bare=bare_bear, depth=0.34, grey=0.62), marks=[bear_nose], rough=0.6),
     ),
 }

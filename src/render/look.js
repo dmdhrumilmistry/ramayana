@@ -22,6 +22,7 @@ export const U = {
   uShadowTint: { value: new THREE.Color() },
   uFire: { value: 0 }, // 0..1, how much of Lanka is burning (reddens the sky)
   uPlayer: { value: new THREE.Vector3() },
+  uHairSun: { value: new THREE.Color(1, 1, 1) }, // the key light, for the shine of hair
   uSeeThrough: { value: 1 }, // 0 in cinematics: foliage stays whole
 };
 
@@ -86,6 +87,7 @@ export function setHour(hour) {
   lighting.keyDir.normalize();
   U.uKeyDir.value.copy(lighting.keyDir);
   lighting.keyColor.setRGB(...sun).multiplyScalar(lerp(1, 0.55, night));
+  U.uHairSun.value.copy(lighting.keyColor).multiplyScalar(0.9);
   lighting.ambient = lerp(a.amb, b.amb, t);
   lighting.hemiSky.setRGB(...top).lerp(new THREE.Color(...hor), 0.5).multiplyScalar(1.4);
   lighting.hemiGround.setRGB(...sh).multiplyScalar(0.8);

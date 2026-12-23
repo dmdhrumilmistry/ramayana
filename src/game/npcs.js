@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { Character } from '../player/character.js';
 import { heightAt } from '../world/terrain.js';
+import { assets } from '../world/assets.js';
 import { clamp, damp, angleDelta, smoothstep } from '../core/math.js';
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
@@ -35,11 +36,15 @@ export class Npc {
     this.down = 0;
     this.clip = opts.clip ?? null; // a held clip name: sit, cry, look, fight, talk, bow
     this.t = Math.random() * 10;
+    this.ground = (x, z, y) => this.groundY(x, z, y);
+    this.watch = opts.watch ?? null; // a point or an Npc to look at, else whoever comes near
+    this._eye = new THREE.Vector3();
     this.sees = 0;
     this.name = opts.name ?? null; // shown in conversation
     this.talk = opts.talk ?? null; // () => script, for "F  Talk to …"
     if (opts.at) this.place(opts.at, opts.yaw ?? 0);
     if (this.char.tail) game.scene.add(this.char.tail.mesh);
+    this.rock = opts.rock ? 1 : 0; // he sits on a boulder, set under him once he is down
   }
 
   place(p, yaw = 0) {
@@ -49,8 +54,34 @@ export class Npc {
     this.vel.set(0, 0, 0);
   }
 
+  /** A boulder of the height he sits at. */
+  setRock() {
+    const g = assets.nature.get('rock1'), b = (g.computeBoundingBox(), g.boundingBox);
+    const hips = this.char.bones.Hips.getWorldPosition(new THREE.Vector3());
+    const m = (this.rock = new THREE.Mesh(g, this.game.mats.rock));
+    // It stands behind his knees and goes down into the slope at every corner.
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), wide = 0.56 * this.scale, deep = 0.46 * this.scale;
+    const x = hips.x - fx * (deep - 0.14 * this.scale), z = hips.z - fz * (deep - 0.14 * this.scale), top = hips.y - 0.085 * this.scale;
+    let foot = top - 0.4;
+    for (const a of [-1, 1]) for (const d of [-1, 1]) foot = Math.min(foot, heightAt(x + fz * wide * a + fx * deep * d, z - fx * wide * a + fz * deep * d));
+    m.scale.set(wide / b.max.x, ((top - foot) * 1.7 + 0.2) / (b.max.y - b.min.y), deep / b.max.z);
+    m.position.set(x, top - b.max.y * m.scale.y, z);
+    m.rotation.y = this.yaw;
+    m.castShadow = m.receiveShadow = true;
+    this.game.scene.add(m);
+  }
+
   groundY(x, z, y) {
     return Math.max(heightAt(x, z), this.game.world.collider.floorAt(x, z, y));
+  }
+
+  /** Whom he looks at: someone named, the one he hunts, or Hanumān if he sees him. */
+  gazeAt(ctx) {
+    if (this.watch) return this.watch.isVector3 ? this.watch : this.watch.char.bones.Head.getWorldPosition(this._eye);
+    if (!ctx.player || this.clip === 'cry' || this.behave === 'patrol') return null;
+    const d = this.pos.distanceTo(ctx.player);
+    if (this.behave !== 'chase' && d > (this.talk || ctx.talkTo === this ? 14 : 5)) return null;
+    return this._eye.copy(ctx.player).setY(ctx.player.y + 1.65 * ctx.playerSize);
   }
 
   walkTo(p, speed = this.speed) { this.behave = 'walkTo'; this.goal = p.clone(); this.speed = speed; }
@@ -58,10 +89,12 @@ export class Npc {
   /** Knock the body flying from a blow at `from`. */
   fling(from, power = 1) {
     _v.subVectors(this.pos, from).setY(0).normalize();
-    this.vel.set(_v.x * 22 * power, 9 + 8 * power, _v.z * 22 * power);
+    this.vel.set(_v.x * 13 * power, 3.5 + 4.5 * power, _v.z * 13 * power);
     this.behave = 'flung';
     this.hp -= 1;
     this.down = 0;
+    this.lain = 0;
+    this.char.fall(this.vel);
   }
 
   update(dt, ctx) {
@@ -91,49 +124,59 @@ export class Npc {
         if (this.goal && steer(this.goal, this.speed) < 0.8) { this.behave = 'idle'; this.goal = null; }
         break;
       case 'chase': {
+        if ((this.rest = Math.max(0, (this.rest ?? 0) - dt)) > 0) break; // still finding his feet
         const P = ctx.player;
         const d = this.pos.distanceTo(P);
         if (d > 3.2 * Math.max(1, ctx.playerSize * 0.6)) steer(P, this.speed);
         else this.yaw += angleDelta(this.yaw, Math.atan2(P.x - this.pos.x, P.z - this.pos.z)) * Math.min(1, dt * 6);
         break;
       }
-      case 'flung': {
-        this.vel.y -= 23 * dt;
-        this.pos.addScaledVector(this.vel, dt);
-        const g = this.groundY(this.pos.x, this.pos.z, this.pos.y + 1);
-        if (this.pos.y <= g && this.vel.y < 0) {
-          this.pos.y = g;
-          this.vel.multiplyScalar(0.3);
-          if (this.vel.length() < 2) this.behave = this.hp > 0 ? 'chase' : 'down';
+      case 'flung': case 'down': {
+        const R = c.ragdoll;
+        if (R) {
+          R.update(dt, this.ground, this.game.world.collider);
+          const h = R.pt.hips.p;
+          this.pos.set(h.x, this.groundY(h.x, h.z, h.y + 0.6), h.z);
+          // He lies a while; then he gets up, or does not.
+          if (R.touched > 0.05) this.lain += dt;
+        } else this.lain = 9;
+        if (this.behave === 'down') this.down += dt;
+        else if (this.lain > (this.hp > 0 ? 1.4 : 0.8)) {
+          if (this.hp > 0) {
+            this.behave = 'chase';
+            if (R) { this.yaw = R.yaw(); c.rise(); this.rest = 0.9; }
+          } else this.behave = 'down';
         }
         break;
       }
-      case 'down':
-        this.down += dt;
-        break;
     }
-    if (this.behave !== 'flung') this.pos.y = damp(this.pos.y, this.groundY(this.pos.x, this.pos.z, this.pos.y + 1.5), 14, dt);
+    const fallen = this.behave === 'flung' || this.behave === 'down';
+    if (!fallen) this.pos.y = damp(this.pos.y, this.groundY(this.pos.x, this.pos.z, this.pos.y + 1.5), 14, dt);
 
     // Clip weights.
     const W = {};
-    if (this.behave === 'flung' || this.behave === 'down') W.fall = 1;
-    else if (speed > 2.6) W.run = 1;
+    // Each step as long as the ground it covers, so that no foot skates.
+    const own = c.gait, w = c.root.scale.x;
+    if (c.actions.run) c.actions.run.timeScale = clamp(speed / (own.run * w), 0.7, 1.7);
+    if (c.actions.walk) c.actions.walk.timeScale = clamp(speed / (own.walk * w), 0.6, 1.8);
+    if (speed > 2.6) W.run = 1;
     else if (speed > 0.2) W.walk = 1;
     else if (this.clip && c.actions[this.clip]) W[this.clip] = 1;
     else W.idle = 1;
-    if (!c.actions.fall && W.fall) W.idle = 1;
     c.setWeights(W, dt, 6);
-    c.pose.fall = damp(c.pose.fall, this.behave === 'flung' ? 1 : 0, 8, dt);
     c.pose.sit = damp(c.pose.sit, this.clip === 'sit' && !c.actions.sit && speed < 0.2 ? 1 : 0, 4, dt);
     this.root.position.copy(this.pos);
-    this.root.rotation.set(this.behave === 'down' ? -Math.min(1.5, this.down * 4) : 0, this.yaw, 0);
+    this.root.rotation.set(0, this.yaw, 0);
+    let sink = 0;
     if (this.behave === 'down' && this.down > 4) {
       // The fallen sink away.
-      this.root.position.y -= (this.down - 4) * 0.5;
+      sink = (this.down - 4) * 0.35;
       if (this.down > 7) this.alive = false;
     }
+    const sitting = this.clip === 'sit' || this.clip === 'cry';
     _w.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-    c.update(dt, { fwd: _w, right: _v.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), toAnchor: null, time: this.t });
+    c.update(dt, { fwd: _w, right: _v.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), toAnchor: null, time: this.t, sink, planted: fallen ? 0 : 1, seated: sitting, lean: fallen || sitting ? 0 : 0.8, ground: this.ground, gaze: this.gazeAt(ctx) });
+    if (this.rock === 1 && sitting && c.actions.sit?.getEffectiveWeight() > 0.98) this.setRock();
     if (c.tail) {
       const hips = c.bones.Hips;
       const root = hips ? hips.getWorldPosition(_v) : _v.copy(this.pos).setY(this.pos.y + 0.95 * this.scale);
@@ -190,11 +233,12 @@ export class Cast {
     if (i >= 0) this.list.splice(i, 1);
     this.group.remove(n.root);
     if (n.char.tail) this.game.scene.remove(n.char.tail.mesh);
+    if (n.rock?.isMesh) this.game.scene.remove(n.rock);
     n.char.dispose();
   }
 
   clear() {
-    for (const n of this.list) { this.group.remove(n.root); if (n.char.tail) this.game.scene.remove(n.char.tail.mesh); n.char.dispose(); }
+    for (const n of this.list) { this.group.remove(n.root); if (n.char.tail) this.game.scene.remove(n.char.tail.mesh); if (n.rock?.isMesh) this.game.scene.remove(n.rock); n.char.dispose(); }
     this.list.length = 0;
   }
 

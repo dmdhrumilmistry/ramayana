@@ -14,13 +14,22 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { paint } from '../render/paint.js';
 import { assets } from '../world/assets.js';
 import { clamp, damp, smoothstep, lerp } from '../core/math.js';
+import { Soft } from './soft.js';
+import { Body, gait, shift } from './body.js';
+import { Ragdoll, restPose } from './ragdoll.js';
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map();
 
 export function loadGLB(url) {
-  if (!cache.has(url)) cache.set(url, loader.loadAsync(url));
+  if (!cache.has(url)) {
+    cache.set(url, loader.loadAsync(url).then((g) => {
+      // The bones of cloth and hair are the game's to move, not the clips'.
+      for (const c of g.animations) c.tracks = c.tracks.filter((t) => !t.name.startsWith('soft'));
+      return g;
+    }));
+  }
   return cache.get(url);
 }
 
@@ -102,7 +111,7 @@ function bindHeight(bones) {
 
 const FINISH = {
   Skin: { skin: true },
-  Eyes: { eyes: true },
+  Eyes: { eyes: true }, // shaded by the lids
   Hair: { hair: true },
 };
 const PAINTED = new WeakMap(); // source material -> painted clone
@@ -114,7 +123,7 @@ function finish(root) {
     const m = o.material;
     if (!PAINTED.has(m)) {
       const nm = m.clone();
-      if (m.name === 'Hair') { nm.alphaTest = 0.4; nm.transparent = false; nm.side = THREE.DoubleSide; nm.depthWrite = true; nm.alphaToCoverage = true; }
+      if (m.name === 'Hair') { nm.roughness = 0.85; nm.alphaTest = 0.4; nm.transparent = false; nm.side = THREE.DoubleSide; nm.depthWrite = true; nm.alphaToCoverage = true; }
       if (m.name === 'Eyes') { nm.roughness = 0.08; nm.envMapIntensity = 2.2; }
       if (m.name === 'Gold') nm.envMapIntensity = 2.4;
       for (const t of [nm.map, nm.normalMap]) if (t) t.anisotropy = 4;
@@ -319,10 +328,16 @@ export class Character {
     this.bones = boneMap(model);
     model.updateMatrixWorld(true);
     this.baseHeight = bindHeight(this.bones);
+    let chains = null;
+    model.traverse((o) => { if (o.userData.soft) chains = JSON.parse(o.userData.soft); });
     // Normalise to a target height so every export lines up.
     const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9 }[kind] ?? 1.7);
     this.unit = target / this.baseHeight;
+    this.soft = chains ? new Soft(chains, this.bones, model) : null; // measured before the figure is scaled
     model.scale.setScalar(this.unit);
+    this.restPose = restPose(this);
+    this.body = new Body(this);
+    this.clipPose = Object.entries(this.bones).filter(([n]) => !n.startsWith('soft')).map(([, b]) => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
     finish(model);
     // Level of detail: the full figure near by, one plain mesh far off.
     this.near = [];
@@ -371,6 +386,7 @@ export class Character {
         this.actions[k] = a;
       }
     }
+    this.gait = gait(this); // metres a second of its walk and run
     this.weights = {};
     this.ornaments = [];
     this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0 };
@@ -549,11 +565,66 @@ export class Character {
     }
   }
 
+  /** Lose his footing: thrown at `vel`, he falls as a body falls. */
+  fall(vel) {
+    this.root.updateMatrixWorld(true);
+    this.ragdoll = new Ragdoll(this, vel, this.root.scale.x);
+    return this.ragdoll;
+  }
+
+  /** Get up from where he lies: the clips take over from the fallen pose. */
+  rise(time = 0.8) {
+    const from = new Map();
+    for (const [n, b] of Object.entries(this.bones)) if (!n.startsWith('soft')) from.set(b, b.quaternion.clone());
+    this.rising = { from, hips: this.bones.Hips.getWorldPosition(new THREE.Vector3()), t: 0, time };
+    this.ragdoll = null;
+  }
+
+  /**
+   * ctx: fwd, right, toAnchor, time; planted (0..1) and ground(x, z, y) to
+   * stand on it; gaze, a point to look at; lean (0..1) how far weight tells.
+   */
   update(dt, ctx) {
-    this.mixer.update(dt);
-    this.model.updateMatrixWorld(true);
-    this.applyPoses(ctx);
-    this.animateFace(dt, (ctx.talking ?? this.talking) || (this.weights.talk ?? 0) > 0.4);
+    const scale = this.root.scale.x, near = this.lodLevel <= 0;
+    if (this.ragdoll) {
+      this.model.rotation.set(0, 0, 0);
+      this.root.updateMatrixWorld(true);
+      this.ragdoll.pose(ctx.sink ?? 0);
+      this.face.blink = damp(this.face.blink, 1, 6, dt);
+    } else {
+      this.body.weigh(dt, this.root.position, this.root.rotation.y, scale, ctx.lean ?? ctx.planted ?? 0);
+      // The mixer writes a bone only when its clip moves it, so what was
+      // laid over the last frame has to be taken off first.
+      for (const k of this.clipPose) { k.b.quaternion.copy(k.q); k.b.position.copy(k.p); }
+      this.mixer.update(dt);
+      for (const k of this.clipPose) { k.q.copy(k.b.quaternion); k.p.copy(k.b.position); }
+      this.root.updateMatrixWorld(true);
+      this.applyPoses(ctx);
+      if (this.lodLevel < 2) {
+        this.body.stand(dt, scale, ctx.planted ?? 0, ctx.ground, ctx.seated);
+        this.body.look(dt, ctx.gaze ?? null, near);
+      }
+      if (this.rising) this.riseOn(dt);
+      this.animateFace(dt, (ctx.talking ?? this.talking) || (this.weights.talk ?? 0) > 0.4);
+    }
+    this.soft?.update(dt, this.unit * scale, this.lodLevel < 2, ctx.planted || this.ragdoll ? this.root.position.y - (ctx.sink ?? 0) : -Infinity);
+  }
+
+  riseOn(dt) {
+    const r = this.rising;
+    r.t += dt / r.time;
+    const k = smoothstep(0, 1, r.t);
+    for (const [b, q] of r.from) b.quaternion.copy(_q0.copy(q).slerp(b.quaternion, k));
+    const H = this.bones.Hips;
+    _v0.setFromMatrixPosition(H.matrixWorld).lerp(r.hips, 1 - k);
+    H.position.copy(H.parent.worldToLocal(_v0));
+    this.root.updateMatrixWorld(true);
+    // He pushes himself up off the ground, not out of it.
+    let low = 0;
+    const y0 = this.root.position.y + 0.07 * this.root.scale.y;
+    for (const n of ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase']) if (this.bones[n]) low = Math.max(low, y0 - (n.endsWith('Base') ? 0.05 * this.root.scale.y : 0) - _v0.setFromMatrixPosition(this.bones[n].matrixWorld).y);
+    if (low > 0) shift(H, _v0.set(0, low, 0));
+    if (r.t >= 1) this.rising = null;
   }
 }
 

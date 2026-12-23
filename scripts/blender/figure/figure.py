@@ -20,6 +20,7 @@ import core  # noqa: E402
 import cloth  # noqa: E402
 import skin  # noqa: E402
 from core import Atlas, Body, Surface, make_image, to_srgb, unit, vertex_normals  # noqa: E402
+from soft import Soft  # noqa: E402
 from groom import Groom  # noqa: E402
 from jewel import Smith  # noqa: E402
 
@@ -62,10 +63,12 @@ class Figure:
             role['shape'](self.body)
             self.body.refresh()
         self.J = self.body.heads
+        self.soft = Soft(self.body)
         self.sheets = []
         self.smith = Smith()
         self.groom = Groom(self.body)
-        self.hair_sheet = np.zeros((1024, 1024, 4))
+        self.hk = role.get('hair_size', 1024) // 1024
+        self.hair_sheet = np.zeros((1024 * self.hk, 1024 * self.hk, 4))
         self.atlas = Atlas(role.get('atlas', 1024))
         T = np.concatenate([self.body.tris['Skin']])
         self.colliders = [cloth.collider('body', self.body.V, T)]
@@ -449,6 +452,8 @@ class Figure:
             meshes.append(g)
         self.lash_cards()
         h = self.groom.mesh()
+        for a, b, bind in self.loose_hair:
+            h['W'][a:b] = bind(h['V'][a:b], h['W'][a:b])
         im = make_image('hair_color', np.dstack([to_srgb(self.hair_sheet[..., :3]), self.hair_sheet[..., 3]]))
         mats['hair'] = self.material('Hair', im, alpha=True, rough=0.55)
         h.update(mat='hair', name='Hair')
@@ -458,18 +463,47 @@ class Figure:
         self.log('occlusion')
         self.occlude(meshes)
         self.meshes, self.mats = meshes, mats
+        self.soft.rig(self.arm)
         for d in meshes:
             self.objs[d['name']] = self.to_blender(d, mats[d['mat']])
         self.log('  '.join(f"{d['name']} {len(d['F'])}" for d in meshes))
         self.far(col)
 
     hair_shapes = None
+    loose_hair = ()
+
+    def hangs(self, a, kind, m, k, top, centre, **o):
+        """The hair pushed since groom vertex `a` falls in chains."""
+        g = self.groom
+        V, W = np.concatenate(g.V)[a:], np.concatenate(g.W)[a:]
+        bind = self.soft.fall(V, W, kind, m, k, top, centre, **o)
+        self.loose_hair = [*self.loose_hair, (a, g.n, bind)]
+        return bind
+
+    def dangles(self, since, kind, top, k=1, bind=None):
+        """The jewels made since piece `since` swing from height `top`."""
+        P = self.smith.pieces[since:]
+        nb = len(self.body.bones)
+        W = []
+        for p in P:
+            if p['W'] is None:
+                w = np.zeros((len(p['V']), nb))
+                w[:, self.body.bones.index(p['bone'])] = 1
+                p['W'] = w
+            W.append(np.asarray(p['W']))
+        V, W = np.concatenate([p['V'] for p in P]), np.concatenate(W)
+        if bind is None:
+            c = V[V[:, 2] < top].mean(0)
+            bind = self.soft.fall(V, W, kind, 1, k, top, c)
+        for p in P:
+            p['W'] = bind(p['V'], np.array(p['W'], float))
 
     def covered(self, sheets):
         """Skin vertices hidden well under a garment."""
         B = self.body
         c = np.zeros(len(B.V), bool)
         ids = np.unique(B.tris['Skin'])
+        arm_of = self.arms(B.W)
         for s in sheets:
             srf = s.surface()
             for i in ids:
@@ -482,6 +516,8 @@ class Figure:
                 for i in ids:
                     if not c[i] and arm[i] < 0.3 and min(z[0], z[-1]) < B.V[i, 2] < max(z[0], z[-1]):
                         c[i] = inside(s.P[np.argmin(np.abs(z - B.V[i, 2])), :, :2], B.V[i, :2])
+        # The feet and ankles step out from under any hem.
+        c[(B.V[:, 2] < self.J['LeftFoot'][2] + 0.14) & (arm_of < 0.3)] = False
         # Leave a margin inside every hem.
         F = B.tris['Skin']
         for _ in range(3):
@@ -542,6 +578,9 @@ class Figure:
         t = to_srgb(core.srgb(c))
         tint = t[None, None] * (lum / 0.22)[..., None]
         del sat, h, w
+        # The white of the eye is not white: warm, a little grey, never bright.
+        white = smooth_(0.45, 0.75, lum)[..., None]
+        im = im * (1 - white) + im * np.array([0.90, 0.83, 0.78]) * self.role['look'].get('sclera', 1.0) * white
         return im * (1 - ringed[..., None] * 0.85) + np.clip(tint, 0, 1) * ringed[..., None] * 0.85
 
     def thin(self, F, U, ratio):
@@ -571,7 +610,8 @@ class Figure:
 
     def cloth_mesh(self):
         out = dict(V=[], UV=[], F=[], N=[], W=[])
-        o = 0
+        o, nb = 0, len(self.body.bones)
+        later, done = [], {}
         # Tallest first packs the sheet best; shrink everything until it fits.
         self.sheets.sort(key=lambda s: -s.px[1])
         k = 1.0
@@ -590,19 +630,36 @@ class Figure:
                 continue
             d = cloth.finish(s, self.atlas, s.px)
             rr, cc = d['shape']
-            if s.W is not None:
+            if s.follow:                       # lies on another garment and goes with it
+                W = np.zeros((len(d['V']), nb), np.float32)
+                later.append((o, d['V'], s.follow))
+            elif s.W is not None:
                 W = s.W(d['V'])
             else:
                 W = self.body.weights_at(d['V'])
+                if s.name == 'Shawl':        # below the shoulder it is the chest's, not the arm's
+                    k = [i for i, b in enumerate(self.body.bones) if b.startswith(('LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm'))]
+                    lose = W[:, k] * smooth_(self.J['LeftArm'][2] + 0.05, self.J['LeftArm'][2] - 0.03, d['V'][:, 2])[:, None]
+                    W[:, k] -= lose
+                    W[:, self.body.bones.index('Spine2')] += lose.sum(1)
                 W = W.reshape(rr, cc, -1)
                 m = ('nearest', 'wrap') if s.closed else ('nearest', 'nearest')
                 k = s.blur
                 W = np.stack([ndimage.gaussian_filter(W[..., b], k, mode=m) if W[..., b].any() else W[..., b] for b in range(W.shape[2])], -1).reshape(rr * cc, -1)
+                if s.soft:
+                    W = self.soft.panel(d['V'], d['N'], W, (rr, cc), s.closed, s.soft)
+                done[s.name] = (d['V'], W)
             f = d['F']
             f = np.concatenate([f[:, [0, 1, 2]], f[:, [0, 2, 3]]])
             out['V'].append(d['V']); out['UV'].append(d['UV']); out['N'].append(d['N']); out['F'].append(f + o); out['W'].append(W)
             o += len(d['V'])
         d = {k: np.concatenate(v) for k, v in out.items()}
+        from scipy.spatial import cKDTree
+        for a, P, name in later:
+            V, W = done[name]
+            dist, i = cKDTree(V).query(P, k=4)
+            w = 1 / np.maximum(dist, 1e-4)
+            d['W'][a:a + len(P)] = (W[i] * (w / w.sum(1, keepdims=True))[..., None]).sum(1)
         d.update(mat='cloth', name='Cloth')
         return d
 
@@ -627,15 +684,16 @@ class Figure:
         B = self.body
         S = self.hair_sheet
         for m, (x, y, w), scale in (('Eyebrows', (0, 0, 256), 'brow'), ('Eyelashes', (256, 0, 256), 'lash')):
-            if m not in B.tris:
+            if m not in B.tris or (m == 'Eyebrows' and self.brows_grown):
                 continue
+            x, y, w = x * self.hk, y * self.hk, w * self.hk
             tex = B.textures[m]
             f = tex.shape[0] / w
             t = ndimage.zoom(ndimage.gaussian_filter(tex, (f * 0.35, f * 0.35, 0)), (1 / f, 1 / f, 1), order=1)[:w, :w]
             c = core.srgb(self.role['look'].get(scale, '#140c08'))
             S[y:y + w, x:x + w, :3] = c
             S[y:y + w, x:x + w, 3] = np.clip(t[..., 3] * self.role['look'].get(scale + '_w', 1.25), 0, 1)
-            F, U = B.tris[m], np.clip(B.uvs[m], 0.004, 0.996) * w / 1024 + np.array([x, y]) / 1024
+            F, U = B.tris[m], np.clip(B.uvs[m], 0.004, 0.996) * w / S.shape[0] + np.array([x, y]) / S.shape[0]
             d = self.split(F, U)
             V = B.V[d['src']] + np.array([0, -0.0006, 0])
             N = np.tile([0, -1.0, 0.3], (len(V), 1)) + (V - B.O) * 4
@@ -651,9 +709,8 @@ class Figure:
                     D[start:start + len(src)] = sum(w * B.shapes[s][src] for s, w in v.items() if s in B.shapes)
                 out[k] = D
             # Hair on the jaw and cheeks moves with the skin under it.
-            if self.beard_range:
-                a, b = self.beard_range
-                T = B.tris['Skin']
+            T = B.tris['Skin']
+            for a, b in self.on_skin + ([self.beard_range] if self.beard_range else []):
                 _, _, _, I = B.surface.nearest(h['V'][a:b], 0.5)
                 for k, v in FACE.items():
                     sk = sum(w * B.shapes[s] for s, w in v.items() if s in B.shapes)
@@ -662,6 +719,8 @@ class Figure:
         self.hair_shapes = shapes
 
     beard_range = None
+    brows_grown = False
+    on_skin = []          # spans of hair that move with the face under them
 
     def occlude(self, meshes, rays=28):
         """Ambient occlusion per vertex, cast against the whole figure."""
@@ -678,8 +737,6 @@ class Figure:
         rng = np.random.default_rng(1)
         D = unit(rng.normal(size=(rays, 3)))
         for d in meshes:
-            if d['name'] == 'Eyes':
-                continue
             ao = np.ones(len(d['V']))
             for i, (p, n) in enumerate(zip(d['V'], d['N'])):
                 hits = tot = 0.0
@@ -689,7 +746,7 @@ class Figure:
                         v, c = -v, -c
                     tot += c
                     q = p + n * 0.003 + v * 0.002
-                    h = srf.tree.ray_cast(q, v, 0.22)
+                    h = srf.tree.ray_cast(q, v, 0.05 if d['name'] == 'Eyes' else 0.22)
                     if h[0] is not None:
                         hits += c * (1 - h[3] / 0.22) ** 0.7
                     elif hs is not None and d['name'] != 'Hair':
@@ -697,7 +754,7 @@ class Figure:
                         if h[0] is not None:
                             hits += 0.55 * c * (1 - h[3] / 0.12)
                 ao[i] = 1 - hits / max(tot, 1e-6)
-            d['ao'] = np.clip(np.nan_to_num(ao, nan=1.0), {'Hair': 0.72, 'Cloth': 0.62}.get(d['name'], 0), 1)
+            d['ao'] = np.clip(np.nan_to_num(ao, nan=1.0), {'Hair': 0.62, 'Cloth': 0.55, 'Eyes': 0.42}.get(d['name'], 0), 1)
 
     # -- Blender -----------------------------------------------------------------------
     def material(self, name, color=None, normal=None, orm=None, vcol=False, rough=0.6, metal=0.0, alpha=False):
@@ -869,6 +926,7 @@ class Figure:
         return dict(V=V2, F=F3, C=(C[i] * w[..., None]).sum(1), W=(W[i] * w[..., None]).sum(1))
 
     def export(self, path):
+        self.log(f'{len(self.soft.chains)} soft chains, {self.soft.n} bones')
         for o in list(bpy.data.objects):
             if o is not self.arm and o not in self.objs.values():
                 bpy.data.objects.remove(o, do_unlink=True)
@@ -876,7 +934,7 @@ class Figure:
         bpy.ops.export_scene.gltf(
             filepath=path, export_format='GLB', export_vertex_color='ACTIVE', export_all_vertex_colors=False,
             export_animations=True, export_animation_mode='ACTIONS', export_skins=True, export_morph=True, export_morph_normal=False,
-            export_apply=False, export_yup=True, export_texcoords=True, export_normals=True, export_tangents=False,
+            export_apply=False, export_yup=True, export_extras=True, export_texcoords=True, export_normals=True, export_tangents=False,
             export_materials='EXPORT', export_image_format='AUTO')
         self.log(f'wrote {path} ({os.path.getsize(path) // 1024} KB)')
 

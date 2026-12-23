@@ -125,6 +125,8 @@ MakeHuman's base body and a motion-captured skeleton:
    - `cloth.py` drapes the dhotis, saris, shawls and armour over the body;
      `jewel.py` and `regalia.py` make the crowns, necklaces and armlets;
      `groom.py` grows hair, beards and braids as strands.
+   - `soft.py` hangs chains of bones through whatever should move by itself:
+     skirts, sashes, shawls, hair, braids, earrings and necklaces.
    - `cast.py` says what each of them looks like and wears.
 3. glTF-Transform compresses the result.
 
@@ -135,6 +137,25 @@ compresses). `scripts/viewer.html` shows one figure on the dev server.
 The figures blink, move their lips when they speak, and have lighter versions
 for the distance. If a file is missing the game still runs and says so; the
 missing cast is left out rather than replaced with stand-ins.
+
+### How they move
+
+- **Cloth, hair and jewellery** (`src/player/soft.js`): each chain is a row of
+  particles with weight, drag and a breeze, held near its place on the body.
+  Skirts lie over the legs, and nothing sinks into the figure.
+- **The body** (`src/player/body.js`): feet are planted on the ground they stand
+  on and the hips drop to suit a slope; the body leans into speed and turns; the
+  eyes and head follow whoever is near or speaking.
+- **Blows** (`src/player/ragdoll.js`): a struck guard is thrown as a loose
+  body, falls where the ground is, and gets up again unless he is beaten.
+
+## Music
+
+`src/audio/score.js` plays the score live with Web Audio; there are no recorded
+files. Eight original pieces follow the chapters, each in a rāga (dawn in
+Bhūpālī, the leap in Haṃsadhvani, the grove in Śivarañjanī, the fire in Bhairav,
+and so on). The drums build with speed and pursuit, and the music drops back
+while someone speaks. Pause has separate switches for music and sound.
 
 ## World models
 

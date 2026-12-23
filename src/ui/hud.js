@@ -189,6 +189,7 @@ export class Hud {
         <button data-a="resume">Resume</button>
         <button data-a="map">Map</button>
         <button data-a="sound">Sound: on</button>
+        <button data-a="music">Music: on</button>
         <button data-a="quality">Quality: high</button>
         <button data-a="sens">Look speed: 1×</button>
         <button data-a="invert">Look: normal</button>
@@ -206,6 +207,7 @@ export class Hud {
     this.pause.classList.toggle('show', v);
     if (state) {
       this.pause.querySelector('[data-a=sound]').textContent = `Sound: ${state.sound ? 'on' : 'off'}`;
+      this.pause.querySelector('[data-a=music]').textContent = `Music: ${state.music ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=quality]').textContent = `Quality: ${state.quality}`;
       if (state.sens != null) this.pause.querySelector('[data-a=sens]').textContent = `Look speed: ${state.sens}×`;
       if (state.invertY != null) this.pause.querySelector('[data-a=invert]').textContent = `Look: ${state.invertY ? 'inverted' : 'normal'}`;

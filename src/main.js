@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { U, lighting, setHour } from './render/look.js';
 import { makeSky } from './render/sky.js';
-import { makeMaterials } from './render/paint.js';
+import { pores, makeMaterials } from './render/paint.js';
 import { Post } from './render/post.js';
 import { makeWater, bakeHeightTexture } from './render/water.js';
 import { buildTerrain, heightAt } from './world/terrain.js';
@@ -111,7 +111,8 @@ async function boot() {
   hud.progress(0.3, 'Building Lanka…');
   await nextFrame();
   await worldReady;
-  const mats = makeMaterials(assets);
+  pores.on = qualityName !== 'low';
+  const mats = (g.mats = makeMaterials(assets));
   const world = (g.world = buildWorld(mats));
   scene.add(world.group);
   g.P = world.places;
@@ -222,6 +223,7 @@ async function boot() {
   g.fail = (msg) => {
     if (g.failing) return;
     g.failing = true;
+    g.audio.sting('lose');
     hud.fadeTo(true);
     hud.setStrip(msg);
     setTimeout(() => { g.story.retry(); g.failing = false; hud.fadeTo(false); }, 900);
@@ -359,6 +361,7 @@ hud.onMap = () => setMap(!mapOpen);
 hud.onPause = (a) => {
   if (a === 'resume') { setPaused(false); g.input.lockMouse(); }
   if (a === 'map') setMap(true);
+  if (a === 'music') { g.audio.setMusic(!g.audio.musicOn); hud.showPause(true, pauseState()); }
   if (a === 'sound') { g.audio.setOn(!g.audio.on); hud.showPause(true, pauseState()); }
   if (a === 'sens') {
     const steps = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -379,7 +382,7 @@ hud.onPause = (a) => {
   if (a === 'restart') { setPaused(false); g.story.begin(g.story.index); }
   if (a === 'title') { localStorage.setItem('sundara.unlocked', String(unlocked())); location.reload(); }
 };
-const pauseState = () => ({ sound: g.audio.on, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
+const pauseState = () => ({ sound: g.audio.on, music: g.audio.musicOn, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
 function setPaused(v) {
   if (v === paused) return;
   paused = v;
@@ -516,7 +519,10 @@ function tick(dt) {
   if (ev.leap) { A.play('thud', 0.9, 0.6); cam.shake = 0.5 * ev.leap; }
   if (ev.flight) A.play('conch', 0.5, 1);
   if (ev.zip || ev.spring) A.play('whip', 0.3, 1.8);
-  A.mix({ speed: m.speed, flow: m.flow, fire: U.uFire.value, music: 1, calm: g.stealth || g.story.index === 4 });
+  A.mix({ speed: m.speed, flow: m.flow, fire: U.uFire.value,
+    // Stillness, then the run, the swing and the fight: the drums follow him.
+    drive: clamp(Math.max(m.speed / 42, m.flow * 1.1, g.cast.list.some((n) => n.behave === 'chase' && !n.dead) ? 0.85 : 0, g.seen ?? 0), 0, 1) * (g.stealth ? 0.35 : 1),
+    quiet: g.talkingTo || m.locked ? 1 : 0 });
 
   // The burning tail.
   const tail = g.hero.tail;
@@ -540,6 +546,18 @@ function tick(dt) {
   cam.update(dt, I.takeLook(), I.zoom, m);
   I.zoom = 0;
   g.flash = Math.max(0, g.flash - dt * 1.5);
+}
+
+const footing = (x, z, y) => Math.max(heightAt(x, z), g.world.collider.floorAt(x, z, y));
+const _eye = new THREE.Vector3();
+/** Whom Hanumān looks at: the one he talks with, or someone close before him. */
+function heroGaze() {
+  const m = g.m;
+  if (m.mode !== 'ground' || m.speed > 3) return null;
+  let best = g.talkingTo ?? null, d = 6;
+  if (!best) for (const n of g.cast.list) { const e = n.pos.distanceTo(m.pos); if (e < d && n.behave !== 'down') { d = e; best = n; } }
+  const head = best?.char.bones.Head;
+  return head ? head.getWorldPosition(_eye) : null;
 }
 
 function poseHero(dt) {
@@ -573,7 +591,7 @@ function poseHero(dt) {
       case 'ground':
         if (m.roll > 0 && c.actions.roll) W.roll = 1;
         else if (hs < 0.4) W.idle = 1;
-        else if (hs < 4.5) W.walk = 1;
+        else if (hs < 2.8 * m.size) W.walk = 1;
         else W.run = 1;
         break;
       case 'air': W[m.vel.y > 2 && c.actions.jump ? 'jump' : c.actions.air ? 'air' : 'fall'] = 1; break;
@@ -582,11 +600,14 @@ function poseHero(dt) {
       case 'swim': W[c.actions.swim ? 'swim' : 'idle'] = 1; break;
       case 'fly': W[c.actions.air ? 'air' : 'idle'] = 0.6; break;
     }
-    if (W.run && c.actions.run) c.actions.run.timeScale = clamp(hs / 7, 0.7, 1.6);
-    if (W.walk && c.actions.walk) c.actions.walk.timeScale = clamp(hs / 2.2, 0.6, 1.5);
+    // Steps as long as the ground they cover, so that no foot skates.
+    if (c.actions.run) c.actions.run.timeScale = m.mode === 'wallrun' ? 1.6 : clamp(hs / (c.gait.run * m.size), 0.7, 1.9);
+    if (c.actions.walk) c.actions.walk.timeScale = clamp(hs / (c.gait.walk * m.size), 0.6, 1.9);
+    if (g.ev.land) c.body.land(g.ev.land);
+    const planted = m.mode === 'ground' && !(m.roll > 0) ? 1 : 0;
     c.setWeights(W, dt, 10);
     const toAnchor = m.anchor ? _a.set(m.anchor.x - m.pos.x, m.anchor.y - m.pos.y - 1.4 * m.size, m.anchor.z - m.pos.z).normalize() : null;
-    c.update(dt, { fwd: _f, right: _r, toAnchor, time: U.uTime.value });
+    c.update(dt, { fwd: _f, right: _r, toAnchor, time: U.uTime.value, planted, lean: planted, ground: footing, gaze: heroGaze() });
     const hips = c.bones.Hips;
     root = hips ? hips.getWorldPosition(_t) : _t.copy(m.pos).setY(m.pos.y + 0.95 * m.size);
     root.addScaledVector(_f, -0.12 * m.size).y -= 0.05 * m.size;
