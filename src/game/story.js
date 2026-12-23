@@ -338,7 +338,7 @@ export const CHAPTERS = [
       g.sizes = [0.35, 1];
       g.m.sizeTarget = 0.35;
       if (!fromPrev) g.m.place(simshapaTop(g), 0);
-      g.sita = g.cast.add('sita', { at: g.P.sita, yaw: Math.PI * 0.8, clip: 'sit', name: 'Sītā' });
+      g.sita = g.cast.add('sita', { at: g.P.sita, yaw: g.P.sitaYaw, clip: 'sit', name: 'Sītā' });
       g.flags.metSita = false;
       const R = rng(5);
       for (let i = 0; i < 4; i++) {

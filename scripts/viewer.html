@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- Dev only (vite serves it, the build does not ship it): shows models with the
+     game's own materials, light and final pass.
+     scripts/viewer.html?char=hanuman  |  ?glb=/world/trees.glb  -->
+<meta charset="utf-8"><title>model viewer</title>
+<style>html,body{margin:0;height:100%;background:#222}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { Character, loadGLB } from '/src/player/character.js';
+import { Post } from '/src/render/post.js';
+import { setHour, lighting, U } from '/src/render/look.js';
+import { makeSky } from '/src/render/sky.js';
+import { makeMaterials } from '/src/render/paint.js';
+import { loadAssets, assets } from '/src/world/assets.js';
+await loadAssets('/');
+makeMaterials(assets);
+const canvas = document.getElementById('c');
+const r = new THREE.WebGLRenderer({ canvas, antialias: false });
+r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+const post = new Post(r, { samples: 4 });
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.1, 4000);
+const sun = new THREE.DirectionalLight(); sun.castShadow = true; scene.add(sun, sun.target);
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+const hemi = new THREE.HemisphereLight(); scene.add(hemi);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#9a8c7a', roughness: 0.9 })); floor.receiveShadow = true; scene.add(floor);
+scene.background = new THREE.Color(0.45, 0.42, 0.4);
+const pm = new THREE.PMREMGenerator(r), es = new THREE.Scene(); es.add(makeSky()); let envHour = -1;
+scene.environmentIntensity = 0.3;
+let subject = null;
+const V = window.V = { THREE, scene, cam, r, post, loadGLB, Character, U };
+V.size = (w, h) => { r.setPixelRatio(1); r.setSize(w, h, false); post.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+V.clear = () => { if (subject) scene.remove(subject); subject = null; };
+V.show = (o) => { V.clear(); subject = o; scene.add(o); };
+V.shot = (pos, look, { fov = 30, hour = 0.15, key = null, extent = 3 } = {}) => {
+  setHour(hour);
+  if (envHour !== hour) { scene.environment = pm.fromScene(es, 0, 0.1, 20000).texture; envHour = hour; }
+  if (key) U.uKeyDir.value.set(...key).normalize();
+  cam.fov = fov; cam.position.set(...pos); cam.lookAt(...look); cam.updateProjectionMatrix();
+  sun.color.copy(lighting.keyColor); sun.intensity = Math.PI * 0.46;
+  sun.target.position.set(...look);
+  sun.position.set(...look).addScaledVector(key ? new THREE.Vector3(...key).normalize() : lighting.keyDir, extent * 6);
+  const c = sun.shadow.camera; c.left = c.bottom = -extent; c.right = c.top = extent; c.near = 0.1; c.far = extent * 14; c.updateProjectionMatrix();
+  hemi.color.copy(lighting.hemiSky); hemi.groundColor.copy(lighting.hemiGround); hemi.intensity = lighting.ambient * Math.PI * 0.55;
+  U.uSeeThrough.value = 0; U.uFogDensity.value = 0;
+  post.render(scene, cam);
+};
+V.char = async (kind, clip = 'idle', t = 1, dir = '/characters') => {
+  const c = new Character(await loadGLB(`${dir}/${kind}.glb`), kind);
+  c.lod(5);
+  for (const [k, a] of Object.entries(c.actions)) a.setEffectiveWeight(k === clip ? 1 : 0);
+  c.mixer.update(t);
+  V.show(c.root); c.root.updateMatrixWorld(true);
+  return (V.c = c);
+};
+V.size(innerWidth, innerHeight);
+V.ready = true;
+</script>

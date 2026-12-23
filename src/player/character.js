@@ -1,6 +1,6 @@
 // Characters are built in Blender (scripts/blender) on MakeHuman's base body
-// (CC0): hair, costumes and jewellery sculpted around it, all painted with
-// vertex colours and skinned to its skeleton, with motion-captured clips
+// (CC0): hair, costumes and jewellery modelled over it and
+// skinned to its skeleton, with motion-captured clips
 // (CMU). The game adds what moves on its own: Hanumān's mace and his living
 // tail that becomes the swing line, Rāvaṇa's sword, the guards' spears.
 //
@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { paint } from '../render/paint.js';
+import { assets } from '../world/assets.js';
 import { clamp, damp, smoothstep, lerp } from '../core/math.js';
 
 const loader = new GLTFLoader();
@@ -52,6 +53,7 @@ export function findClip(clips, keys) {
 // Aim a bone so the direction to its child points along a world direction.
 const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _v0 = new THREE.Vector3(), _v1 = new THREE.Vector3();
+const _t = new THREE.Vector3(), _nrm = new THREE.Vector3(), _bin = new THREE.Vector3();
 export function aimBone(bone, child, dirWorld, weight) {
   if (!bone || !child || weight <= 0) return;
   bone.updateWorldMatrix(true, false);
@@ -78,47 +80,10 @@ const shared = new Map();
 const once = (key, make) => { if (!shared.has(key)) shared.set(key, make()); return shared.get(key); };
 
 
-function maceGeometry() {
-  // The gadā: a ribbed golden head on a long haft with a pommel.
-  const parts = [];
-  const haft = new THREE.CylinderGeometry(0.035, 0.04, 1.1, 8);
-  haft.translate(0, 0.55, 0);
-  parts.push(haft);
-  const head = new THREE.SphereGeometry(0.2, 16, 12);
-  const p = head.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const a = Math.atan2(z, x);
-    const k = 1 + 0.12 * Math.max(0, Math.cos(a * 8));
-    p.setXYZ(i, x * k, y * 1.15, z * k);
-  }
-  head.computeVertexNormals();
-  head.translate(0, 1.25, 0);
-  parts.push(head);
-  const tip = new THREE.ConeGeometry(0.06, 0.16, 8);
-  tip.translate(0, 1.55, 0);
-  parts.push(tip);
-  const pommel = new THREE.SphereGeometry(0.06, 8, 6);
-  parts.push(pommel);
-  return mergeAll(parts);
-}
-
-function mergeAll(geos) {
-  const nonIdx = geos.map((g) => (g.index ? g.toNonIndexed() : g));
-  for (const g of nonIdx) if (g.attributes.uv) g.deleteAttribute('uv');
-  let n = 0;
-  for (const g of nonIdx) n += g.attributes.position.count;
-  const P = new Float32Array(n * 3), N = new Float32Array(n * 3);
-  let o = 0;
-  for (const g of nonIdx) {
-    P.set(g.attributes.position.array, o * 3);
-    N.set(g.attributes.normal.array, o * 3);
-    o += g.attributes.position.count;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(P, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
-  return out;
+/** A weapon or lamp modelled in Blender, wearing the city's sheet. */
+function prop(name) {
+  const m = new THREE.Mesh(assets.parts.get(name), assets.mats.sheet);
+  return m;
 }
 
 /** Height of the character in its bind pose, from the head bone. */
@@ -131,69 +96,70 @@ function bindHeight(bones) {
 }
 
 // --------------------------------------------------------------------------
-// Re-dressing: classify each mesh/material and repaint it.
+// The figures are finished in Blender: skin, cloth, gold, hair and eyes each
+// have a material there. Here they only get the scene's light and fog, and
+// what glTF cannot say (hair lit as a mass, wet eyes).
 
-function classify(name) {
-  const n = name.toLowerCase();
-  if (/lash|brow/.test(n)) return 'brow';
-  if (/sunglass|earpiece|watch|badge|lenses/.test(n)) return 'gear';
-  if (/eye|cornea|iris/.test(n)) return 'eye';
-  if (/teeth|tongue|mouth/.test(n)) return 'mouth';
-  if (/hair|buzz cut/.test(n)) return 'hair';
-  if (/skin|^body|human/.test(n)) return 'skin';
-  if (/shoe|boot|sandal|flip-flop|heel|oxford|sole/.test(n)) return 'shoe';
-  if (/pearl|silver|gold|brass|bangle|comb|buckle|button|epaulette|chain|pendant|ring/.test(n)) return 'metal';
-  if (/briefs/.test(n)) return 'under';
-  return 'cloth';
-}
+const FINISH = {
+  Skin: { skin: true },
+  Eyes: { eyes: true },
+  Hair: { hair: true },
+};
+const PAINTED = new WeakMap(); // source material -> painted clone
 
-/** The material's own name decides; the mesh name is only a fallback. */
-function partName(o, m) {
-  return m?.name ? m.name : o.name;
-}
-
-function specFor(look, name) {
-  for (const [re, spec] of look.parts || []) if (re.test(name)) return spec;
-  return look[classify(name)] ?? {};
-}
-
-const HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
-const PAINTED = new WeakMap(); // source material -> { kind: painted clone }
-
-/**
- * Keep each part's own textures (colour, normal, roughness) so the figure
- * stays crisp, apply the role's adjustments, and give it the painted
- * figure shading. Every clone of a kind shares its materials.
- */
-function repaint(root, look, kind) {
+function finish(root) {
   root.traverse((o) => {
     if (!o.isMesh) return;
-    o.castShadow = true;
     o.receiveShadow = true;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    const out = mats.map((m) => {
-      if (!PAINTED.has(m)) PAINTED.set(m, {});
-      const cache = PAINTED.get(m);
-      if (cache[kind]) return cache[kind];
-      const spec = specFor(look, partName(o, m));
-      if (spec === 'hide') return (cache[kind] = HIDDEN);
+    const m = o.material;
+    if (!PAINTED.has(m)) {
       const nm = m.clone();
-      if (spec.color != null) nm.color.multiply(new THREE.Color(spec.color));
-      if (spec.roughness != null) nm.roughness = spec.roughness;
-      if (spec.metalness != null) nm.metalness = spec.metalness;
-      if (spec.emissive != null) { nm.emissive = new THREE.Color(spec.emissive); nm.emissiveIntensity = spec.emissiveIntensity ?? 1; }
-      if (nm.transparent && !nm.alphaTest) nm.alphaTest = 0.02;
-      paint(nm, { figure: true, ink: spec.ink ?? 0.6 });
-      return (cache[kind] = nm);
-    });
-    o.material = Array.isArray(o.material) ? out : out[0];
+      if (m.name === 'Hair') { nm.alphaTest = 0.4; nm.transparent = false; nm.side = THREE.DoubleSide; nm.depthWrite = true; nm.alphaToCoverage = true; }
+      if (m.name === 'Eyes') { nm.roughness = 0.08; nm.envMapIntensity = 2.2; }
+      if (m.name === 'Gold') nm.envMapIntensity = 2.4;
+      for (const t of [nm.map, nm.normalMap]) if (t) t.anisotropy = 4;
+      PAINTED.set(m, paint(nm, { figure: true, ...FINISH[m.name] }));
+    }
+    o.material = PAINTED.get(m);
   });
 }
-
 
 // --------------------------------------------------------------------------
 // The tail: a verlet chain rooted at the hips. Swinging, the far end is
 // pinned to the anchor and the chain becomes the line.
+
+let furTex = null;
+/** Strands of fur seen end-on and combed: alpha is how tall each one stands. */
+function furTexture() {
+  if (furTex) return furTex;
+  const n = 128, d = new Uint8Array(n * n * 4), h = new Float32Array(n * n);
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 1500; k++) {
+    const x = Math.floor(rnd() * n), y0 = Math.floor(rnd() * n), len = 5 + Math.floor(rnd() * 11), tall = 0.45 + 0.55 * rnd();
+    for (let i = 0; i < len; i++) for (let w = 0; w < 2; w++) {
+      const p = ((y0 + i) % n) * n + ((x + w) % n);
+      h[p] = Math.max(h[p], tall * (1 - 0.5 * w) * Math.sin(((i + 1) / (len + 1)) * Math.PI) ** 0.4);
+    }
+  }
+  for (let p = 0; p < n * n; p++) {
+    const v = 150 + 105 * h[p];
+    d.set([v, v, v, 255 * h[p]], p * 4);
+  }
+  furTex = new THREE.DataTexture(d, n, n);
+  furTex.colorSpace = THREE.SRGBColorSpace;
+  furTex.wrapS = furTex.wrapT = THREE.RepeatWrapping;
+  furTex.magFilter = THREE.LinearFilter;
+  furTex.minFilter = THREE.LinearMipmapLinearFilter;
+  furTex.generateMipmaps = true;
+  furTex.needsUpdate = true;
+  return furTex;
+}
+
+/** Fur for a living tail, in the wearer's own colour. */
+export function furMaterial(color) {
+  return paint(new THREE.MeshStandardMaterial({ color, map: furTexture(), vertexColors: true, alphaTest: 0.4, roughness: 0.85, emissive: 0x000000, envMapIntensity: 0.6 }), { figure: true });
+}
 
 export class Tail {
   constructor(material, segs = 26) {
@@ -202,17 +168,25 @@ export class Tail {
     this.o = Array.from({ length: segs }, () => new THREE.Vector3());
     this.rest = 0.075;
     this.curve = new THREE.CatmullRomCurve3(this.p.map((v) => v.clone()));
-    this.radial = 7;
+    // A core and a few shells of fur over it, each thinner than the last.
+    this.radial = 11;
+    this.layers = 6;
+    const R = this.radial, L = this.layers, verts = segs * R * L;
     this.geo = new THREE.BufferGeometry();
-    const verts = segs * this.radial;
     this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts * 3), 3));
     this.geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(verts * 3), 3));
+    const uv = new Float32Array(verts * 2), col = new Float32Array(verts * 4);
     const idx = [];
-    for (let i = 0; i < segs - 1; i++) for (let j = 0; j < this.radial; j++) {
-      const a = i * this.radial + j, b = i * this.radial + ((j + 1) % this.radial);
-      const c = a + this.radial, d = b + this.radial;
-      idx.push(a, c, b, b, c, d);
+    for (let l = 0; l < L; l++) for (let i = 0; i < segs; i++) for (let j = 0; j < R; j++) {
+      const v = (l * segs + i) * R + j, q = l / (L - 1);
+      uv[v * 2] = (j / (R - 1)) * 2; uv[v * 2 + 1] = (i / (segs - 1)) * 9;
+      const s = 0.42 + 0.58 * q; // darker toward the skin
+      col[v * 4] = col[v * 4 + 1] = col[v * 4 + 2] = s;
+      col[v * 4 + 3] = l === 0 ? 4 : 1.15 - 0.75 * q;
+      if (i < segs - 1 && j < R - 1) idx.push(v, v + 1, v + R, v + 1, v + R + 1, v + R);
     }
+    this.geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    this.geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
     this.geo.setIndex(idx);
     this.mesh = new THREE.Mesh(this.geo, material);
     this.mesh.frustumCulled = false;
@@ -285,23 +259,29 @@ export class Tail {
 
   rebuild(scale) {
     const pos = this.geo.attributes.position.array, nor = this.geo.attributes.normal.array;
-    const R = this.radial;
-    const t = new THREE.Vector3(), nrm = new THREE.Vector3(), bin = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const R = this.radial, L = this.layers, ring = this.n * R;
+    const t = _t, nrm = _nrm, bin = _bin;
     for (let i = 0; i < this.n; i++) {
       const a = this.p[Math.max(0, i - 1)], b = this.p[Math.min(this.n - 1, i + 1)];
       t.subVectors(b, a).normalize();
-      nrm.crossVectors(t, Math.abs(t.y) > 0.9 ? _v1.set(1, 0, 0) : up).normalize();
-      bin.crossVectors(t, nrm).normalize();
+      // Carry the frame along the chain, so the fur never twists or flips.
+      if (i === 0) nrm.crossVectors(t, Math.abs(t.y) > 0.9 ? _v1.set(1, 0, 0) : _up);
+      else nrm.addScaledVector(t, -nrm.dot(t));
+      nrm.normalize();
+      bin.crossVectors(t, nrm);
       const u = i / (this.n - 1);
-      // Thick at the root, tapering, with a tuft at the tip.
-      const r = scale * (0.055 * (1 - u * 0.7) + 0.03 * smoothstep(0.88, 1, u)) * (1 + this.fire * 0.8);
+      // Thick at the root, slender along its length, with a full tuft.
+      const tuft = smoothstep(0.78, 0.90, u) * (1 - smoothstep(0.93, 1, u) * 0.9);
+      const r = scale * (0.036 * (1 - u * 0.62)) * (1 + this.fire * 0.8) * (i === this.n - 1 ? 0.2 : 1);
+      const fur = scale * (0.020 + 0.050 * tuft), comb = fur * 0.9;
       for (let j = 0; j < R; j++) {
-        const ang = (j / R) * Math.PI * 2;
-        const cx = Math.cos(ang), cz = Math.sin(ang);
-        const k = (i * R + j) * 3;
-        const nx = nrm.x * cx + bin.x * cz, ny = nrm.y * cx + bin.y * cz, nz = nrm.z * cx + bin.z * cz;
-        pos[k] = this.p[i].x + nx * r; pos[k + 1] = this.p[i].y + ny * r; pos[k + 2] = this.p[i].z + nz * r;
-        nor[k] = nx; nor[k + 1] = ny; nor[k + 2] = nz;
+        const ang = (j / (R - 1)) * Math.PI * 2, c = Math.cos(ang), s = Math.sin(ang);
+        const nx = nrm.x * c + bin.x * s, ny = nrm.y * c + bin.y * s, nz = nrm.z * c + bin.z * s;
+        for (let l = 0; l < L; l++) {
+          const k = (l * ring + i * R + j) * 3, q = l / (L - 1), o = r + fur * q, w = comb * q * q;
+          pos[k] = this.p[i].x + nx * o + t.x * w; pos[k + 1] = this.p[i].y + ny * o + t.y * w; pos[k + 2] = this.p[i].z + nz * o + t.z * w;
+          nor[k] = nx; nor[k + 1] = ny; nor[k + 2] = nz;
+        }
       }
     }
     this.geo.attributes.position.needsUpdate = true;
@@ -313,20 +293,6 @@ export class Tail {
 }
 
 // --------------------------------------------------------------------------
-
-// The figures are modelled and coloured in Blender (scripts/blender); these
-// are the finishing touches per role, by material name.
-const METAL = { metalness: 0.9, roughness: 0.28 };
-const EYES = { roughness: 0.15, ink: 0.3 };
-export const LOOKS = {
-  hanuman: { metal: METAL, eye: EYES, parts: [[/^gem/i, { emissive: 0x700010, emissiveIntensity: 1 }]] },
-  sita: { metal: METAL, eye: EYES },
-  ravana: { metal: METAL, eye: { ...EYES, emissive: 0x1a0800 }, parts: [[/^gem/i, { emissive: 0x0a2a90, emissiveIntensity: 1 }]] },
-  guard: { metal: { metalness: 0.7, roughness: 0.45 }, eye: { ...EYES, emissive: 0x6a1a00 } },
-  rakshasi: { metal: METAL, eye: { ...EYES, emissive: 0x4a3000 } },
-  angada: { metal: METAL, eye: EYES, parts: [[/^gem/i, { emissive: 0x0a5020, emissiveIntensity: 1 }]] },
-  jambavan: { metal: METAL, eye: EYES },
-};
 
 /**
  * A dressed, animated character.
@@ -357,23 +323,20 @@ export class Character {
     const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9 }[kind] ?? 1.7);
     this.unit = target / this.baseHeight;
     model.scale.setScalar(this.unit);
-    repaint(model, LOOKS[kind], kind);
-    // Level of detail: the small parts of the face are dropped at a distance.
-    this.meshes = [];
-    this.fine = [];
-    this.casters = [];
+    finish(model);
+    // Level of detail: the full figure near by, one plain mesh far off.
+    this.near = [];
+    this.far = null;
+    this.faces = []; // meshes with face shapes
     model.traverse((o) => {
       if (!o.isMesh) return;
-      o.castShadow = false;
-      if (o.material === HIDDEN) { o.visible = false; return; }
-      this.meshes.push(o);
-      const name = partName(o, o.material);
-      if (/lash|brow|teeth|tongue|mouth|details|ring|pendant|pearl|^eyes|^gem|^horn/i.test(name)) this.fine.push(o);
-      // Only the large parts (body, main garments) cast shadows.
-      const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
-      const drawn = o.geometry.drawRange.count === Infinity ? tris : o.geometry.drawRange.count / 3;
-      if (drawn > 2500) this.casters.push(o);
+      o.frustumCulled = false; // bounds follow the bind pose, not the clip
+      if (o.name === 'Far') { this.far = o; o.visible = false; } else this.near.push(o);
+      if (o.morphTargetDictionary) this.faces.push(o);
     });
+    this.face = { blink: 0, aa: 0, ou: 0, ee: 0, smile: 0, brow: 0 };
+    this.blinkT = 1 + Math.random() * 3;
+    this.speaking = 0;
     this.lodLevel = -1;
     this.mixer = new THREE.AnimationMixer(model);
     this.clips = gltf.animations || [];
@@ -411,10 +374,11 @@ export class Character {
     this.weights = {};
     this.ornaments = [];
     this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0 };
+    this.talking = false;
     if (kind === 'hanuman') this.dressHanuman();
     if (kind === 'angada') {
       // A vānara: the same living tail as Hanumān's, in a golden coat.
-      this.tailMat = paint(new THREE.MeshStandardMaterial({ color: 0xc8925a, roughness: 0.9 }), { pattern: 'skin', ink: 0.8 });
+      this.tailMat = furMaterial(0xf0c890);
       this.tail = new Tail(this.tailMat, 20);
     }
     if (kind === 'ravana') this.dressRavana();
@@ -440,35 +404,23 @@ export class Character {
   dressHanuman() {
     // The crown, jewellery and dhoti are modelled with the figure; the mace
     // and the living tail are added here.
-    const gold = goldMat();
-    // The mace.
-    this.mace = new THREE.Mesh(once('mace', maceGeometry), gold);
+    this.mace = prop('mace');
     this.attach('RightHand', this.mace, [0, 0.06, 0.02], [0, 0, 0], 1);
     // The tail, in tawny fur.
-    this.tailMat = paint(new THREE.MeshStandardMaterial({ color: 0xc27840, roughness: 0.9, emissive: 0x000000 }), { pattern: 'skin', ink: 0.8 });
+    this.tailMat = furMaterial(0xdc9a62);
     this.tail = new Tail(this.tailMat);
   }
 
   dressRavana() {
     // His sword "shining like the blue sky".
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.1, 0.012), paint(new THREE.MeshStandardMaterial({ color: 0x9ab8ff, metalness: 1, roughness: 0.15, emissive: 0x102040 }), { figure: true }));
-    blade.geometry.translate(0, 0.65, 0);
-    this.attach('RightHand', blade, [0, 0.05, 0.02], [0, 0, 0], 1);
+    this.attach('RightHand', prop('sword'), [0, 0.07, 0.03], [0, 0, 0], 1.15);
   }
 
   dressGuard(kind) {
-    if (kind === 'guard') {
-      const spear = new THREE.Group();
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.6, 6), paint(new THREE.MeshStandardMaterial({ color: 0x4a2a1a }), { figure: true }));
-      shaft.position.y = 0.6;
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.4, 6), goldMat());
-      tip.position.y = 2.05;
-      spear.add(shaft, tip);
-      this.attach('RightHand', spear, [0, 0.04, 0.02], [0, 0, 0], 1);
-      const lantern = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2, 0.6) }));
-      this.attach('LeftHand', lantern, [0, -0.15, 0.05], [0, 0, 0], 0.1);
-      this.lantern = lantern;
-    }
+    if (kind !== 'guard') return;
+    this.attach('RightHand', prop('spear'), [0, 0.07, 0.03], [Math.PI, 0, 0], 1.1);
+    this.lantern = prop('lantern');
+    this.attach('LeftHand', this.lantern, [0, 0.09, 0.03], [Math.PI, 0, 0], 1);
   }
 
   /** Blend clip weights toward targets. */
@@ -567,18 +519,41 @@ export class Character {
 
   /** Show detail by distance from the camera: 0 near, 1 mid, 2 far. */
   lod(dist) {
-    const level = dist < 24 ? 0 : dist < 70 ? 1 : 2;
+    const level = dist < 22 ? 0 : dist < 70 ? 1 : 2;
     if (level === this.lodLevel) return;
     this.lodLevel = level;
-    for (const o of this.fine) o.visible = level === 0;
-    for (const o of this.casters) o.castShadow = level < 2;
+    const full = level === 0 || !this.far;
+    for (const o of this.near) { o.visible = full; o.castShadow = full && o.name !== 'Eyes'; }
+    if (this.far) { this.far.visible = !full; this.far.castShadow = level === 1; }
     for (const o of this.ornaments) o.castShadow = level < 1;
+  }
+
+  /** Blinks, and the mouth while speaking. `talking` is true for a speaker. */
+  animateFace(dt, talking) {
+    if (!this.faces.length || this.lodLevel > 0) return;
+    const f = this.face;
+    this.blinkT -= dt;
+    if (this.blinkT < -0.16) this.blinkT = 1.6 + Math.random() * 3.6;
+    f.blink = this.blinkT < 0 ? Math.sin((-this.blinkT / 0.16) * Math.PI) : 0;
+    this.speaking = damp(this.speaking, talking ? 1 : 0, 8, dt);
+    this.voice = (this.voice ?? Math.random() * 9) + dt;
+    const v = this.voice, on = this.speaking;
+    // Syllables: overlapping waves stand in for open, round and spread vowels.
+    const beat = Math.max(0, Math.sin(v * 11.3) * 0.6 + Math.sin(v * 7.1 + 1) * 0.5);
+    f.aa = on * beat * (0.35 + 0.3 * Math.sin(v * 2.3) ** 2);
+    f.ou = on * Math.max(0, Math.sin(v * 5.3 + 2)) * 0.4;
+    f.ee = on * Math.max(0, Math.sin(v * 6.7 + 4)) * 0.4;
+    f.brow = damp(f.brow, on * (Math.sin(v * 1.3) > 0.5 ? 0.6 : 0.05), 5, dt);
+    for (const o of this.faces) {
+      for (const k in f) { const i = o.morphTargetDictionary[k]; if (i !== undefined) o.morphTargetInfluences[i] = f[k]; }
+    }
   }
 
   update(dt, ctx) {
     this.mixer.update(dt);
     this.model.updateMatrixWorld(true);
     this.applyPoses(ctx);
+    this.animateFace(dt, (ctx.talking ?? this.talking) || (this.weights.talk ?? 0) > 0.4);
   }
 }
 

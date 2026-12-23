@@ -3,13 +3,24 @@
 //   Surasa: a cavernous mouth "set with rows of fierce teeth" rises and
 //     widens; shrink to the size of a thumb and pass through.
 //   Simhika: she seizes your shadow on the water; dive into her mouth.
+// All are modelled in Blender (scripts/blender/world/beasts.py, parts.py).
 
 import * as THREE from 'three';
-import { painted } from '../render/paint.js';
-import { damp, smoothstep, makeNoise2, fbm } from '../core/math.js';
+import { U } from '../render/look.js';
+import { NOISE_GLSL } from '../render/sky.js';
+import { assets } from '../world/assets.js';
+import { damp, smoothstep } from '../core/math.js';
 import { MAINAKA, SURASA, SIMHIKA } from '../world/layout.js';
 
 const _v = new THREE.Vector3();
+
+/** A model from the beasts file; those named *_eyes burn with their own light. */
+function model(name, color = null) {
+  const mesh = new THREE.Mesh(assets.beasts.get(name), color ? new THREE.MeshBasicMaterial({ vertexColors: true, color, toneMapped: false }) : assets.mats.beast);
+  mesh.castShadow = !color;
+  mesh.receiveShadow = !color;
+  return mesh;
+}
 
 // ---------------------------------------------------------------- rings
 export class Rings {
@@ -17,7 +28,7 @@ export class Rings {
     this.scene = scene;
     this.group = new THREE.Group();
     scene.add(this.group);
-    this.geo = new THREE.TorusGeometry(1, 0.06, 8, 48);
+    this.geo = assets.parts.get('ring');
     this.mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.1, 0.7), transparent: true, opacity: 0.85, depthWrite: false });
     this.next = 0;
     this.list = [];
@@ -71,55 +82,37 @@ export class Rings {
 }
 
 // ---------------------------------------------------------------- Maināka
-// A heightfield mountain with three golden peaks, raised from below the sea.
-const MAI_R = 170, MAI_H = 240;
-const maiNoise = makeNoise2(31);
-function mainakaHeight(x, z) {
-  const r = Math.hypot(x, z);
-  if (r > MAI_R) return -40;
-  const t = 1 - r / MAI_R;
-  let h = MAI_H * Math.pow(t, 1.6);
-  h += fbm(maiNoise, x * 0.02, z * 0.02, 4) * 30 * t;
-  h += Math.abs(maiNoise(x * 0.045, z * 0.045)) * -18 * t;
-  for (const [px, pz, ph] of [[18, -10, 40], [-40, 30, 22], [35, 45, 16]]) {
-    const d = Math.hypot(x - px, z - pz);
-    h += ph * Math.max(0, 1 - d / 38) ** 2;
-  }
-  return h - 40 * (1 - t) ** 3;
-}
+// A mountain with golden peaks, raised from below the sea. Its mesh is a square
+// grid, so the ground under him is read from the very triangles drawn.
+const MAI_R = 170, MAI_N = 112;
 
 export class Mainaka {
   constructor(scene) {
-    const g = new THREE.PlaneGeometry(MAI_R * 2, MAI_R * 2, 110, 110);
-    g.rotateX(-Math.PI / 2);
-    const p = g.attributes.position;
-    const col = new Float32Array(p.count * 3);
+    this.mesh = model('mainaka');
+    const p = this.mesh.geometry.attributes.position, w = MAI_N + 1;
+    this.H = new Float32Array(w * w).fill(-80);
     let top = 0;
-    for (let i = 0; i < p.count; i++) top = Math.max(top, mainakaHeight(p.getX(i), p.getZ(i)));
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), z = p.getZ(i);
-      const h = mainakaHeight(x, z);
-      p.setY(i, h);
-      // Golden peaks above green and grey flanks, wet dark rock at the foot.
-      const k = h / top;
-      const gold = smoothstep(0.7, 0.86, k + fbm(maiNoise, x * 0.05, z * 0.05, 2) * 0.06);
-      const green = smoothstep(0.15, 0.35, k) * (1 - gold);
-      const c = [0.26, 0.24, 0.22];
-      c[0] += green * -0.08 + gold * 0.75; c[1] += green * 0.1 + gold * 0.45; c[2] += green * -0.08 + gold * 0.02;
-      col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+      const ix = Math.round(((p.getX(i) + MAI_R) / (2 * MAI_R)) * MAI_N), iz = Math.round(((p.getZ(i) + MAI_R) / (2 * MAI_R)) * MAI_N);
+      this.H[iz * w + ix] = p.getY(i);
+      top = Math.max(top, p.getY(i));
     }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.computeVertexNormals();
     this.top = top;
-    this.mesh = new THREE.Mesh(g, painted({ vertexColors: true, roughness: 0.55, metalness: 0.3 }, { pattern: 'earth', ink: 0.9 }));
-    this.mesh.castShadow = true;
-    this.mesh.receiveShadow = true;
     this.mesh.position.set(MAINAKA.x, -top - 20, MAINAKA.z);
     this.mesh.visible = false;
     scene.add(this.mesh);
     this.rise = 0;
     this.active = false;
     this.peak = new THREE.Vector3(MAINAKA.x + 18, 0, MAINAKA.z - 10);
+  }
+
+  /** Height of the mountain at a point measured from its middle. */
+  height(x, z) {
+    const w = MAI_N + 1, u = ((x + MAI_R) / (2 * MAI_R)) * MAI_N, v = ((z + MAI_R) / (2 * MAI_R)) * MAI_N;
+    if (u < 0 || v < 0 || u >= MAI_N || v >= MAI_N) return -80;
+    const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, H = this.H, k = j * w + i;
+    const h00 = H[k], h11 = H[k + w + 1];
+    return a > b ? h00 + a * (H[k + 1] - h00) + b * (h11 - H[k + 1]) : h00 + b * (H[k + w] - h00) + a * (h11 - H[k + w]);
   }
 
   start() { this.active = true; this.rise = 0; this.mesh.visible = true; this.mesh.position.y = -this.top - 20; }
@@ -137,55 +130,70 @@ export class Mainaka {
       }
     }
     this.mesh.position.y = base;
-    this.peak.y = base + mainakaHeight(18, -10) + 4;
-    // Solid ground: lift the player out of the mountain.
+    this.peak.y = base + this.height(18, -10) + 4;
+    // Solid ground: lift the player out of the mountain and turn what is
+    // left of his speed along the slope.
     const lx = player.pos.x - MAINAKA.x, lz = player.pos.z - MAINAKA.z;
-    const gy = base + mainakaHeight(lx, lz);
+    const gy = base + this.height(lx, lz);
     if (player.pos.y < gy + 0.5 && d < MAI_R) {
       player.pos.y = gy + 0.5;
-      if (player.vel.y < 0) player.vel.y = player.mode === 'fly' ? 8 : 0;
+      const e = 2;
+      _v.set(this.height(lx - e, lz) - this.height(lx + e, lz), 2 * e, this.height(lx, lz - e) - this.height(lx, lz + e)).normalize();
+      const vn = player.vel.dot(_v);
+      if (vn < 0) player.vel.addScaledVector(_v, -vn);
+      if (player.mode === 'fly' && player.vel.y < 4) player.vel.y = 4;
     }
   }
+}
+
+// The whirlpool's water: dark glass drawn down in spirals of torn foam.
+function whirlMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: U,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec3 vP, vW, vN;
+      void main() {
+        vP = position;
+        vN = normalize(mat3(modelMatrix) * normal);
+        vW = (modelMatrix * vec4(position, 1.)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime, uNight, uFogDensity;
+      uniform vec3 uSkyHorizon, uSkyTop, uSunColor, uFogColor, uSunDir, uMoonDir;
+      varying vec3 vP, vW, vN;
+      ${NOISE_GLSL}
+      void main() {
+        float r = length(vP.xz), a = atan(vP.z, vP.x);
+        float k = clamp(r / 74., 0., 1.);
+        // Coordinates that wind tighter toward the heart and slide inward.
+        float wind = a + 5.5 * log(max(r, 2.)) + uTime * .35;
+        vec2 q = vec2(cos(wind), sin(wind)) * 2.2;
+        float n = fbm3(vec3(q, r * .10 + uTime * .8));
+        float fine = fbm3(vec3(q * 3.5, r * .35 + uTime * 1.6));
+        float arms = sin(wind * 5. + n * 3.5) * .5 + .5;
+        float foam = smoothstep(.62, .98, arms * .7 + fine * .55) * (.35 + .65 * k);
+        foam = max(foam, .7 * smoothstep(.95, 1.02, k + (fine - .5) * .12));
+        vec3 N = normalize(vN * sign(vN.y + 1e-4) + vec3(n - .5, 0., fine - .5) * .7);
+        vec3 V = normalize(cameraPosition - vW);
+        float fres = pow(1. - max(dot(N, V), 0.), 4.) * .7 + .05;
+        vec3 body = mix(vec3(.004, .016, .03), vec3(.015, .14, .19), k * k) * mix(1., .4, uNight);
+        vec3 col = mix(body, mix(uSkyHorizon, uSkyTop, .4), fres * (.3 + .7 * k));
+        vec3 L = normalize(mix(uSunDir, uMoonDir, uNight));
+        col += uSunColor * pow(max(dot(N, normalize(L + V)), 0.), 120.) * 1.5;
+        col = mix(col, mix(vec3(.86, .92, .92), vec3(.30, .36, .50), uNight) * (.35 + .65 * k), foam * .85);
+        col = mix(col, uFogColor, 1. - exp(-length(vW - cameraPosition) * uFogDensity * .7));
+        gl_FragColor = vec4(col, 1.);
+      }`,
+  });
 }
 
 // ---------------------------------------------------------------- Surasa
 export class Surasa {
   constructor(scene) {
     this.group = new THREE.Group();
-    const flesh = painted({ color: 0x2c1630, roughness: 0.5, metalness: 0.1, emissive: 0x120208 }, { pattern: 'skin', ink: 1 });
-    const scale = painted({ color: 0x1b3a36, roughness: 0.4, metalness: 0.4 }, { pattern: 'leaf', ink: 1 });
-    const ivory = painted({ color: 0xf1e6cc, roughness: 0.35, emissive: 0x201810 }, { pattern: 'none', ink: 0.8 });
-    // The lips: a thick torus, the throat behind it a dark funnel.
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(1, 0.22, 16, 64), scale);
-    const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.05, 2.4, 48, 1, true), flesh);
-    throat.material.side = THREE.DoubleSide;
-    throat.rotation.x = Math.PI / 2;
-    throat.position.z = -1.2;
-    const glow = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.5, 0.4) }));
-    glow.position.z = -2.3;
-    this.group.add(lip, throat, glow);
-    // Rows of fierce teeth.
-    const tooth = new THREE.ConeGeometry(0.06, 0.32, 6);
-    tooth.rotateX(Math.PI / 2);
-    for (let row = 0; row < 2; row++) {
-      const n = 34 - row * 6;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + row * 0.05;
-        const t = new THREE.Mesh(tooth, ivory);
-        const rr = 0.92 - row * 0.14;
-        t.position.set(Math.cos(a) * rr, Math.sin(a) * rr, -0.1 - row * 0.3);
-        t.lookAt(0, 0, -0.6 - row * 0.3);
-        t.scale.setScalar(1 - row * 0.25);
-        this.group.add(t);
-      }
-    }
-    // Eyes above the jaws.
-    for (const s of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.2, 0.4) }));
-      e.position.set(s * 0.55, 1.35, 0.2);
-      this.group.add(e);
-    }
-    this.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    this.group.add(model('surasa'), model('surasa_eyes', new THREE.Color(3.2, 2.6, 1.6)));
     this.group.visible = false;
     scene.add(this.group);
     this.active = false;
@@ -244,24 +252,11 @@ export class Surasa {
 export class Simhika {
   constructor(scene) {
     this.group = new THREE.Group();
-    // A whirl in the sea: a dark funnel with spiral foam, a maw at its heart.
-    const g = new THREE.CylinderGeometry(70, 4, 50, 64, 12, true);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const t = (y + 25) / 50;
-      const a = Math.atan2(z, x) + (1 - t) * 3;
-      const r = Math.hypot(x, z);
-      p.setXYZ(i, Math.cos(a) * r, y, Math.sin(a) * r);
-    }
-    g.computeVertexNormals();
-    g.translate(0, -25, 0);
-    this.mat = painted({ color: 0x0c1a24, roughness: 0.15, metalness: 0.5, emissive: 0x050208, side: THREE.DoubleSide }, { pattern: 'water', ink: 1 });
-    const funnel = new THREE.Mesh(g, this.mat);
-    const maw = new THREE.Mesh(new THREE.CircleGeometry(12, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.2, 0.15) }));
-    maw.rotation.x = -Math.PI / 2;
-    maw.position.y = -46;
-    this.group.add(funnel, maw);
+    // The whirlpool turns; she waits at its heart, jaws open to the sky.
+    this.whirl = model('whirl');
+    this.whirl.material = whirlMaterial();
+    this.whirl.castShadow = false;
+    this.group.add(this.whirl, model('simhika'), model('simhika_eyes', new THREE.Color(2.6, 1.1, 0.8)));
     this.group.position.set(SIMHIKA.x, 0.5, SIMHIKA.z);
     this.group.visible = false;
     scene.add(this.group);
@@ -272,13 +267,14 @@ export class Simhika {
   }
 
   start() { this.active = true; this.grip = 0; this.burst = false; this.group.visible = true; this.group.scale.setScalar(0.01); }
-  stop(m) { this.active = false; this.group.visible = false; if (m) { m.pull = null; m.shadowGrabbed = 0; } }
+  stop(m) { this.active = false; this.group.visible = false; U.uWhirl.value.z = 0; if (m) { m.pull = null; m.shadowGrabbed = 0; } }
 
   update(dt, m, fx) {
     if (!this.active) return null;
     let ev = null;
     const d = Math.hypot(m.pos.x - SIMHIKA.x, m.pos.z - SIMHIKA.z);
-    this.group.rotation.y += dt * 0.8;
+    this.whirl.rotation.y -= dt * 0.8;
+    U.uWhirl.value.set(SIMHIKA.x, SIMHIKA.z, 74 * this.group.scale.x);
     if (!this.burst) {
       // Her power reaches up to the shadow on the water.
       if (d < 420 && this.grip === 0) { this.grip = 0.01; ev = 'seize'; }
