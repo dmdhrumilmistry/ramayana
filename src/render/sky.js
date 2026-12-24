@@ -70,6 +70,7 @@ export function makeSky() {
     fragmentShader: /* glsl */ `
       uniform vec3 uSunDir, uMoonDir, uSkyTop, uSkyHorizon, uSkyGlow, uSunColor;
       uniform float uNight, uStars, uTime, uFire;
+      uniform sampler2D uCloudSky;
       varying vec3 vDir;
       ${NOISE_GLSL}
       void main(){
@@ -94,11 +95,11 @@ export function makeSky() {
         col += uSunColor * disc_ * mix(9., 26., high) * (.6 + .4 * smoothstep(.9993, .9999, sd)) * day * smoothstep(-.02, .01, h);
         col += mix(uSunColor, vec3(1.5), .35 * high) * (pow(sd, 1600.) * 1.3 + pow(sd, 220.) * .22 + pow(sd, 40.) * .05) * day;
 
-        // Clouds: long brushy streaks, lit from the sun side.
+        // High ice, drawn out by the wind.
         vec2 cp = d.xz / (h + .18) * 1.4;
         cp.x += uTime * .004;
         float c = fbm2(cp * vec2(1., 3.2) + vec2(3.1, 0.));
-        c = smoothstep(.52, .78, c) * smoothstep(.0, .25, h) * smoothstep(.9, .3, h);
+        c = smoothstep(.50, .95, c) * smoothstep(.05, .35, h) * smoothstep(.95, .4, h) * .55;
         // Lit from the sun's side; the thin rims of those before it burn silver.
         vec3 cloudLit = mix(uSkyHorizon * 1.15, uSkyGlow * 1.3, pow(sd, 3.)) + uSunColor * pow(sd, 60.) * .9 * (1. - uNight);
         vec3 cloudDark = mix(uSkyTop, uSkyHorizon, .35) * .85;
@@ -121,6 +122,19 @@ export function makeSky() {
         col += vec3(1.25, 1.2, 1.05) * disc * (1. - mare) * 2.2 * uNight;
         col += vec3(.35, .38, .55) * pow(md, 90.) * .7 * uNight;
         col += vec3(.18, .2, .3) * pow(md, 12.) * .3 * uNight;
+
+        // The heaped clouds, over stars and moon (render/clouds.js).
+        if (h > .0) {
+          float rr = acos(clamp(h, 0., 1.)) / 1.5708;
+          vec2 cq = length(d.xz) > 1e-5 ? normalize(d.xz) * rr : vec2(0.);
+          vec4 k = texture2D(uCloudSky, cq * .5 + .5);
+          float kd = mix(sd, md, uNight);
+          // Light comes on through a cloud: most when the sun stands behind it.
+          float ph = .72 + .30 * kd * kd + .9 * pow(kd, 9.) + 1.8 * pow(kd, 60.) * (1. - uNight);
+          vec3 key = mix(uSunColor * mix(vec3(1.), vec3(1.06, 1.02, .98), 1. - uNight), vec3(.20, .23, .34), uNight);
+          vec3 amb = mix(uSkyHorizon, uSkyTop, .42) * mix(.80, .9, uNight) + .05 * (1. - uNight);
+          col = col * k.a + key * k.r * ph * .74 + amb * k.g * .74;
+        }
 
         // A burning city reddens the low sky.
         col += vec3(1.2, .35, .08) * uFire * exp(-max(h, 0.) * 7.) * .9;

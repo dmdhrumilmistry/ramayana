@@ -5,6 +5,7 @@
 // Solid pieces register true collision shapes as they go, and builders mark
 // grip anchors (where the tail can catch) and roofs (which can burn).
 
+import { FAR } from '../render/farshade.js';
 import * as THREE from 'three';
 import { assets, tiles } from './assets.js';
 import { meshSolid, solidOf } from './solid.js';
@@ -376,6 +377,7 @@ export class Kit {
           if (key.startsWith('far')) { mesh.userData.land = true; this.detailMeshes.push(mesh); }
           this.plain(mesh);
         }
+        if (layer === 'body' && !key.startsWith('in ')) mesh.layers.enable(FAR);
         parent.add(mesh);
       }
     }
