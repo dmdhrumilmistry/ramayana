@@ -133,7 +133,8 @@ const SUNDARA = [
     start(g, fromPrev) {
       g.m.canFly = true;
       g.sizes = [1];
-      if (!fromPrev) {
+      // (If he took off from somewhere else, the leap still begins at Mahendra.)
+      if (!fromPrev || g.m.pos.distanceTo(g.P.mahendra) > 900) {
         const p = g.P.mahendra.clone().add(V(0, 60, 80));
         g.m.place(p, 0);
         g.m.startFlight(V(0, 0, 1));
@@ -327,7 +328,7 @@ const SUNDARA = [
           if (g.m.pos.distanceTo(palace) < 30) { g.checkpoint = 1; s.go(1); }
           break;
         case 1:
-          if (s.enter()) g.goal('Rise to the Pushpaka above the palace', 'Climb the terraces to the golden crown, then swing or dash (<kbd>Space</kbd> in mid-air) up to its deck.', g.P.pushpaka, 'Pushpaka');
+          if (s.enter()) g.goal('Rise to the Pushpaka above the palace', 'Climb the terraces to the golden crown and grow to your own size (<kbd>X</kbd>). Then swing (<kbd>E</kbd>) or dash (<kbd>Space</kbd> in mid-air) up to its deck.', g.P.pushpaka, 'Pushpaka');
           if (g.m.pos.distanceTo(g.P.pushpaka) < 30) { g.say(Q.pushpaka, '', 5); g.checkpoint = 2; s.go(2); }
           break;
         case 2: {
@@ -553,7 +554,7 @@ s.waves = new Waves(g, WAVES, () => {
       g.cam.yaw = 0;
       g.fire.reset();
       g.tailFire = false;
-      g.timeLeft = 240;
+      g.timeLeft = 300;
       // Rāvaṇa's court: the king, his general Prahasta and his brother.
       const f = V(Math.sin(Math.PI), 0, Math.cos(Math.PI));
       const at = (d, side) => p.clone().addScaledVector(f, d).add(V(side, 0, 0));
@@ -629,7 +630,7 @@ s.waves = new Waves(g, WAVES, () => {
       g.m.place(p, Math.PI);
       g.fire.reset();
       g.tailFire = true;
-      g.timeLeft = 240;
+      g.timeLeft = 300;
       return true;
     },
     end(g) { g.hud.setTimer(''); },
@@ -808,6 +809,7 @@ export class Story {
     g.m.sizeTarget = 1;
     g.cam.cinematic = null;
     this.index = c === ROAM ? -1 : i;
+    if (this.now !== c) g.combat.falls = 0;
     this.now = c;
     this.steps = new Steps(BEFORE.includes(c) || AFTER.includes(c));
     g.flags.metLanka = false;
@@ -822,11 +824,12 @@ export class Story {
       if (fromPrev) g.audio.sting('win');
     }
     if (c.music) g.audio.music(c.music);
+    g.opening.begin();
   }
 
   update(dt) {
     const c = this.now;
-    if (!c || this.waiting) return;
+    if (!c || this.waiting || this.g.failing) return;
     this.steps.t += dt;
     c.update(this.g, this.steps);
     // A chapter that starts on foot starts facing its first marked goal, so
