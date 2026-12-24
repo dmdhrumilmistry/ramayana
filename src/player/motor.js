@@ -127,6 +127,7 @@ export class Motor {
   }
 
   setMode(m) {
+    if (m !== 'climb') this.tree = null;
     if (this.mode !== m) { this.mode = m; this.age = 0; if (m !== 'air') this.shortHop = false; }
   }
 
@@ -715,6 +716,7 @@ export class Motor {
 
   // ---------------- walls ----------------
   stepClimb(dt, I) {
+    if (this.tree) { this.stepTree(dt, I); return; }
     const w = this.wall;
     if (!w) { this.setMode('air'); return; }
     if (this.lip) { this.stepLip(dt); return; }
@@ -725,6 +727,8 @@ export class Motor {
     const lat = (W.x * ax + W.z * az) * 6;
     const into = -(W.x * w.nx + W.z * w.nz);
     this.vel.set(ax * lat - w.nx * 2, into > -0.3 ? rise * Math.max(0.35, into + 0.3) * this.size ** 0.5 : -2, az * lat - w.nz * 2);
+    // Left alone he holds on where he is.
+    if (W.len < 0.1 && this.age > 0.5) this.vel.y = 0;
     // Lost the wall?
     if (this.age > 0.12 && !this.touchingWall) {
       // Mantle over the top.
@@ -743,6 +747,47 @@ export class Motor {
     }
     if (I.held.swing && this.recast <= 0) this.tryCatch(I, false);
     if (into < -0.5 || I.held.dive) { this.vel.set(w.nx * 4, 0, w.nz * 4); this.setMode('air'); }
+  }
+
+  /** Take hold of a trunk. */
+  grabTree(tree) {
+    this.tree = tree;
+    this.lip = null;
+    this.swayed = 0;
+    this.setMode('climb');
+    this.emit('grab');
+  }
+
+  /**
+   * Up a tree, arms and legs round the stem: forward is up and back is down
+   * whichever way he faces, left and right go round it, and with the stick at
+   * rest he simply holds on. At the top he climbs out onto the crown.
+   */
+  stepTree(dt, I) {
+    const T = this.tree, k = clamp((this.pos.y - T.y) / T.h, 0, 1), c = T.at(k, _d);
+    const pace = Math.max(4.2, 6.8 * Math.sqrt(this.size)) * (I.held.sprint ? 1.6 : 1);
+    const up = Math.abs(I.move.y) > 0.15 ? I.move.y : 0, round = Math.abs(I.move.x) > 0.25 ? I.move.x : 0;
+    let a = Math.atan2(this.pos.x - c.x, this.pos.z - c.z);
+    const R = T.girth[Math.min(15, Math.floor(k * 16))] * T.s + this.radius * 0.62;
+    // Round the stem toward the side the stick points to on the screen.
+    const facing = Math.sin(a) * Math.sin(I.camYaw) + Math.cos(a) * Math.cos(I.camYaw);
+    a += (round * (facing > -0.2 ? 1 : -1) * 3.4 * dt) / Math.max(0.8, R);
+    this.vel.set(clamp((c.x + Math.sin(a) * R - this.pos.x) / dt, -9, 9), up * pace, clamp((c.z + Math.cos(a) * R - this.pos.z) / dt, -9, 9));
+    this.wall = { nx: Math.sin(a), nz: Math.cos(a), vn: 0, box: { cy: T.y + T.h / 2, hy: T.h / 2, tree: T } };
+    this.swayed += (Math.abs(up) + Math.abs(round) * 0.7) * dt;
+    const out = (vx, vy, vz) => { this.vel.set(vx, vy, vz); this.tree = null; this.recatch = 0.35; this.setMode('air'); this.airTime = 0; };
+    if (this.pos.y > T.top - 0.5 * this.size) {
+      this.pos.y = T.top + 0.05;
+      out(-Math.sin(a) * 1.5, 0.5, -Math.cos(a) * 1.5);
+      this.emit('mantle');
+    } else if (this.jumpBuffer > 0) {
+      // Off it: the way he is steering, else straight out behind him.
+      const W = I.wish, l = W.len > 0.3 && W.x * Math.sin(a) + W.z * Math.cos(a) > -0.3 ? [W.x / W.len, W.z / W.len] : [Math.sin(a), Math.cos(a)];
+      this.jumpBuffer = 0;
+      out(l[0] * 9.5, 12, l[1] * 9.5);
+      this.emit('jump');
+    } else if (I.held.dive || (up < 0 && this.pos.y < T.y + 0.35 * this.size)) out(Math.sin(a) * 2, 0, Math.cos(a) * 2);
+    else if (I.held.swing && this.recast <= 0 && this.tryCatch(I, false)) this.tree = null;
   }
 
   /**
@@ -925,6 +970,8 @@ export class Motor {
     const h = dt / steps;
     const r = this.radius;
     const wasGrounded = this.grounded;
+    this.recatch = Math.max(0, (this.recatch ?? 0) - dt);
+    this.collider.skip = this.tree ?? null;
     let ground = false;
     let wallHit = null;
     let impactV = 0;
@@ -954,7 +1001,7 @@ export class Motor {
               this.groundBox = c.box;
             } else if (c.ny < -0.55) {
               ceiling = true;
-              if (this.mode === 'climb' && this.wall) this.meetLip(c.box);
+              if (this.mode === 'climb' && this.wall && !this.tree) this.meetLip(c.box);
               if (vn < 0) { v.y -= c.ny * vn; }
             } else {
               // Step up onto low ledges while on foot.
@@ -1057,8 +1104,15 @@ export class Motor {
       v.y = Math.min(v.y, 2.5 * Math.sqrt(this.size));
     }
 
+    this.collider.skip = null;
+
+    // A trunk is taken hold of by simply going at it.
+    if (wallHit?.box.tree && !this.tree && this.recatch <= 0 && !this.flying && (this.mode === 'ground' || this.mode === 'air' || this.mode === 'climb') && I.wish) {
+      const into = -(I.wish.x * wallHit.nx + I.wish.z * wallHit.nz);
+      if (into > (this.mode === 'ground' ? 0.55 : 0.25) * Math.max(0.3, I.wish.len) && this.pos.y < wallHit.box.tree.y + wallHit.box.tree.h) { this.grabTree(wallHit.box.tree); return; }
+    }
     // Wall interactions from the air.
-    if (wallHit && (this.mode === 'air' || this.mode === 'ground') && !this.flying) {
+    if (wallHit && !wallHit.box.tree && (this.mode === 'air' || this.mode === 'ground') && !this.flying) {
       const into = I.wish ? -(I.wish.x * wallHit.nx + I.wish.z * wallHit.nz) : 0;
       const hv = Math.hypot(this.vel.x, this.vel.z) + wallHit.vn;
       const rise = (wallHit.box.cy + wallHit.box.hy) - this.pos.y;

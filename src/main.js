@@ -8,7 +8,7 @@ import { Post } from './render/post.js';
 import { Cover } from './world/cover.js';
 import { makeWater, bakeHeightTexture, waveHeight, rippleSheet } from './render/water.js';
 import { buildTerrain, heightAt } from './world/terrain.js';
-import { buildWorld, buildMoatWater, lotuses } from './world/lanka.js';
+import { buildWorld, buildMoatWater } from './world/lanka.js';
 import { loadAssets, loadLandFile, assets } from './world/assets.js';
 import { treeRange } from './world/nature.js';
 import { Input } from './core/input.js';
@@ -27,6 +27,8 @@ import { Dialogue } from './game/dialogue.js';
 import { Life } from './game/life.js';
 import { Folk } from './game/folk.js';
 import { loadCreatures } from './world/creatures.js';
+import { Waters } from './game/waters.js';
+import { loadWaterlife } from './world/waterlife.js';
 
 const canvas = document.getElementById('game');
 const hud = new Hud(document.getElementById('ui'));
@@ -102,6 +104,7 @@ async function boot() {
   // So do the city's pieces and textures; the world waits for those.
   const landReady = loadLandFile(import.meta.env.BASE_URL);
   const beastsReady = loadCreatures(import.meta.env.BASE_URL + 'world/animals.glb');
+  const swimmersReady = loadWaterlife(import.meta.env.BASE_URL + 'world/waterlife.glb');
   const worldReady = loadAssets(import.meta.env.BASE_URL, { half: qualityName === 'low' });
   treeRange.near = Qs.trees;
   U.uMirror.value = Qs.mirror;
@@ -143,7 +146,6 @@ async function boot() {
     m.geometry = geo;
     return m;
   }));
-  scene.add(lotuses(world.moats, world.pools, mats));
   world.swell = (x, z) => waveHeight(x, z, U.uTime.value);
 
   hud.progress(0.72, 'Mapping the city…');
@@ -208,6 +210,8 @@ async function boot() {
   await beastsReady;
   g.life = new Life(g, qualityName);
   g.folk = new Folk(g, qualityName);
+  await swimmersReady;
+  g.waters = new Waters(g, qualityName);
   g.fire = new Fire(g);
   g.rings = new Rings(scene);
   g.mainaka = new Mainaka(scene);
@@ -346,6 +350,7 @@ function setTier(name) {
     sh.map?.dispose(); sh.map = null;
   }
   g.life?.setTier(name);
+  g.waters?.setTier(name);
   g.folk?.setTier(name);
   post.setSamples(Qs.samples);
   post.scale = 1;
@@ -549,7 +554,7 @@ function tick(dt) {
     const y = Math.max(m.waterY, m.pos.y);
     for (let i = 0; i < 26 + 90 * ev.splash; i++) {
       const a = Math.random() * 6.28, r = (0.3 + Math.random() * 0.5) * m.size, v = (1 + 5 * ev.splash) * (0.4 + Math.random());
-      g.fx.spawn('splash', m.pos.x + Math.cos(a) * r, y, m.pos.z + Math.sin(a) * r, Math.cos(a) * v * 0.5, v * 1.15 + 1, Math.sin(a) * v * 0.5, 0.5 + 0.5 * ev.splash + Math.random() * 0.3, (0.05 + 0.12 * Math.random()) * m.size * (1 + ev.splash), 0.5);
+      g.fx.spawn('splash', m.pos.x + Math.cos(a) * r, y, m.pos.z + Math.sin(a) * r, Math.cos(a) * v * 0.5, v * 1.15 + 1, Math.sin(a) * v * 0.5, 0.5 + 0.5 * ev.splash + Math.random() * 0.3, (0.03 + 0.09 * Math.random() ** 2) * m.size * (1 + ev.splash), 0.5);
     }
   }
   wake(dt);
@@ -581,6 +586,8 @@ function tick(dt) {
   g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active });
   g.folk.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active, time: U.uTime.value });
   g.life.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active });
+
+  g.waters.update(dt, { speed: m.speed });
 
   // Camera.
   cam.update(dt, I.takeLook(), I.zoom, m);
@@ -654,6 +661,7 @@ function poseHero(dt) {
     set('swing', m.mode === 'swing' || m.mode === 'zip' ? 1 : 0);
     set('fly', m.mode === 'fly' ? 1 : 0);
     set('climb', m.mode === 'climb' ? 1 : 0);
+    c.climbed = m.tree ? m.swayed * 7 : null;
     set('crouch', m.charge);
     set('fall', m.mode === 'air' && m.vel.y < -12 ? 1 : 0);
     set('strike', m.strike / 0.35);
@@ -671,7 +679,7 @@ function poseHero(dt) {
       const head = c.maceHead(_t), r = 0.16 * m.size;
       g.maceClear = g.world.collider.resolveSphere(head, r).length ? 0 : (g.maceClear ?? 1) + dt;
     }
-    c.stowed = swim || talk || (g.maceClear < 0.5 && m.strike <= 0);
+    c.stowed = swim || talk || m.mode === 'climb' || (g.maceClear < 0.5 && m.strike <= 0);
     hero.lift = damp(hero.lift ?? 0, 0, swim ? 0 : 9, dt);
     if (swim) {
       // Laid out, his back rides just under the surface: the clip moves the

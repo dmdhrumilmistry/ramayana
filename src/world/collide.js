@@ -1,10 +1,13 @@
 // World collision: every solid piece of architecture registers one or more
-// shapes here: yaw-rotated boxes, upright cylinders and domes. A uniform
+// shapes here: yaw-rotated boxes, upright cylinders, domes, and the carved
+// pieces themselves, triangle for triangle (solid.js). A uniform
 // spatial hash keeps queries local, so the player only ever tests the
 // handful of shapes around him.
 
+import { cast, nearest } from './solid.js';
+
 const CELL = 24;
-const BOX = 0, CYL = 1, DOME = 2;
+const BOX = 0, CYL = 1, DOME = 2, MESH = 3;
 const _hit = { nx: 0, ny: 0, nz: 0, depth: 0 };
 
 export class Collider {
@@ -38,6 +41,17 @@ export class Collider {
    */
   addDome(cx, y0, cz, rx, h, tag = null, rz = rx, yaw = 0) {
     return this.insert({ shape: DOME, cx, cy: y0 + h / 2, cz, hx: rx, hy: h / 2, hz: rz, c: Math.cos(yaw), s: Math.sin(yaw), yaw, tag, h });
+  }
+
+  /**
+   * A carved piece standing at (x, y, z), turned by yaw and stretched by
+   * (sx, sy, sz): solid just where it is drawn.
+   */
+  addMesh(solid, x, y, z, sx, sy, sz, yaw = 0, tag = null) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), { lo, hi } = solid;
+    const mx = ((lo[0] + hi[0]) / 2) * sx, mz = ((lo[2] + hi[2]) / 2) * sz;
+    return this.insert({ shape: MESH, solid, x, y, z, sx, sy, sz, reach: Math.hypot(hi[0] - lo[0], hi[2] - lo[2]) / 2 * Math.max(sx, sz), cx: x + mx * c + mz * s, cy: y + ((lo[1] + hi[1]) / 2) * sy, cz: z - mx * s + mz * c,
+      hx: ((hi[0] - lo[0]) / 2) * sx, hy: ((hi[1] - lo[1]) / 2) * sy, hz: ((hi[2] - lo[2]) / 2) * sz, c, s, yaw, tag, pieces: null });
   }
 
   insert(box) {
@@ -89,6 +103,13 @@ export class Collider {
     const list = this.near(p.x, p.z, r + 2, this._tmp || (this._tmp = []));
     for (let pass = 0; pass < 2; pass++) {
       for (const b of list) {
+        if (this.skip && b.tree) continue; // he climbs through the boughs, his own tree's and its neighbours'
+        if (Math.abs(p.y - b.cy) > b.hy + r) continue;
+        if (b.shape === MESH) {
+          if ((p.x - b.cx) ** 2 + (p.z - b.cz) ** 2 > (b.reach + r) ** 2) continue;
+          meshOut(b, p, r, pass === 0 ? contacts : null);
+          continue;
+        }
         // To local space, find the way out, and back to the world.
         const dx = p.x - b.cx, dy = p.y - b.cy, dz = p.z - b.cz;
         const lx = dx * b.c - dz * b.s;
@@ -117,7 +138,18 @@ export class Collider {
     const list = this.near(mx, mz, maxT / 2 + 4, this._ray || (this._ray = []));
     let best = null, bestT = maxT;
     for (const b of list) {
-      if (b.tag === 'canopy') continue; // sight and swings pass through leaves
+      if (b.tag === 'canopy' || b.tag === 'bough') continue; // sight and the tail pass between leaves and boughs
+      if (b.shape === MESH) {
+        const px = ox - b.x, pz = oz - b.z;
+        // Does it pass near at all?
+        const qx = b.cx - ox, qy = b.cy - oy, qz = b.cz - oz, R = Math.hypot(b.hx, b.hy, b.hz), along = qx * dx + qy * dy + qz * dz;
+        if (along < -R || along > bestT + R || qx * qx + qy * qy + qz * qz - along * along > R * R) continue;
+        const h = cast(b.solid, px * b.c - pz * b.s, oy - b.y, px * b.s + pz * b.c, dx * b.c - dz * b.s, dy, dx * b.s + dz * b.c, bestT, b.sx, b.sy, b.sz);
+        if (!h) continue;
+        bestT = h.t;
+        best = { t: h.t, nx: h.nx * b.c + h.nz * b.s, ny: h.ny, nz: -h.nx * b.s + h.nz * b.c, box: pieceOf(b, h.tri) };
+        continue;
+      }
       const px = ox - b.cx, py = oy - b.cy, pz = oz - b.cz;
       const lox = px * b.c - pz * b.s, loz = px * b.s + pz * b.c, loy = py;
       const ldx = dx * b.c - dz * b.s, ldz = dx * b.s + dz * b.c, ldy = dy;
@@ -166,7 +198,14 @@ export class Collider {
       const dx = x - b.cx, dz = z - b.cz;
       const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
       let top = b.cy + b.hy;
-      if (b.shape === BOX) { if (Math.abs(lx) > b.hx || Math.abs(lz) > b.hz) continue; } else {
+      if (b.shape === MESH) {
+        if (Math.abs(lx) > b.hx || Math.abs(lz) > b.hz || b.cy - b.hy > y || b.cy + b.hy <= best) continue;
+        // Down through it from just above y.
+        const px = x - b.x, pz = z - b.z, from = Math.min(y + 0.05, top + 0.1);
+        const h = cast(b.solid, px * b.c - pz * b.s, from - b.y, px * b.s + pz * b.c, 0, -1, 0, from - Math.max(best, b.cy - b.hy - 0.1), b.sx, b.sy, b.sz);
+        if (!h) continue;
+        top = from - h.t;
+      } else if (b.shape === BOX) { if (Math.abs(lx) > b.hx || Math.abs(lz) > b.hz) continue; } else {
         const q = (lx / b.hx) ** 2 + (lz / b.hz) ** 2;
         if (q > 1) continue;
         if (b.shape === DOME) top = b.cy - b.hy + b.h * Math.sqrt(1 - q);
@@ -174,6 +213,30 @@ export class Collider {
       if (top <= y + 0.05 && top > best) best = top;
     }
     return best;
+  }
+}
+
+/** The box about the part of a carved piece that a triangle belongs to. */
+function pieceOf(b, tri) {
+  const k = b.solid.piece[tri], all = (b.pieces ??= []);
+  if (all[k]) return all[k];
+  const [x0, y0, z0, x1, y1, z1] = b.solid.pieces[k], mx = ((x0 + x1) / 2) * b.sx, mz = ((z0 + z1) / 2) * b.sz;
+  return (all[k] = { shape: BOX, cx: b.x + mx * b.c + mz * b.s, cy: b.y + ((y0 + y1) / 2) * b.sy, cz: b.z - mx * b.s + mz * b.c,
+    hx: ((x1 - x0) / 2) * b.sx, hy: ((y1 - y0) / 2) * b.sy, hz: ((z1 - z0) / 2) * b.sz, c: b.c, s: b.s, yaw: b.yaw, tag: b.tag, tree: b.tree });
+}
+
+/** Out of a carved piece: away from each surface it touches in turn. */
+function meshOut(b, p, r, contacts) {
+  for (let n = 0; n < 4; n++) {
+    const dx = p.x - b.x, dz = p.z - b.z, lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c, ly = p.y - b.y;
+    const q = nearest(b.solid, lx, ly, lz, r, b.sx, b.sy, b.sz);
+    if (!q || r - Math.sqrt(q.d2) < 1e-4) return;
+    let ex = lx - q.x, ey = ly - q.y, ez = lz - q.z, d = Math.sqrt(q.d2);
+    if (d < 1e-4) { ex = 0; ey = 1; ez = 0; d = 1; q.d2 = 0; }
+    ex /= d; ey /= d; ez /= d;
+    const depth = r - Math.sqrt(q.d2), nx = ex * b.c + ez * b.s, nz = -ex * b.s + ez * b.c;
+    p.x += nx * depth; p.y += ey * depth; p.z += nz * depth;
+    contacts?.push({ nx, ny: ey, nz, box: pieceOf(b, q.t), depth });
   }
 }
 

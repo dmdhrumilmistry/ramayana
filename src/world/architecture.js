@@ -24,11 +24,6 @@ export function chhatri(k, x, y, z, s, goldTop = true) {
   k.part('chhatri_legs', x, y, z, s, s, s, { detail: true });
   k.part(goldTop ? 'chhatri_top' : 'chhatri_top_white', x, y, z, s, s, s);
   k.anchor(x, y + s * 1.86, z, 'finial');
-  // Floor, four pillars and a domed canopy: he can stand inside it.
-  k.solid(x, y + s * 0.035, z, s, s * 0.07, s);
-  for (const [a, b] of CORNERS) k.solidCyl(x + a * s * 0.4, y, z + b * s * 0.4, s * 0.045, s * 0.67);
-  k.solid(x, y + s * 0.77, z, s * 1.02, s * 0.2, s * 1.02);
-  k.solidDome(x, y + s * 0.87, z, s * 0.84, s * 0.66);
 }
 
 /** A row of finials along a ridge from x0 to x1 at height y. */
@@ -48,7 +43,6 @@ function greatDome(k, x, y, z, w, h, { white = false, drum = 2 } = {}) {
   k.part(white ? 'dome_white' : 'dome', x, y + drum, z, w, h, w);
   if (!white) k.part('dome_d', x, y + drum, z, w, h, w, { detail: true });
   k.part('crownpot', x, y + drum + h * 0.95, z, w * 0.15, h * 0.32, w * 0.15);
-  k.solidDome(x, y + drum, z, w, h);
   return y + drum + h * 1.27;
 }
 
@@ -56,25 +50,15 @@ function greatDome(k, x, y, z, w, h, { white = false, drum = 2 } = {}) {
 function vimana(k, x, y, z, w, h, tiers, tint) {
   k.part(`vimana${tiers}`, x, y, z, w, h, w, { tint });
   k.part(`vimana${tiers}_d`, x, y, z, w, h, w, { tint, detail: true });
-  for (let i = 0; i < tiers; i++) {
-    const b = (1 - (i / tiers) * 0.72) * 0.86 * w;
-    k.solid(x, y + ((i + 0.46) / tiers) * h, z, b, (h / tiers) * 0.92, b);
-  }
   const cw = w * 0.34;
   k.part('dome', x, y + h * 0.98, z, cw, cw * 0.95, cw);
   k.part('crownpot', x, y + h * 0.98 + cw * 0.9, z, cw * 0.28, cw * 0.62, cw * 0.28);
-  k.solidDome(x, y + h * 0.98, z, cw, cw * 0.95);
   return y + h * 0.98 + cw * 1.5;
 }
 
 /** A wagon-vaulted roof. */
 function vaultRoof(k, x, y, z, w, h, d) {
   k.part('barrel', x, y, z, w, h * 2, d);
-  // Three stacked blocks follow the vault's curve.
-  for (const [t0, t1] of [[0, 0.45], [0.45, 0.78], [0.78, 0.97]]) {
-    const half = Math.sqrt(Math.max(0, 1 - ((t0 + t1) / 2) ** 2.4));
-    k.solid(x, y + h * (t0 + t1) / 2, z, w, h * (t1 - t0), d * half);
-  }
 }
 
 /** A parapet round the edge of a flat roof. */
@@ -149,8 +133,6 @@ export function mansion(k, lot) {
           const px = n === 1 ? 0 : (i ? 1 : -1) * sw * 0.25;
           k.push(0, y, 0, side);
           k.part('jharokha', px, 0.35, sd / 2, 1, 0.84, 1, { tint: wall, detail: true });
-          k.solid(px, 0.35 + 1.5, sd / 2 + 0.6, 3.1, 2.7, 1.2);
-          k.solid(px, 0.35 + 2.85, sd / 2 + 0.5, 3.2, 0.6, 1.0);
           k.pop();
         }
       } else if (sd > 10) {
@@ -158,8 +140,6 @@ export function mansion(k, lot) {
         k.push(0, y, 0, side);
         k.part('balcony', 0, 0.1, sd / 2, bw, 1, 1);
         for (let i = 0; i < 4; i++) k.part('corbel', (i / 3 - 0.5) * bw * 0.86, 0.12, sd / 2, 1, 1, 1, { detail: true });
-        k.solid(0, 0.24, sd / 2 + 1.3, bw, 0.28, 2.6);
-        k.solid(0, 0.9, sd / 2 + 2.6, bw, 1.05, 0.18);
         k.pop();
       }
     }
@@ -222,7 +202,6 @@ function flag(k, x, y, z, h, color, size) {
   k.part('post', x, y, z, 2.6, h, 2.6);
   k.part('finial', x, y + h, z, 0.42, 0.8, 0.42, { detail: true });
   k.part('pennant', x + 0.1, y + h - size * 0.42, z, size, size * 0.6, size, { tint: color, cloth: true });
-  k.solidCyl(x, y, z, 0.16, h);
   k.anchor(x, y + h * 0.94, z, 'pole');
 }
 
@@ -234,7 +213,6 @@ export function torana(k, x, y, z, yaw, span) {
   for (const s of [-1, 1]) {
     k.box('plinth', PAL.none, (s * span) / 2, 0.2, 0, 2.4, 1.6, 2.4, { topTile: 'marble' });
     k.part('post', (s * span) / 2, 1, 0, 13, ph - 1, 13);
-    k.solidCyl((s * span) / 2, 0, 0, 0.75, ph);
   }
   k.box('gems', PAL.none, 0, ph + 0.5, 0, span + 3, 1, 1.2, { topTile: 'gold', bay: 4.6, under: true });
   k.box('lotus', PAL.none, 0, ph + 2.3, 0, span + 1, 0.8, 0.8, { topTile: 'gold', bay: 3.4, under: true });
@@ -325,14 +303,12 @@ export function goldenWall(k, cx, cz, R, y, gates) {
     k.push(cx + Math.cos(mid) * R, y, cz + Math.sin(mid) * R, -mid + Math.PI / 2);
     const n = Math.max(2, Math.round(len / 7));
     for (let c = 0; c < n; c++) k.part('merlon', -len / 2 + (len * (c + 0.5)) / n, H - 0.06, T / 2 - 0.35, len / n / 1.2, 1.9, 1.2);
-    k.solid(0, H + 0.9, T / 2 - 0.35, len, 1.8, 0.6);
     k.pop();
     k.push(cx + Math.cos(am) * R, y, cz + Math.sin(am) * R, -am + Math.PI / 2);
     // A tower every four segments.
     if (i % 4 === 0 && !nearGate) {
       k.part('tower', 0, 0, 0, 1, 1, 1);
       k.part('tower', 0, -3, 0, 1.02, 0.18, 1.02);
-      k.solidCyl(0, 0, 0, 4.7, H + 7.2);
       chhatri(k, 0, H + 7.2, 0, 6);
       flag(k, 4.3, H + 7.2, 0, 12, PAL.cloth[i % PAL.cloth.length], 4.4);
       k.lamp(0, H + 5.2, -5.1, 0.32);
@@ -404,7 +380,6 @@ export function palace(k, cx, y, cz) {
       for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
         const px = s * w * (0.18 + (0.27 * (i + 0.6)) / n);
         k.part('jharokha', px, ty + h - 6.6, w / 2, 1.1, 1.05, 1.1, { tint: c, detail: true });
-        k.solid(px, ty + h - 4.8, w / 2 + 0.6, 3.5, 3.6, 1.3);
       }
       if (t < 5) parapetSide(k, w + 1.6, (w + 1.6) / 2, ty + h + 0.8);
       k.pop();
@@ -452,20 +427,6 @@ export function pushpaka(k, x, y, z) {
   // Its prow, and the swan that draws it, look north.
   k.push(0, 0, 0, Math.PI);
   k.part('pushpaka', 0, 0, 0, 1, 1, 1);
-  k.solidCyl(0, -2.4, 0, 15.2, 2.4);
-  k.solidCyl(0, -5.5, 0, 12, 3.1);
-  k.solidCyl(0, -9, 0, 6, 3.5);
-  k.solid(0, 2.2, 0, 9.5, 4.4, 9.5);
-  k.solid(0, 4.75, 0, 13.4, 0.9, 13.4);
-  k.solid(0, 6.8, 0, 7, 3.6, 7);
-  k.solid(0, 9.2, 0, 7.4, 1.6, 7.4);
-  k.solidDome(0, 9.9, 0, 6.6, 6.6);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2, px = Math.sin(a) * 10.5, pz = Math.cos(a) * 10.5, s = 4.4;
-    k.solid(px, s * 0.77, pz, s, s * 0.2, s);
-    k.solidDome(px, s * 0.87, pz, s * 0.84, s * 0.66);
-  }
-  k.solidDome(0, 0.2, 15.6, 2.8, 3.2);
   k.pop();
   k.anchor(0, 21, 0, 'pushpaka');
   for (let i = 0; i < 12; i++) {
@@ -493,7 +454,6 @@ export function groveTemple(k, x, y, z, yaw) {
     const px = -W / 2 + 2 + (i * (W - 4)) / (nx - 1), pz = -D / 2 + 2 + (j * (D - 4)) / (nz - 1);
     if (!edge && (i + j) % 2) continue;
     k.part(edge ? 'column' : 'pillar', px, 3, pz, 8, 8, 8, { detail: !edge });
-    k.solidCyl(px, 3, pz, 0.5, 8);
   }
   k.box('gems', PAL.none, 0, 11.5, 0, W + 1, 1, D + 1, { topTile: 'pave', bay: 4.6, under: true });
   k.eave(PAL.tileGold, 0, 11.4, 0, W + 1, D + 1, 1.8, 0.9);

@@ -450,7 +450,7 @@ def swan(m):
 def pushpaka(m):
     """The flying mansion: a lotus hull, a pillared pavilion, a swan prow.
     Deck at z = 0, 30 m across."""
-    m.lathe([(0, 0), (14.6, 0)], 0, 0, 0, STONE, seg=32, laps=8, smooth=False, tile='pave')
+    m.lathe([(14.6, 0), (0, 0)], 0, 0, 0, STONE, seg=32, laps=8, smooth=False, tile='pave')
     m.lathe([(14.6, 0), (15.4, 0.12), (15.8, -0.5), (15.0, -1.2)][::-1], 0, 0, 0, GOLD, seg=48, laps=16, tile='gems')
     m.lathe([(0.2, -13.5), (1.3, -12.4), (2.0, -11.2), (1.4, -10.4), (3.6, -8.8), (6.8, -7.2), (10.8, -5.0), (13.6, -2.8), (15.0, -1.2)], 0, 0, 0, GOLD, seg=48, laps=8, tile='dome')
     for ring, (r, z, n, w, h, p) in enumerate(((13.6, -3.4, 18, 5.4, 5.2, 0.62), (11.6, -5.0, 18, 4.6, 5.0, 0.95), (7.4, -7.4, 12, 4.4, 4.6, 1.15))):

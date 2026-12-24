@@ -307,7 +307,10 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         float under = max(farOn(uv) + v0.z + grain, 0.);
         vec2 bent = clamp(uv + Nv.xy * vec2(.16, .22) * min(1., under * .35) / (1. + dist * .06), vec2(.002), vec2(.998));
         float gap = farOn(bent) + v0.z + grain;
-        if (gap <= 0.) { bent = uv; gap = under; }        // something stands before the water there
+        // Something stands before the water there, or out of it beyond?
+        float beyond = farOn(bent);
+        vec3 there = vec3((bent * 2. - 1.) * beyond / vec2(uProj[0][0], uProj[1][1]), -beyond);
+        if (gap <= 0. || (beyond < 60. && cameraPosition.y + dot(viewMatrix[1].xyz, there) > vW.y - .005 + beyond * .002)) { bent = uv; gap = under; }
         gap *= dist / max(-v0.z, .01);                    // along the ray, not the lens axis
         float depth = min(gap * max(V.y, .06), 400.);     // straight down
         // Water behind the edge of what was drawn still knows its bed.
@@ -322,9 +325,17 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         float thread = pow(1. - abs(c1 - c2) * 2.6, 8.);
         seen *= 1. + (thread * 1.5 - .35) * smoothstep(.15, .9, depth) * exp(-depth * .22) * (1. - uNight) * smoothstep(60., 20., dist);
         vec3 left = exp(-min(gap * 1.15, 60.) * TAKE);
-        vec3 body = mix(deep, shallow, exp(-depth * .16));
+        #ifdef STILL
+          float column = depth;
+        #else
+          float column = max(depth, vDepth); // (a fish near the top does not make the sea shallow)
+        #endif
+        vec3 body = mix(deep, shallow, exp(-column * .16));
         // Light caught in the thin tops of the waves.
         body += shallow * max(crest, 0.) * .16 * (.4 + .6 * pow(max(dot(-V, L), 0.), 2.));
+        #ifndef STILL
+          seen *= 1. - .5 * smoothstep(6., 20., column); // dim down there, with no bed to throw the light back
+        #endif
         vec3 through = seen * left + body * (1. - left);
 
         // What it mirrors. A ripple smears a reflection up and down more than
@@ -361,7 +372,7 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
           float bands = sin(bedd * 3.4 + uTime * 1.3 + vnoise(vW.xz * .12) * 7.) * .5 + .5;
           // Lace that thins away from the sand, torn at two sizes.
           float fine = texture2D(tRipple, vW.xz * .31 + uTime * vec2(.02, -.013)).z * .6 + texture2D(tRipple, vW.zx * .83 - uTime * .017).z * .4;
-          float foam = .72 * smoothstep(.0, .42, shore * (.45 + .55 * bands) - 1.7 * (.99 - fine) + .12);
+          float foam = .62 * smoothstep(.0, .42, shore * (.12 + .80 * bands * bands) - 1.7 * (.99 - fine) + .12);
           // White horses: only where a crest pinches, torn into lace.
           foam += smoothstep(.30, .52, pinch + lace * .16 - .09) * smoothstep(.35, .75, lace) * .55 * smoothstep(700., 150., dist);
         #else

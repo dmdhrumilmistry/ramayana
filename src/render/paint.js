@@ -198,7 +198,11 @@ const SHEET_COLOR = /* glsl */ `
     }
   }
   #endif
-  vPatternGlow = glow * lit * vec3(2.5, 1.22, .40) * flick * (.10 + uNight * 1.05);
+  // Close to, a lit screen is no lamp: oiled paper with the flame somewhere
+  // behind it, brighter low down, shadowed by its own frame.
+  float dw = distance(vWPos, cameraPosition), nearW = smoothstep(46., 8., dw);
+  float behindIt = .30 + .34 * vnoise(vWPos.xz * .9 + vWPos.y * 1.1 + h * 40.) + .16 * vnoise(vWPos.xz * 5. + vWPos.y * 6.);
+  vPatternGlow = glow * lit * vec3(2.5, 1.22, .40) * flick * (.10 + uNight * 1.05) * mix(1., behindIt * .55, nearW);
   vRough = -1.;
 }
 `;
@@ -213,6 +217,9 @@ const NATURE_COLOR = /* glsl */ `
   #else
   vThin = .5;
   #endif
+  // Leaves right before the lens thin away, or they would show their insides.
+  float dLens = distance(vWPos, cameraPosition);
+  if (dLens < 2.6 && !((vMapUv.x > .5 && vMapUv.y > .5 && vMapUv.y < .75) || (vMapUv.x > .25 && vMapUv.x < .5 && vMapUv.y > .75)) && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > smoothstep(.7, 2.6, dLens)) discard;
   float wash = vnoise(vWPos.xz * .06 + vWPos.y * .05);
   diffuseColor.rgb *= mix(vec3(.88, .94, .92), vec3(1.10, 1.04, .92), wash);
   vPatternGlow = vec3(0.);
@@ -655,7 +662,9 @@ export function paint(mat, opts = {}) {
           float t = dot(w, d);
           float r = length(w - d * t);
           float wob = .25 * hash12(floor(vWPos.xz * 2.) + floor(vWPos.y * 2.));
-          if (uSeeThrough > .5 && ((t > 0. && t < L - .8 && r < 1.15 + wob) || length(w) < 2. + wob)) discard;
+          // Leaves only: the stem and boughs stay whole, and the camera keeps clear of them.
+          bool woody = (vMapUv.x > .5 && vMapUv.y > .5 && vMapUv.y < .75) || (vMapUv.x > .25 && vMapUv.x < .5 && vMapUv.y > .75);
+          if (!woody && uSeeThrough > .5 && ((t > 0. && t < L - .8 && r < 1.15 + wob) || length(w) < 2. + wob)) discard;
         }`,
       );
     }
@@ -677,7 +686,8 @@ export function makeMaterials(assets) {
   const reach = { value: 45 };
   const leafy = (o) => paint(new THREE.MeshLambertMaterial({ map: L.color, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, ...o }), { surface: 'nature', sway: 1 });
   const mats = {
-    sheet: painted({ ...sheetMaps, envMapIntensity: 2.6 }, { surface: 'sheet' }),
+    // Both faces of every carved stone: from below or behind, nothing is hollow.
+    sheet: painted({ side: THREE.DoubleSide, shadowSide: THREE.BackSide, ...sheetMaps, envMapIntensity: 2.6 }, { surface: 'sheet' }),
     cloth: painted({ ...sheetMaps, side: THREE.DoubleSide }, { surface: 'sheet', flutter: true }),
     // Leaves cover much of the screen, so most trees use the light diffuse
     // model; only the grove's gold and silver trees need reflections.

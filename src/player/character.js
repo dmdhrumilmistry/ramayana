@@ -549,11 +549,24 @@ export class Character {
     }
     // Climb: hands reaching up the wall in turn.
     if (P.climb > 0.01) {
-      const ph = ctx.time * 6;
-      aimBone(B.LeftArm, B.LeftForeArm, D(-0.35, 1, 0.3 + 0.2 * Math.sin(ph)), P.climb);
-      aimBone(B.RightArm, B.RightForeArm, D(0.35, 1, 0.3 - 0.2 * Math.sin(ph)), P.climb);
-      aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.2, -0.3 + 0.4 * Math.sin(ph), 0.7), P.climb);
-      aimBone(B.RightUpLeg, B.RightLeg, D(0.2, -0.3 - 0.4 * Math.sin(ph), 0.7), P.climb);
+      const ph = this.climbed ?? ctx.time * 6;
+      const s = Math.sin(ph), hug = this.climbed != null;
+      if (hug) {
+        // Round a stem: the arms go about it, the knees grip it from the sides.
+        aimBone(B.LeftArm, B.LeftForeArm, D(-0.55, 0.55 + 0.45 * s, 0.75), P.climb);
+        aimBone(B.RightArm, B.RightForeArm, D(0.55, 0.55 - 0.45 * s, 0.75), P.climb);
+        aimBone(B.LeftForeArm, B.LeftHand, D(0.35, 0.35 + 0.3 * s, 0.9), P.climb);
+        aimBone(B.RightForeArm, B.RightHand, D(-0.35, 0.35 - 0.3 * s, 0.9), P.climb);
+        aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.75, -0.25 - 0.4 * s, 0.7), P.climb);
+        aimBone(B.RightUpLeg, B.RightLeg, D(0.75, -0.25 + 0.4 * s, 0.7), P.climb);
+        aimBone(B.LeftLeg, B.LeftFoot, D(0.35, -0.85, 0.25), P.climb);
+        aimBone(B.RightLeg, B.RightFoot, D(-0.35, -0.85, 0.25), P.climb);
+      } else {
+        aimBone(B.LeftArm, B.LeftForeArm, D(-0.35, 1, 0.3 + 0.2 * s), P.climb);
+        aimBone(B.RightArm, B.RightForeArm, D(0.35, 1, 0.3 - 0.2 * s), P.climb);
+        aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.2, -0.3 + 0.4 * s, 0.7), P.climb);
+        aimBone(B.RightUpLeg, B.RightLeg, D(0.2, -0.3 - 0.4 * s, 0.7), P.climb);
+      }
     }
     // Fall and crouch.
     if (P.fall > 0.01) {

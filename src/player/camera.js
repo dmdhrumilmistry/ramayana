@@ -8,6 +8,11 @@ import { clamp, damp, smoothstep, angleDelta } from '../core/math.js';
 import { heightAt } from '../world/terrain.js';
 import { FLY_LEVEL } from './motor.js';
 
+// How far the lens keeps from anything solid: more than its near edge at the
+// widest view, so that it never cuts a wall or a tree open.
+const CLEAR = 0.42;
+const _e = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3();
+
 export class ChaseCam {
   constructor(camera, collider) {
     this.cam = camera;
@@ -29,6 +34,28 @@ export class ChaseCam {
   faceTo(target, from) {
     const yaw = Math.atan2(-(target.x - from.x), -(target.z - from.z));
     this.face = { from: this.yaw, to: this.yaw + angleDelta(this.yaw, yaw), t: 0 };
+  }
+
+  /** How far the lens can stand off along `dir` with `gap` clear all round it. */
+  reach(dir, far, gap) {
+    const o = this.pivot, C = this.collider;
+    let best = far;
+    const see = (x, y, z) => {
+      const h = C.raycast(o.x + x * 0.3, o.y + y * 0.3, o.z + z * 0.3, dir.x, dir.y, dir.z, best + gap);
+      if (h) best = Math.min(best, h.t - gap / Math.max(0.35, Math.abs(h.nx * dir.x + h.ny * dir.y + h.nz * dir.z)));
+      // The same boom's far end, spread as wide as the lens.
+      _d.set(dir.x * best + x, dir.y * best + y, dir.z * best + z);
+      const l = _d.length();
+      if (l < 0.01) return;
+      _d.divideScalar(l);
+      const k = C.raycast(o.x, o.y, o.z, _d.x, _d.y, _d.z, l);
+      if (k) best = Math.min(best, k.t - 0.1);
+    };
+    _w.set(dir.z, 0, -dir.x).normalize().multiplyScalar(gap);
+    _e.crossVectors(dir, _w);
+    see(0, 0, 0);
+    see(_w.x, _w.y, _w.z); see(-_w.x, -_w.y, -_w.z); see(_e.x, _e.y, _e.z); see(-_e.x, -_e.y, -_e.z);
+    return Math.max(best, 0.35);
   }
 
   update(dt, look, zoom, m) {
@@ -83,17 +110,18 @@ export class ChaseCam {
     // Collision: pull in to just short of whatever is between.
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const dir = new THREE.Vector3(Math.sin(this.yaw) * cp, sp, Math.cos(this.yaw) * cp);
-    const hit = this.collider.raycast(this.pivot.x, this.pivot.y, this.pivot.z, dir.x, dir.y, dir.z, want + 0.5);
-    let limit = want;
-    if (hit) limit = Math.max(1.1, hit.t - 0.45);
-    if (limit < this.arm) this.arm = damp(this.arm, limit, 30, dt);
+    // Over the shoulder, a little: the boom itself leans that way.
+    const side = _u.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    dir.multiplyScalar(want).addScaledVector(side, 0.45 * Math.min(1, s)).divideScalar(want);
+    const long = dir.length();
+    dir.divideScalar(long);
+    const limit = Math.min(want, this.reach(dir, want * long, Math.min(CLEAR, 0.3 * s + 0.12)));
+    if (limit < this.arm) this.arm = limit;
     else this.arm = damp(this.arm, limit, 3.5, dt);
-    if (hit && this.arm > limit) this.arm = limit;
 
     const eye = this.pivot.clone().addScaledVector(dir, this.arm);
-    // Shoulder offset.
-    const side = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-    eye.addScaledVector(side, 0.45 * Math.min(1, s));
+    // Whatever is still too close pushes it off.
+    this.collider.resolveSphere(eye, Math.min(CLEAR, this.arm * 0.6), (this.hits ??= []));
     const gy = heightAt(eye.x, eye.z) + 0.6;
     if (eye.y < gy) eye.y = gy;
     // With his head out of the water the lens stays out of it too; when he

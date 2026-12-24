@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { WATER } from '../render/post.js';
 import { U } from '../render/look.js';
 
-const KIND = { flame: 0, ember: 1, smoke: 2, petal: 3, splash: 4, spark: 5 };
+const KIND = { flame: 0, ember: 1, smoke: 2, petal: 3, splash: 4, spark: 5, bubble: 6 };
 
 export class Particles {
   constructor(max = 6000) {
@@ -51,11 +51,18 @@ export class Particles {
           else if (k < 2.5) p.y += t * 3.;            // smoke rises
           else if (k < 3.5) { p.y -= t * 1.6; p.x += sin(t*2.+aMisc.z*20.)*1.5; p.z += cos(t*1.7+aMisc.z*13.)*1.5; } // petal flutter
           else if (k < 4.5) p.y -= 9.8 * t * t * .5;  // splash falls
+          else if (k > 5.5) { p.y += t * .5; p.x += sin(t * 7. + aMisc.z * 30.) * .05 * min(t, 1.); p.z += cos(t * 6. + aMisc.z * 17.) * .05 * min(t, 1.); } // a bubble wavers up
           float size = aMisc.x * (1. + aMisc.w * age);
           if (k < .5) size *= 1. - age * .6;
           vec4 mv = viewMatrix * vec4(p, 1.);
           float rot = aMisc.z * 6.28 + t * (k > 2.5 && k < 3.5 ? 3. : .4);
           vec2 c = position.xy;
+          if (k > 3.5 && k < 4.5) { // drops drawn out along their flight
+            vec2 w = (viewMatrix * vec4(aVel.xyz - vec3(0., 9.8 * t, 0.), 0.)).xy;
+            float l = length(w);
+            rot = l > .3 ? atan(-w.x, w.y) : 0.;
+            c *= mix(vec2(1.), vec2(.42, 1.) + vec2(0., min(l * .12, 1.1)), smoothstep(1.2, .3, aMisc.x));
+          }
           c = vec2(c.x * cos(rot) - c.y * sin(rot), c.x * sin(rot) + c.y * cos(rot));
           if (k > 2.5 && k < 3.5) c.y *= .55;
           mv.xy += c * size;
@@ -94,8 +101,14 @@ export class Particles {
             vec3 col = mix(vec3(1., .35, .3), vec3(1., .8, .9), vSeed);
             c = vec4(col * a * (1. - uNight * .6), a);
           } else if (k < 4.5) {
-            float a = smoothstep(1., .3, r) * (1. - vAge) * .8;
-            c = vec4(vec3(.9, .95, 1.) * a, a);
+            // Torn water: thin at the edges, holes through it, gone as it falls.
+            float a = smoothstep(1., .35, r + (n(q * 2.6 + vSeed * 31.) - .5) * 1.1) * smoothstep(1., .55, r) * (1. - vAge * vAge) * .55;
+            c = vec4(vec3(.80, .88, .92) * a * (1. - uNight * .72), a);
+          } else if (k > 5.5) {
+            // Air in water: a bright rim, a dark heart, and a spot of sky.
+            float rim = smoothstep(.55, .92, r) * smoothstep(1., .94, r), spot = smoothstep(.28, .1, length(q - vec2(-.35, .4)));
+            float a = step(r, 1.) * smoothstep(0., .06, vAge) * smoothstep(1., .96, vAge);
+            c = vec4(vec3(.65, .9, .95) * (rim * .75 + spot * .9 + .06) * a * (1. - uNight * .7), a * (.10 + rim * .35));
           } else {
             float a = pow(smoothstep(1., 0., r), 3.) * (1. - vAge);
             c = vec4(vec3(3.2, 2., .6) * a, 0.);

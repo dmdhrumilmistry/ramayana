@@ -9,7 +9,7 @@ import { Collider } from './collide.js';
 import { groundRing, heightAt, landAt } from './terrain.js';
 import { plantTrees, scatterRocks } from './nature.js';
 import { mansion, torana, gopura, goldenWall, palace, pushpaka, groveTemple, guardianTemple, chhatri, PAL, seeded } from './architecture.js';
-import { LANKA, GROVE, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, WORLD } from './layout.js';
+import { LANKA, GROVE, POOLS, POOL_DEPTH, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, WORLD } from './layout.js';
 import { rng, angleDelta, makeNoise2, fbm, smoothstep } from '../core/math.js';
 
 
@@ -115,7 +115,6 @@ export function buildWorld(mats) {
     kit.box('plinth', PAL.none, 0, -0.25, 0, 20, 1.5, 20, { topTile: 'pave', bay: 4.6 });
     for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       kit.part('lamppost', u * 9, 0.5, v * 9, 1.8, 1.8, 1.8);
-      kit.solidCyl(u * 9, 0.5, v * 9, 0.3, 5.6);
       kit.lamp(u * 9, 6.4, v * 9, 0.5);
       kit.anchor(u * 9, 6.4, v * 9, 'pole');
     }
@@ -201,18 +200,21 @@ export function buildWorld(mats) {
   places.groveTemple = new THREE.Vector3(GROVE.temple.x, gy, GROVE.temple.z);
   // Bathing pools with golden steps.
   const pools = [];
-  for (let i = 0; i < 4; i++) {
-    const a = i * 1.7 + 0.4;
-    const x = GROVE.x + Math.cos(a) * 58, z = GROVE.z + Math.sin(a) * 58;
-    if (Math.hypot(x - GROVE.temple.x, z - GROVE.temple.z) < 30) continue;
-    pools.push({ x, z, r: 9 + i, y: heightAt(x, z) + 0.36 });
+  for (const { i, a, x, z, r } of POOLS) {
+    const y0 = heightAt(x + r + 4, z);
+    pools.push({ x, z, r, y: y0 + 0.30 });
     kit.site(x, z);
-    kit.push(x, heightAt(x, z), z, a);
+    kit.push(x, y0, z, a);
     for (let s = 0; s < 16; s++) {
       const b = (s / 16) * Math.PI * 2;
-      kit.push(Math.cos(b) * (9.5 + i), 0, Math.sin(b) * (9.5 + i), -b + Math.PI / 2);
+      kit.push(Math.cos(b) * (r + 0.5), 0, Math.sin(b) * (r + 0.5), -b + Math.PI / 2);
       kit.box('gems', PAL.none, 0, 0.1, 0, 4.4 + i * 0.4, 0.8, 1.1, { topTile: 'gold' });
       kit.pop();
+    }
+    // Four steps go down into the water, all the way round.
+    for (let k = 0; k < 4; k++) for (let s = 0; s < 24; s++) {
+      const a0 = (s / 24) * Math.PI * 2, a1 = ((s + 1) / 24) * Math.PI * 2;
+      kit.arc(r - 0.3 - k * 0.55, 0.62, a0, a1, -POOL_DEPTH - 0.4, POOL_DEPTH + 0.35 - k * 0.42, { inn: 'steps', top: 'marble' }, PAL.none, { bays: 1, solid: 'step' });
     }
     kit.pop();
   }
@@ -371,37 +373,10 @@ export function buildMoatWater(moats, pools, makeWaterMesh) {
     const p = geo.attributes.position, bed = new Float32Array(p.count);
     for (let i = 0; i < p.count; i++) bed[i] = y - heightAt(p.getX(i), p.getZ(i));
     geo.setAttribute('bed', new THREE.BufferAttribute(bed, 1));
+    geo.translate(0, y, 0); // (so that its bounds are where it lies)
     g.add(makeWaterMesh(geo, y));
   };
   for (const m of moats) add(new THREE.RingGeometry(m.r0, m.r1, m.open ? 256 : 96, m.open ? 8 : 1).rotateX(-Math.PI / 2), m.y);
-  for (const p of pools) add(new THREE.CircleGeometry(p.r, 32).rotateX(-Math.PI / 2).translate(p.x, 0, p.z), p.y);
-  return g;
-}
-
-/** Lotus pads and blossoms on the moats. */
-export function lotuses(moats, pools, mat) {
-  const pad = assets.nature.get('lotus_pad'), flower = assets.nature.get('lotus');
-  const pts = [];
-  const R = rng(99);
-  for (const m of moats) for (let i = 0; i < (m.open ? 260 : 160); i++) {
-    const edge = m.open ? 7 : 1.5;
-    const a = R() * Math.PI * 2, r = R.range(m.r0 + edge, m.r1 - edge);
-    if (AVENUES.some((v) => Math.abs(angleDelta(a, v)) * r < 8.5)) continue;
-    pts.push([Math.cos(a) * r, m.y + 0.05, Math.sin(a) * r, R()]);
-  }
-  for (const p of pools) for (let i = 0; i < 18; i++) {
-    const a = R() * Math.PI * 2, r = Math.sqrt(R()) * (p.r - 1.5);
-    pts.push([p.x + Math.cos(a) * r, p.y + 0.05, p.z + Math.sin(a) * r, R()]);
-  }
-  const g = new THREE.Group();
-  const padMesh = new THREE.InstancedMesh(pad, mat.rock, pts.length);
-  const flowers = pts.filter((p) => p[3] < 0.45);
-  const flMesh = new THREE.InstancedMesh(flower, mat.rock, flowers.length);
-  const m = new THREE.Matrix4(), k = new THREE.Vector3();
-  pts.forEach((p, i) => { m.makeRotationY(p[3] * 20); m.scale(k.setScalar(0.6 + 0.7 * ((p[3] * 7) % 1))); m.setPosition(p[0], p[1], p[2]); padMesh.setMatrixAt(i, m); });
-  flowers.forEach((p, i) => { m.makeRotationY(p[3] * 9); m.scale(k.setScalar(0.9 + p[3])); m.setPosition(p[0] + 0.2, p[1], p[2]); flMesh.setMatrixAt(i, m); });
-  padMesh.computeBoundingSphere();
-  flMesh.computeBoundingSphere();
-  g.add(padMesh, flMesh);
+  for (const p of pools) add(new THREE.CircleGeometry(p.r + 0.2, 48).rotateX(-Math.PI / 2).translate(p.x, 0, p.z), p.y);
   return g;
 }

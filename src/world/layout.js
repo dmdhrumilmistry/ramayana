@@ -22,6 +22,13 @@ export const LANKA = {
 // The Aśoka grove: Rāvaṇa's walled garden beside the palace.
 export const GROVE = { x: 215, z: 150, r: 105, simshapa: { x: 222, z: 160 }, temple: { x: 175, z: 205 } };
 
+// The grove's bathing pools: round, dug and lined, deep enough to swim.
+export const POOLS = [0, 1, 2, 3].map((i) => {
+  const a = i * 1.7 + 0.4;
+  return { i, a, x: GROVE.x + Math.cos(a) * 58, z: GROVE.z + Math.sin(a) * 58, r: 9 + i };
+}).filter((p) => Math.hypot(p.x - GROVE.temple.x, p.z - GROVE.temple.z) >= 30);
+export const POOL_DEPTH = 2.3;
+
 // The hill of the guardian deity's temple, inside the walls to the west.
 export const TEMPLE_HILL = { x: -260, z: 120, r: 70, h: 26 };
 

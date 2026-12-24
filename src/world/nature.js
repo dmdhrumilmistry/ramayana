@@ -7,6 +7,10 @@
 
 import * as THREE from 'three';
 import { assets } from './assets.js';
+import { solidOf } from './solid.js';
+
+// Wood, by where it lies on the leaf sheet: bark and palm bark, silver bark.
+const wood = (u, v) => (u > 0.5 && v > 0.5 && v < 0.75) || (u > 0.25 && u < 0.5 && v > 0.75);
 
 // h: trunk height; r: its radius; bend: how far it leans along x (the
 // models' own numbers); perch: whether the crown can be stood on.
@@ -36,6 +40,19 @@ function measure(type) {
   }
   T.top = Math.max(top, T.perch.y + T.perch.h);
   return T;
+}
+
+/** How thick the stem is at sixteen heights, by the middle of its bark. */
+function girth(g, T) {
+  const p = g.attributes.position, uv = g.attributes.uv, bins = Array.from({ length: 16 }, () => []);
+  for (let i = 0; i < p.count; i++) {
+    const k = p.getY(i) / T.h;
+    if (k < 0 || k >= 1 || !wood(uv.getX(i), uv.getY(i))) continue;
+    const d = Math.hypot(p.getX(i) - Math.sin(k * 2.2) * T.bend, p.getZ(i));
+    if (d < T.r * 2) bins[Math.floor(k * 16)].push(d);
+  }
+  let last = T.r;
+  return bins.map((b) => { if (b.length > 3) last = Math.min(last, b.sort((x, y) => x - y)[b.length >> 1]); return last; });
 }
 
 /**
@@ -145,12 +162,15 @@ export function plantTrees(list, mats, collider, anchors) {
 
   for (const t of list) {
     const T = measure(t.type), c = Math.cos(t.yaw ?? 0), sn = Math.sin(t.yaw ?? 0);
-    // The trunk, in short lengths where it leans.
+    // Trunk, roots and boughs as they are drawn.
     const at = (k) => Math.sin(k * 2.2) * T.bend * t.s;
-    const n = T.bend > T.r ? 3 : 1;
-    for (let i = 0; i < n; i++) {
-      const dx = at((i + 0.5) / n), h = (T.h * t.s) / n;
-      collider.addCylinder(t.x + dx * c, t.y + h * (i + 0.5), t.z - dx * sn, T.r * t.s, h / 2, 'trunk');
+    // What a climber needs: where the stem runs, how thick, and how high.
+    if (!T.girth) T.girth = girth(assets.nature.get(t.type), T);
+    const tree = { girth: T.girth, s: t.s, at: (k, out) => { const d = at(k); out.x = t.x + d * c; out.z = t.z - d * sn; return out; }, y: t.y, h: T.h * t.s, r: T.r * t.s, top: t.y + (T.perch.y + T.perch.h) * t.s };
+    const stem = (x, y, z) => y < T.h && Math.hypot(x - Math.sin((y / T.h) * 2.2) * T.bend, z) < T.r * (y < T.h * 0.2 ? 4 : 1.7);
+    for (const trunk of [true, false]) {
+      const S = solidOf(t.type + trunk, assets.nature.get(t.type), (u, v, x, y, z) => wood(u, v) && stem(x, y, z) === trunk);
+      if (S.lists.some(Boolean)) collider.addMesh(S, t.x, t.y, t.z, t.s, t.s, t.s, t.yaw ?? 0, trunk ? 'trunk' : 'bough').tree = tree;
     }
     // The crown is soft from the side and from below, but it holds him up.
     const dx = at(1);
@@ -167,14 +187,12 @@ export function scatterRocks(list, mat, collider) {
   for (let k = 0; k < 3; k++) {
     const its = list.filter((_, i) => i % 3 === k);
     const g = assets.nature.get('rock' + k);
-    g.computeBoundingBox();
-    const b = g.boundingBox;
     const im = new THREE.InstancedMesh(g, mat, its.length);
     its.forEach((r, i) => {
       q.setFromAxisAngle(p.set(0, 1, 0), r.yaw);
       m.compose(p.set(r.x, r.y, r.z), q, s.set(r.s, r.s * 0.75, r.s * 1.1));
       im.setMatrixAt(i, m);
-      collider.addDome(r.x, r.y - 0.1 * r.s, r.z, r.s * b.max.x * 0.97, r.s * 0.75 * b.max.y + 0.1 * r.s, 'rock', r.s * 1.1 * b.max.z * 0.97, r.yaw);
+      collider.addMesh(solidOf('rock' + k, g), r.x, r.y, r.z, r.s, r.s * 0.75, r.s * 1.1, r.yaw, 'rock');
     });
     im.castShadow = true;
     im.receiveShadow = true;

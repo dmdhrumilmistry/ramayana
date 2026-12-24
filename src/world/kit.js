@@ -7,10 +7,13 @@
 
 import * as THREE from 'three';
 import { assets, tiles } from './assets.js';
+import { meshSolid, solidOf } from './solid.js';
 
 const CHUNK = 180, DETAIL_CHUNK = 90;
 // Pieces small enough to leave out of the far skyline.
 const ORNAMENT = new Set(['jharokha', 'balcony', 'finial', 'crownpot', 'chhatri_legs', 'chhatri_top', 'chhatri_top_white', 'post', 'arch', 'merlon', 'corbel', 'gem']);
+// Too light to stop him: cloth, flowers, and what is only laid on a wall.
+const SOFT = new Set(['garland', 'pennant', 'gem', 'corbel', 'flame', 'lantern', 'dome_d']);
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
@@ -112,7 +115,8 @@ export class Kit {
 
   /**
    * Stand a modelled piece at local (x, y, z), stretched to (w, h, d).
-   * o: { yaw, rx, rz, tint, detail (near only), cloth }. Pieces face +Z.
+   * o: { yaw, rx, rz, tint, detail (near only), cloth, soft }. Pieces face
+   * +Z. Unless soft, what is drawn is what he touches, triangle for triangle.
    */
   part(name, x, y, z, w = 1, h = w, d = w, o = {}) {
     const g = assets.parts.get(name);
@@ -133,6 +137,10 @@ export class Kit {
       N[i * 4] = _v.x * 127; N[i * 4 + 1] = _v.y * 127; N[i * 4 + 2] = _v.z * 127; N[i * 4 + 3] = lit;
       U[i * 2] = uv[i * 2] * 65535; U[i * 2 + 1] = uv[i * 2 + 1] * 65535;
       C[i * 4] = r; C[i * 4 + 1] = gr; C[i * 4 + 2] = bl; C[i * 4 + 3] = ao.getX(i) * 255;
+    }
+    if (!o.soft && !o.cloth && !SOFT.has(name) && !o.rx && !o.rz) {
+      const e = _m.elements;
+      this.collider.addMesh(solidOf(name, g), e[12], e[13], e[14], Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]), Math.atan2(-e[2], e[0]), o.tag ?? 'carved');
     }
     const b = this.batch(o.cloth ? 'cloth' : o.detail ? 'detail' : ORNAMENT.has(name) ? 'mid' : 'body');
     const idx = g.index.array, I = new Uint32Array(idx.length);
@@ -208,6 +216,10 @@ export class Kit {
   /** A moulding standing `out` from the walls of a box: a cornice. */
   band(tile, tint, x, y, z, w, d, h, out, { topTile = 'marble', under = true } = {}) {
     const W = w + out * 2, D = d + out * 2;
+    if (out > 0.12) for (const s of [-1, 1]) {
+      this.solid(x, y + h / 2, z + s * (d + out) / 2, W, h, out);
+      this.solid(x + s * (w + out) / 2, y + h / 2, z, out, h, d);
+    }
     this.walls(x, y, z, W, h, D, tile, tint, { ao0: 1 });
     // The front and back run the full width; the sides fit between them.
     const ring = (yy, up, tl) => {
@@ -255,8 +267,10 @@ export class Kit {
       this.face(...p, tile.end, tint, ao0, ao1);
     }
     if (solid) {
-      const am = (a0 + a1) / 2, len = 2 * R1 * Math.sin(Math.abs(a1 - a0) / 2) + 0.1;
-      this.push(Math.cos(am) * r, y + h / 2, Math.sin(am) * r, -am + Math.PI / 2);
+      const am = (a0 + a1) / 2, half = Math.abs(a1 - a0) / 2, len = 2 * R1 * Math.sin(half) + 0.1;
+      // (Its faces are chords: straight, and a little inside the ring.)
+      const rm = r * Math.cos(half);
+      this.push(Math.cos(am) * rm, y + h / 2, Math.sin(am) * rm, -am + Math.PI / 2);
       this.solid(0, 0, 0, len, h, t, solid);
       this.pop();
     }
@@ -274,7 +288,12 @@ export class Kit {
     const sides = [
       [[-W / 2, D / 2], [W / 2, D / 2], [w / 2, d / 2], [-w / 2, d / 2], W], [[W / 2, D / 2], [W / 2, -D / 2], [w / 2, -d / 2], [w / 2, d / 2], D],
       [[W / 2, -D / 2], [-W / 2, -D / 2], [-w / 2, -d / 2], [w / 2, -d / 2], W], [[-W / 2, -D / 2], [-W / 2, D / 2], [-w / 2, d / 2], [-w / 2, -d / 2], D]];
+    const P = [], I = [];
     for (const [p, q, r, s, L] of sides) {
+      // Solid above and below, and along its edge.
+      const n0 = P.length / 3;
+      for (const [a, yy] of [[p, -drop], [q, -drop], [r, 0], [s, 0], [p, -drop - 0.22], [q, -drop - 0.22], [r, -0.3], [s, -0.3]]) P.push(a[0], yy, a[1]);
+      for (const f of [[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6], [4, 5, 1], [4, 1, 0]]) I.push(...f.map((i) => n0 + i));
       const n = Math.max(1, Math.round(L / 4.6));
       for (let i = 0; i < n; i++) {
         const l = (a, b, t, yy, out2) => this.world(x + a[0] + (b[0] - a[0]) * t, yy, z + a[1] + (b[1] - a[1]) * t, out2);
@@ -284,6 +303,8 @@ export class Kit {
         this.face(l(s, r, t0, y - 0.3, _a), l(s, r, t1, y - 0.3, _b), l(p, q, t1, y - drop - 0.22, _c), l(p, q, t0, y - drop - 0.22, _d), 'eave', WHITE, 0.5, 0.8);
       }
     }
+    const c = this.world(x, y, z);
+    this.collider.addMesh(meshSolid(P, I), c.x, c.y, c.z, 1, 1, 1, this.yaw(), 'eave');
   }
 
   // -- collision ------------------------------------------------------------

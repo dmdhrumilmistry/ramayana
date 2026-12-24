@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { makeNoise2, fbm, smoothstep, clamp, lerp } from '../core/math.js';
-import { LANKA, ARISTA, MAHENDRA, MAINLAND_Z, TEMPLE_HILL, GROVE, WORLD } from './layout.js';
+import { LANKA, ARISTA, MAHENDRA, MAINLAND_Z, TEMPLE_HILL, GROVE, POOLS, POOL_DEPTH, WORLD } from './layout.js';
 import { painted } from '../render/paint.js';
 import LAND from './land.json' with { type: 'json' };
 
@@ -46,8 +46,30 @@ const read = (A) => {
 
 /** The land's height at (x, z), before meshing. */
 export function fieldAt(x, z) {
-  if (find(x, z)) return spot.r.lo + (read(spot.r.h) / 65535) * (spot.r.hi - spot.r.lo);
-  return shapeAt(x, z);
+  const h = find(x, z) ? spot.r.lo + (read(spot.r.h) / 65535) * (spot.r.hi - spot.r.lo) : shapeAt(x, z);
+  return h - dug(x, z) + shelf(x, z, h);
+}
+
+/**
+ * The sea bed about Laṅkā: a lagoon with heads of coral rock and sandy
+ * hollows, going down in long slopes to a ragged drop into deep water.
+ */
+function shelf(x, z, h) {
+  const r = Math.hypot(x - LANKA.x, z - LANKA.z);
+  if (h > -3 || h < -36 || r < 900 || r > 1420) return 0;
+  const edge = r + 70 * n2(x * 0.006 + 3, z * 0.006) + 26 * n3(x * 0.02, z * 0.02);
+  const rock = Math.max(0, fbm(n3, x * 0.028, z * 0.028, 3) - 0.08);
+  return smoothstep(-3, -5.5, h) * (2.2 - 15 * smoothstep(1090, 1290, edge) - 14 * smoothstep(1285, 1350, edge) + 9 * rock + 1.4 * n2(x * 0.05, z * 0.05));
+}
+
+/** How deep the grove's pools are dug at (x, z). */
+function dug(x, z) {
+  if (Math.abs(x - GROVE.x) > 80 || Math.abs(z - GROVE.z) > 80) return 0;
+  for (const p of POOLS) {
+    const d = Math.hypot(x - p.x, z - p.z) - p.r;
+    if (d < 0.7) return POOL_DEPTH * Math.min(1, (0.7 - d) / 1.1) + 0.25 * smoothstep(0, -p.r, d);
+  }
+  return 0;
 }
 
 /** How much of the sky is open at (x, z), and how much water runs there, 0..1. */
@@ -224,7 +246,9 @@ function cover(x, z, h, grad, col, lay, k) {
     // The red and dark mineral veins the poem gives the mountain.
     const ore = smoothstep(0.62, 0.78, fbm(n2, x * 0.014 - 2, z * 0.006 + 5, 2) * 0.5 + 0.5);
     if (rock + scree > 0.05) mixT(1.22, 0.86, 0.70, ore * 0.7);
-  } else if (garden) mixT(0.80, 1.04, 0.80, 0.7 * v);
+  } else if (garden) {
+    if (POOLS.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 0.4)) { sand = 0.8; mixT(0.72, 0.74, 0.62, 1); } else mixT(0.80, 1.04, 0.80, 0.7 * v);
+  }
   const u = (n) => clamp(Math.round(n * 255), 0, 255);
   // Tints run to 1.5, so they are stored at two thirds.
   col[k * 4] = u(T.r / 1.5); col[k * 4 + 1] = u(T.g / 1.5); col[k * 4 + 2] = u(T.b / 1.5); col[k * 4 + 3] = paved * 255;
@@ -329,7 +353,10 @@ export function buildTerrain(quality = 1) {
   const inside = (t, x, z) => Math.abs(x - t.cx) < t.size / 2 - 2 && Math.abs(z - t.cz) < t.size / 2 - 2;
   const q = quality;
   group.add(buildTile(WORLD.cx, WORLD.cz, WORLD.size, Math.round(420 * q), mat, (x, z) => inside(fine, x, z) || inside(mah, x, z)));
-  group.add(buildTile(fine.cx, fine.cz, fine.size, Math.round(560 * q), mat));
+  // Each pool has a small tile of its own, fine enough for its dug sides.
+  const pools = POOLS.map((p) => ({ cx: p.x, cz: p.z, size: 2 * (p.r + 9) }));
+  group.add(buildTile(fine.cx, fine.cz, fine.size, Math.round(560 * q), mat, (x, z) => pools.some((t) => inside(t, x, z))));
+  for (const t of pools) group.add(buildTile(t.cx, t.cz, t.size, Math.round(t.size / 0.8), mat));
   group.add(buildTile(mah.cx, mah.cz, mah.size, Math.round(420 * q), mat));
   return group;
 }
