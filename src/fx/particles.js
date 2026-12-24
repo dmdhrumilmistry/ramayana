@@ -3,6 +3,7 @@
 // Used for flames, embers, smoke, flower petals, splashes and catch bursts.
 
 import * as THREE from 'three';
+import { WATER } from '../render/post.js';
 import { U } from '../render/look.js';
 
 const KIND = { flame: 0, ember: 1, smoke: 2, petal: 3, splash: 4, spark: 5 };
@@ -107,6 +108,7 @@ export class Particles {
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
+    this.mesh.layers.set(WATER);
   }
 
   spawn(kind, x, y, z, vx, vy, vz, life, size, grow = 0) {
@@ -186,6 +188,8 @@ export function makeFlecks(count = 900) {
       }`,
   });
   const mesh = new THREE.Mesh(g, mat);
+  mesh.layers.set(WATER);
+  mesh.renderOrder = 5;
   mesh.frustumCulled = false;
   mesh.userData.uniforms = uniforms;
   return mesh;

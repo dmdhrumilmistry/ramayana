@@ -32,9 +32,9 @@ const coarse = matchMedia('(pointer: coarse)').matches;
 // `ratio` caps the device pixel ratio; `minScale` is how far the automatic
 // resolution may drop below it to hold the frame rate.
 const QUALITY = {
-  high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4, minScale: 0.6, trees: 240, detail: 170, cover: { reach: 54, density: 1 } },
-  medium: { ratio: 1.25, shadow: 1536, terrain: 0.75, samples: 2, minScale: 0.55, trees: 130, detail: 95, cover: { reach: 36, density: 0.7 } },
-  low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, minScale: 0.5, trees: 80, detail: 70, cover: null },
+  high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4, mirror: 20, minScale: 0.6, trees: 240, detail: 170, cover: { reach: 54, density: 1 } },
+  medium: { ratio: 1.25, shadow: 1536, terrain: 0.75, samples: 2, mirror: 14, minScale: 0.55, trees: 130, detail: 95, cover: { reach: 36, density: 0.7 } },
+  low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, mirror: 0, minScale: 0.5, trees: 80, detail: 70, cover: null },
 };
 const TIERS = ['low', 'medium', 'high'];
 
@@ -100,6 +100,7 @@ async function boot() {
   const landReady = loadLandFile(import.meta.env.BASE_URL);
   const worldReady = loadAssets(import.meta.env.BASE_URL, { half: qualityName === 'low' });
   treeRange.near = Qs.trees;
+  U.uMirror.value = Qs.mirror;
 
   hud.progress(0.05, 'Painting the sky…');
   await nextFrame();
@@ -325,6 +326,7 @@ function setTier(name) {
   qualityName = name;
   Qs = QUALITY[name];
   treeRange.near = Qs.trees;
+  U.uMirror.value = Qs.mirror;
   g.cover?.setOptions(Qs.cover ?? { reach: 0, density: 0 });
   adapt.slow = adapt.fast = adapt.good = 0; adapt.hold = 6;
   const { renderer, post, lights } = g;

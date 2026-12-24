@@ -6,6 +6,11 @@ import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../core/math.js';
 
 export const U = {
+  // The solid world as already drawn, for the water to refract and mirror:
+  // colour, and in alpha how far away along the view (render/post.js).
+  uBehind: { value: null },
+  uProj: { value: new THREE.Matrix4() },
+  uMirror: { value: 16 }, // steps a mirrored ray may take; 0 leaves only the sky in the water
   uWhirl: { value: new THREE.Vector3(0, 0, 0) }, // x, z, radius of the hole Siṃhikā opens in the sea
   uTime: { value: 0 },
   uWake: { value: new THREE.Vector4(0, 0, 1, 0) }, // x, z, size, strength of whoever stands or swims in the water

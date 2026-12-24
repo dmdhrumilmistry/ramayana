@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { U } from '../render/look.js';
+import { WATER } from '../render/post.js';
 import { NOISE_GLSL } from '../render/sky.js';
 import { assets } from '../world/assets.js';
 import { damp, smoothstep } from '../core/math.js';
@@ -62,6 +63,8 @@ export class Rings {
     }
     points.forEach((pt, i) => {
       const m = new THREE.Mesh(this.geo, this.mat.clone());
+      m.layers.set(WATER);
+      m.renderOrder = 4;
       m.position.copy(pt.p);
       m.scale.setScalar(pt.r);
       const nxt = points[i + 1]?.p ?? pt.p.clone().add(_v.subVectors(pt.p, points[i - 1]?.p ?? pt.p));

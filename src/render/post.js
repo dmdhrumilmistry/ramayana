@@ -6,6 +6,9 @@
 import * as THREE from 'three';
 import { U } from './look.js';
 
+/** The layer drawn second: water, and see-through things in front of it. */
+export const WATER = 1;
+
 const FS_VERT = /* glsl */ `
 varying vec2 vUv;
 void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }
@@ -42,6 +45,15 @@ export class Post {
     U.uSoft.value = this.main.samples > 0 ? 1 : 0;
     this.main.depthTexture = new THREE.DepthTexture(1, 1);
     this.main.depthTexture.type = THREE.UnsignedIntType;
+
+    // What stands behind and about the water: half the size, colour and distance.
+    this.behind = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.keep = fsPass(/* glsl */ `
+      uniform sampler2D tColor, tDepth; uniform float uNear, uFar; varying vec2 vUv;
+      void main(){
+        float z = texture2D(tDepth, vUv).x * 2. - 1.;
+        gl_FragColor = vec4(min(texture2D(tColor, vUv).rgb, vec3(30.)), 2. * uNear * uFar / (uFar + uNear - z * (uFar - uNear)));
+      }`, { tColor: { value: null }, tDepth: { value: null }, uNear: { value: .1 }, uFar: { value: 1000 } });
 
     this.mips = [];
     for (let i = 0; i < this.bloomLevels; i++) {
@@ -181,6 +193,7 @@ export class Post {
     const W = Math.max(1, Math.floor(w * pr)), H = Math.max(1, Math.floor(h * pr));
     this.main.setSize(W, H);
     this.ldr.setSize(W, H);
+    this.behind.setSize(Math.max(1, W >> 1), Math.max(1, H >> 1));
     this.smooth.uniforms.uTexel.value.set(1 / W, 1 / H);
     let mw = W >> 1, mh = H >> 1;
     for (let i = 0; i < this.bloomLevels; i++) {
@@ -199,8 +212,28 @@ export class Post {
 
   render(scene, camera) {
     const r = this.renderer;
+    // First everything solid; then, seeing that, the water and what floats
+    // in the air before it (sparks, spray, rings).
+    camera.layers.set(0);
     r.setRenderTarget(this.main);
     r.render(scene, camera);
+    const k = this.keep.uniforms;
+    k.tColor.value = this.main.texture;
+    k.tDepth.value = this.main.depthTexture;
+    k.uNear.value = camera.near;
+    k.uFar.value = camera.far;
+    this.blit(this.keep, this.behind);
+    U.uBehind.value = this.behind.texture;
+    U.uProj.value.copy(camera.projectionMatrix);
+    camera.layers.set(WATER);
+    const clear = r.autoClear, moved = scene.matrixWorldAutoUpdate;
+    r.autoClear = false;
+    scene.matrixWorldAutoUpdate = false;
+    r.setRenderTarget(this.main);
+    r.render(scene, camera);
+    r.autoClear = clear;
+    scene.matrixWorldAutoUpdate = moved;
+    camera.layers.set(0);
 
     // Bloom pyramid.
     const p = this.prefilter.uniforms;

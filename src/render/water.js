@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { U } from './look.js';
+import { WATER } from './post.js';
 import { NOISE_GLSL } from './sky.js';
 import { clamp, smoothstep } from '../core/math.js';
 import { heightAt } from '../world/terrain.js';
@@ -121,7 +122,8 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
   const mat = new THREE.ShaderMaterial({
     uniforms,
     defines: still ? { STILL: 1 } : {},
-    transparent: true,
+    transparent: true, // drawn after the solid world, which it refracts and mirrors itself
+    blending: THREE.NoBlending,
     depthWrite: true,
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
@@ -162,10 +164,47 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
       uniform float uTime, uNight, uFogDensity, uFire, uHole;
       uniform vec3 uSunDir, uMoonDir, uSkyTop, uSkyHorizon, uSkyGlow, uSunColor, uFogColor, uWhirl;
       uniform vec4 uWake, uWakeDir;
-      uniform sampler2D tRipple;
+      uniform sampler2D tRipple, uBehind;
+      uniform mat4 uProj; uniform float uMirror;
       varying vec3 vW; varying vec3 vN; varying float vCrest; varying float vDepth; varying float vAmp; varying vec2 vP;
       ${NOISE_GLSL}
       ${WAVES}
+      float far(vec2 uv){ ivec2 s = textureSize(uBehind, 0); return texelFetch(uBehind, clamp(ivec2(uv * vec2(s)), ivec2(0), s - 1), 0).a; }
+      vec3 shot(vec3 v){ vec4 c = uProj * vec4(v, 1.); return vec3(c.xy / c.w * .5 + .5, -v.z); }
+      /**
+       * What the water mirrors: a ray from it, walked over the picture of the
+       * solid world. rgb, and how sure it is. Past everything it takes the
+       * sky as drawn, clouds and all.
+       */
+      vec4 mirror(vec3 p, vec3 d, float jitter){
+        float t = .25 + length(p) * .012, last = 0.;
+        float grow = pow(900. / t, 1. / uMirror);
+        t *= 1. + (grow - 1.) * jitter * .15;
+        for (float i = 0.; i < 32.; i++) {
+          if (i >= uMirror) break;
+          vec3 q = p + d * t;
+          if (q.z > -.2) return vec4(0.);
+          vec3 s = shot(q);
+          if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1.) return vec4(0.);
+          float z = far(s.xy);
+          if (s.z > z) {
+            // Went behind something: close in on where it was met.
+            float a = last, b = t;
+            for (int k = 0; k < 5; k++) { float m = (a + b) * .5; vec3 h = shot(p + d * m); if (h.z > far(h.xy)) b = m; else a = m; }
+            vec3 h = shot(p + d * b);
+            float over = h.z - far(h.xy);
+            if (over < 1.5 + b * .35) {
+              vec2 e = smoothstep(vec2(0.), vec2(.10, .04), h.xy) * smoothstep(vec2(0.), vec2(.10, .04), 1. - h.xy);
+              return vec4(textureLod(uBehind, h.xy, 1.2 + min(b * .02, 1.6)).rgb, e.x * e.y);
+            }
+          }
+          last = t; t *= grow;
+        }
+        vec3 s = shot(p + d * 4000.);
+        if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1. || far(s.xy) < 2500.) return vec4(0.);
+        vec2 e = smoothstep(vec2(0.), vec2(.10, .06), s.xy) * smoothstep(vec2(0.), vec2(.10, .06), 1. - s.xy);
+        return vec4(textureLod(uBehind, s.xy, 2.).rgb, e.x * e.y);
+      }
       void main(){
         if (uWhirl.z > 0. && distance(vW.xz, uWhirl.xy) < uWhirl.z) discard;
         if (uHole > 0. && max(abs(vW.x - cameraPosition.x), abs(vW.z - cameraPosition.z)) < uHole) discard;
@@ -173,14 +212,16 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         vec3 V = (cameraPosition - vW) / dist;
         // Ripples at two scales, drifting apart; the finer dies off far away.
         #ifdef STILL
-          const float S = .16, K = .35;
+          const float S = .13, K = .15;
         #else
           const float S = .052, K = .85;
         #endif
         vec3 r1 = texture2D(tRipple, vW.xz * S + uTime * vec2(.013, .021)).xyz;
         vec3 r2 = texture2D(tRipple, vW.zx * S * 2.7 + uTime * vec2(-.031, .024)).xyz;
         float calm = 1. / (1. + dist * .004);
-        vec2 slope = ((r1.xy - .5) + (r2.yx - .5) * .7) * K * calm;
+        // A third, broad and turned, so that no tile is ever seen to repeat.
+        vec2 broad = texture2D(tRipple, mat2(.8, .6, -.6, .8) * vW.xz * S * .21 + uTime * vec2(.006, -.004)).xy - .5;
+        vec2 slope = ((r1.xy - .5) + (r2.yx - .5) * .7 + broad * .8) * K * calm;
 
         // Rings spreading from whoever is in the water, and the wake behind.
         float froth = 0.;
@@ -220,9 +261,11 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         vec3 L = normalize(mix(uSunDir, uMoonDir, uNight));
         vec3 light = mix(vec3(1.), vec3(.10, .13, .22), uNight);
         #ifdef STILL
-          vec3 deep = vec3(.018, .085, .078) * light, shallow = vec3(.075, .21, .17) * light;
+          vec3 deep = vec3(.014, .040, .030) * light, shallow = vec3(.050, .105, .070) * light;
+          const vec3 TAKE = vec3(.62, .30, .42);
         #else
-          vec3 deep = vec3(.006, .045, .085) * light, shallow = vec3(.03, .26, .27) * light;
+          vec3 deep = vec3(.004, .028, .045) * light, shallow = vec3(.018, .150, .160) * light;
+          const vec3 TAKE = vec3(.36, .075, .060);
         #endif
 
         if (!gl_FrontFacing) {
@@ -230,56 +273,87 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
           // round it the water's own dimness mirrored back.
           float c = abs(dot(N, V));
           float window = smoothstep(.60, .74, c);
-          vec3 above = mix(uSkyHorizon, uSkyTop, .4) * 1.1 + uSkyGlow * .3;
-          gl_FragColor = vec4(mix(shallow * .8, above, window * .85), .96);
+          vec2 up = clamp(gl_FragCoord.xy / vec2(textureSize(uBehind, 0) * 2) + (mat3(viewMatrix) * (N - vec3(0., 1., 0.))).xy * .12, vec2(.002), vec2(.998));
+          vec3 above = texture2D(uBehind, up).rgb;
+          gl_FragColor = vec4(mix(shallow * .8, above, window * .85), 1.);
           return;
         }
 
-        float depth = max(vDepth, 0.);
+        // The world under the surface, bent by the ripples: seen through as
+        // much water as truly lies between.
+        vec3 v0 = (viewMatrix * vec4(vW, 1.)).xyz;
+        vec2 uv = shot(v0).xy;
+        vec3 Nv = mat3(viewMatrix) * (N - Nw * .6);
+        float under = max(far(uv) + v0.z, 0.);
+        vec2 bent = clamp(uv + Nv.xy * vec2(.16, .22) * min(1., under * .35) / (1. + dist * .06), vec2(.002), vec2(.998));
+        float gap = far(bent) + v0.z;
+        if (gap <= 0.) { bent = uv; gap = under; }        // something stands before the water there
+        gap *= dist / max(-v0.z, .01);                    // along the ray, not the lens axis
+        float depth = min(gap * max(V.y, .06), 400.);     // straight down
+        // Water behind the edge of what was drawn still knows its bed.
+        if (gap > 2000.) depth = max(vDepth, 0.);
         float nv = max(dot(N, V), 0.);
         float fres = .02 + .98 * pow(1. - nv, 5.);
-        fres = min(fres, .82);
+        fres = min(fres, .92);
+        vec3 bed3 = vW - V * min(gap, 200.);
+        vec3 seen = textureLod(uBehind, bent, min(gap * .12, 1.6)).rgb;
+        // The ripples gather the sun into bright threads on the bed.
+        float c1 = texture2D(tRipple, bed3.xz * .11 + uTime * vec2(.017, .023)).z, c2 = texture2D(tRipple, bed3.zx * .13 - uTime * vec2(.021, .015)).z;
+        float thread = pow(1. - abs(c1 - c2) * 2.6, 8.);
+        seen *= 1. + (thread * 1.5 - .35) * smoothstep(.15, .9, depth) * exp(-depth * .22) * (1. - uNight) * smoothstep(60., 20., dist);
+        vec3 left = exp(-min(gap * 1.15, 60.) * TAKE);
+        vec3 body = mix(deep, shallow, exp(-depth * .16));
+        // Light caught in the thin tops of the waves.
+        body += shallow * max(crest, 0.) * .16 * (.4 + .6 * pow(max(dot(-V, L), 0.), 2.));
+        vec3 through = seen * left + body * (1. - left);
+
+        // What it mirrors. A ripple smears a reflection up and down more than
+        // across, so the mirrored ray leans on a calmer surface.
+        // Far off, where many ripples share a pixel, it is calmer still.
+        float ease = .5 / (1. + dist * .012);
+        vec3 Nm = normalize(vec3(N.x * ease, 1., N.z * ease));
+        vec3 Rm = reflect(-V, Nm);
+        Rm.y = abs(Rm.y);
         vec3 R = reflect(-V, N);
         R.y = abs(R.y);
         vec3 sky = mix(uSkyHorizon, uSkyTop, pow(R.y, .45)) * .92;
         sky += uSkyGlow * pow(max(dot(R, uSunDir), 0.), 8.) * .5 * (1. - uNight);
-
-        // What the water does to light passing down to the bed and back.
-        float path = depth * (1. + .8 / max(nv, .3));
-        float clear = exp(-path * .30);
-        vec3 body = mix(deep, shallow, exp(-depth * .13));
-        // Light caught in the thin tops of the waves.
-        body += shallow * max(crest, 0.) * .14 * (.4 + .6 * pow(max(dot(-V, L), 0.), 2.));
-        vec3 col = mix(body, sky, fres);
-        float alpha = 1. - clear * (1. - fres);
+        if (uMirror > 0. && fres > .025) {
+          vec4 m = mirror(v0, normalize(mat3(viewMatrix) * Rm), fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453));
+          sky = mix(sky, m.rgb, m.a);
+        }
+        vec3 col = mix(through, sky, fres);
 
         // Sun or moon on the ripples.
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(N, H), 0.), 420.) * 5. + pow(max(dot(N, H), 0.), 60.) * .16;
         vec3 shine = mix(uSunColor, vec3(.9, .95, 1.15), uNight) * spec * (.25 + .75 * fres / (.02 + fres));
         col += min(shine, vec3(2.2));
-        alpha = max(alpha, min(1., spec));
 
         // Foam where the swell breaks on the shore, and on the highest crests.
         float lace = r1.z * .55 + r2.z * .6;
         #ifndef STILL
-          float shore = smoothstep(2.6, 0., depth);
-          float bands = sin(depth * 3.4 + uTime * 1.3 + vnoise(vW.xz * .12) * 7.) * .5 + .5;
-          float foam = shore * smoothstep(.62, 1.05, bands * .55 + lace * .8);
+          // (The bed's map is coarse: by the sand, what is seen is truer.)
+          float bedd = max(max(vDepth, 0.), min(depth, 4.)), shore = smoothstep(2.6, 0., bedd);
+          float bands = sin(bedd * 3.4 + uTime * 1.3 + vnoise(vW.xz * .12) * 7.) * .5 + .5;
+          // Lace that thins away from the sand, torn at two sizes.
+          float fine = texture2D(tRipple, vW.xz * .31 + uTime * vec2(.02, -.013)).z * .6 + texture2D(tRipple, vW.zx * .83 - uTime * .017).z * .4;
+          float foam = .72 * smoothstep(.0, .42, shore * (.45 + .55 * bands) - 1.7 * (.99 - fine) + .12);
           // White horses: only where a crest pinches, torn into lace.
           foam += smoothstep(.30, .52, pinch + lace * .16 - .09) * smoothstep(.35, .75, lace) * .55 * smoothstep(700., 150., dist);
         #else
-          float foam = smoothstep(.16, .0, depth) * .35;
+          float foam = smoothstep(.10, .0, depth) * .16;
         #endif
+        // A bright rim where it laps against rock, wall or leg.
+        foam += smoothstep(.12, .0, depth) * smoothstep(.45, .85, lace) * .4;
         foam = clamp(foam + froth, 0., .92);
         vec3 foamC = mix(vec3(.72, .73, .71), vec3(.13, .16, .23), uNight) * (.75 + .25 * lace);
         col = mix(col, foamC, foam);
-        alpha = max(alpha, foam);
         // Burning Lanka reflected.
         col += vec3(1.2, .4, .1) * uFire * fres * .5;
         float f = 1. - exp(-dist * uFogDensity * .7);
         col = mix(col, uFogColor, f);
-        gl_FragColor = vec4(col, clamp(max(alpha, f), 0., 1.));
+        gl_FragColor = vec4(col, 1.);
       }`,
   });
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
@@ -291,6 +365,7 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
   }
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = still;
+  mesh.layers.set(WATER);
   mesh.userData.follow = !still && (size / seg) * (hole ? 1 : NEAR * 2);
   return mesh;
 }
