@@ -72,7 +72,7 @@ export class Life {
       if (P.pools.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 7)) continue;
       add(i % 3 === 1 ? 'peacock' : 'deer', x, z, i % 3 === 1 ? 2 : 4, 8, { place: 'grove' });
     }
-    for (const p of P.pools) add('swan', p.x, p.z, 2, p.r - 3, { place: 'grove', y: p.y });
+    for (const p of P.pools) if (!p.indoors) add('swan', p.x, p.z, 2, p.r - 3, { place: 'grove', y: p.y });
     for (const mo of P.moats) for (let i = 0, n = mo.open ? 16 : 6; i < n; i++) {
       const a = (i + 0.5) / n * Math.PI * 2, r = (mo.r0 + mo.r1) / 2;
       add('swan', Math.cos(a) * r, Math.sin(a) * r, 2, (mo.r1 - mo.r0) / 2 - (mo.open ? 5 : 2.2), { place: 'moat', y: mo.y });

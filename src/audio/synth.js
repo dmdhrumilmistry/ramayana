@@ -143,6 +143,29 @@ export const SOUNDS = {
       L[i] = v; R[i] = v;
     }
   }),
+  // A blow on a body: the crack, the weight behind it, and what gives.
+  hit: stereo(0.42, (L, R, n) => {
+    let lp = 0, wet = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR, x = rnd();
+      lp += (x - lp) * 0.09; wet += (rnd() - wet) * (0.10 + 0.25 * Math.exp(-t * 30));
+      const v = Math.sin(2 * Math.PI * (54 + 95 * Math.exp(-t * 34)) * t) * Math.exp(-t * 15) * 0.95 + x * Math.exp(-t * 210) * 0.8 + lp * 2.4 * Math.exp(-t * 26) + wet * Math.exp(-(((t - 0.055) / 0.035) ** 2)) * 0.75;
+      L[i] = R[i] = Math.tanh(v * 1.3) * 0.62;
+    }
+  }),
+  // Iron on iron.
+  clang: stereo(1.1, (L, R, n) => {
+    const M = [[611, 9, 0.5], [1187, 11, 0.7], [1873, 13, 0.8], [2790, 17, 0.6], [3911, 22, 0.5], [5230, 30, 0.4]];
+    for (let i = 0; i < n; i++) {
+      const t = i / SR;
+      let v = rnd() * Math.exp(-t * 160) * 0.7;
+      for (const [f, d, a] of M) v += Math.sin(2 * Math.PI * f * t + f) * Math.exp(-t * d) * a * 0.30;
+      L[i] = v * 0.6; R[i] = v * 0.6;
+    }
+  }),
+  grunt: throat(0.34, (t, u) => 128 + 40 * Math.sin(Math.min(1, u * 2.2) * Math.PI) - 46 * u, [[(u) => 640 - 190 * u, 120, 2.6], [1120, 170, 1.5], [2500, 320, 0.5]], (t, u) => Math.min(1, u * 16) * (1 - u) ** 1.4 * 1.5, 0.22, 0.5),
+  // A cry of pain: open-throated, breaking, then falling away with the breath.
+  cry: throat(0.72, (t, u) => (172 + 74 * Math.sin(Math.min(1, u * 3.2) * Math.PI * 0.62) - 92 * u) * (1 + 0.035 * Math.sin(t * 58) * (1 - u)), [[(u) => 760 - 230 * u, 130, 2.8], [(u) => 1240 - 180 * u, 190, 1.7], [2650, 340, 0.7]], (t, u) => Math.min(1, u * 22) * (1 - u) ** 1.15 * 1.5, 0.30, 0.55),
   thud: stereo(0.6, (L, R, n) => {
     for (let i = 0; i < n; i++) {
       const t = i / SR;

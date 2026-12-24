@@ -123,7 +123,9 @@ export function buildWorld(mats) {
 
   // ---- Rāvaṇa's palace, its moats, and the Pushpaka ----
   const py = heightAt(0, 0);
-  roofs.push(...palace(kit, 0, py - 0.5, 0).map((r) => ((r.district = 'palace'), r)));
+  const house = palace(kit, 0, py - 0.5, 0);
+  places.inside = house.inside;
+  roofs.push(...house.map((r) => ((r.district = 'palace'), r)));
   places.palace = new THREE.Vector3(0, py, 0);
   // "Hung suspended in the air" at the palace centre, just above its crown.
   const pushY = py + 122;
@@ -218,6 +220,7 @@ export function buildWorld(mats) {
     }
     kit.pop();
   }
+  pools.push({ x: places.inside.bath.x, z: places.inside.bath.z, r: 5.9, y: places.inside.bath.y + 0.44, indoors: true });
   places.pools = pools;
   places.simshapa = new THREE.Vector3(GROVE.simshapa.x, gy, GROVE.simshapa.z);
   places.sita = new THREE.Vector3(GROVE.simshapa.x + 7, heightAt(GROVE.simshapa.x + 7, GROVE.simshapa.z + 5), GROVE.simshapa.z + 5);
@@ -362,7 +365,7 @@ export function buildWorld(mats) {
   group.add(lamps);
 
   const detail = { update: (cam, dist, shadows) => kit.updateDetail(cam, dist, shadows) };
-  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, moats, pools, forest, bare };
+  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, moats, pools, forest, bare };
 }
 
 /** Still water: rings for the moats, discs for the grove pools. */

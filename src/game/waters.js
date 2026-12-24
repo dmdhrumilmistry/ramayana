@@ -161,6 +161,7 @@ export class Waters {
       }
     }
     for (const p of P.pools) {
+      if (p.indoors) continue;
       const free = (x, z) => Math.hypot(x - p.x, z - p.z) < p.r - 2.6;
       for (let i = 0; i < 4; i++) { const a = p.r + i * TAU / 4 + R(), d = p.r * 0.5; grow(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, p.y, 2.1 + 0.9 * R(), 2.4, i === 3, free); }
     }
@@ -179,7 +180,7 @@ export class Waters {
       out.push({ key: `m${out.length}`, kind: R() < 0.45 ? 'gold' : 'rohu', x: Math.cos(a) * r, z: Math.sin(a) * r, seed: out.length + 3, level: m.y, roam: (m.r1 - m.r0) / 2 - (m.open ? 5.5 : 1.6), long: m.open ? 14 : 10, ang: a, still: true,
         inside: (x, z) => { const q = Math.hypot(x, z), e = m.open ? 6 : 0.7; return clamp(q, m.r0 + e, m.r1 - e) / q; } });
     }
-    for (const p of P.pools) for (let i = 0; i < 2; i++) out.push({ key: `p${out.length}`, kind: i ? 'rohu' : 'gold', x: p.x, z: p.z, seed: out.length + 3, level: p.y, roam: p.r * 0.55, still: true, pool: p });
+    for (const p of P.pools) if (!p.indoors) for (let i = 0; i < 2; i++) out.push({ key: `p${out.length}`, kind: i ? 'rohu' : 'gold', x: p.x, z: p.z, seed: out.length + 3, level: p.y, roam: p.r * 0.55, still: true, pool: p });
     return out;
   }
 

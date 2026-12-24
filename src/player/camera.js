@@ -100,7 +100,7 @@ export class ChaseCam {
 
     // Pivot: the chest, lagging a little so steps and catches don't jolt.
     const s = m.size;
-    const target = new THREE.Vector3(m.pos.x, m.pos.y + 1.55 * s, m.pos.z);
+    const target = this.fallen ? this.fallen.clone().setY(this.fallen.y + 0.5 * s) : new THREE.Vector3(m.pos.x, m.pos.y + 1.55 * s, m.pos.z);
     if (this.cut) { this.pivot.copy(target); this.cut = false; }
     const lag = 1 - Math.exp(-dt * (16 + 14 * flight));
     this.pivot.lerp(target, lag);

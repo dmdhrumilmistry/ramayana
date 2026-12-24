@@ -14,6 +14,10 @@ export const PATTERN = {
   none: 0, stone: 1, gold: 2, plaster: 3, tile: 4, leaf: 5, earth: 6, cloth: 7, skin: 8, water: 9,
 };
 
+/** How many wounds a figure can show at once. */
+export const WOUNDS = 6;
+
+
 const VERT_HEAD = /* glsl */ `
 varying vec3 vWPos;
 varying vec3 vWNorm;
@@ -49,13 +53,22 @@ const VERT_BODY = /* glsl */ `
   vRoom = room;
   #endif
   vWNorm = normalize(mat3(modelMatrix) * wn);
+  #ifdef FIGURE
+  vBind = position;
+  #endif
 }
 `;
+
+/** How many lamps light a room at once (uLamps in look.js). */
+export const LAMPS = 7;
 
 const FRAG_HEAD = /* glsl */ `
 varying vec3 vWPos;
 varying vec3 vWNorm;
 uniform vec3 uWhirl;
+uniform vec3 uHouse[2];
+uniform vec4 uLamps[${LAMPS}];
+uniform float uIndoors;
 uniform float uTime, uNight, uFogDensity, uPattern, uWindows, uFire, uInk, uFigure, uSkin, uHair;
 #ifdef HAS_METAL
 varying float vMetal;
@@ -432,6 +445,34 @@ const FRAG_LIGHT_END = /* glsl */ `
 }
 `;
 
+// Indoors: the sky does not come in, and the nearest lamps light what is there.
+const FRAG_INDOORS = /* glsl */ `
+if (uIndoors > 0. && all(lessThan(abs(vWPos - uHouse[0]), uHouse[1]))) {
+  #ifdef STANDARD
+  float metal = metalnessFactor, rough = roughnessFactor;
+  #else
+  float metal = 0., rough = .8;
+  #endif
+  vec3 Nw = inverseTransformDirection(normal, viewMatrix), Vw = normalize(cameraPosition - vWPos);
+  vec3 lampD = vec3(0.), lampS = vec3(0.);
+  float shine = exp2(mix(9., 2.5, rough));
+  for (int i = 0; i < ${LAMPS}; i++) {
+    vec3 L = uLamps[i].xyz - vWPos;
+    float d2 = dot(L, L), f = uLamps[i].w / (d2 + 2.);
+    L *= inversesqrt(d2 + .0001);
+    float nl = dot(Nw, L);
+    lampD += f * max(nl, 0.) * .85 + uLamps[i].w / (d2 + 90.) * (.55 + .45 * nl); // some of it comes back off the walls
+    lampS += f * max(nl, 0.) * pow(max(dot(Nw, normalize(L + Vw)), 0.), shine) * (shine + 6.) * .05;
+  }
+  const vec3 WARM = vec3(1., .66, .34);
+  vec3 F = mix(vec3(.04), diffuseColor.rgb, metal);
+  reflectedLight.indirectDiffuse *= .10;
+  reflectedLight.indirectSpecular *= mix(.12, .16, metal);
+  reflectedLight.directDiffuse += diffuseColor.rgb * (1. - metal) * WARM * lampD * .40;
+  reflectedLight.directSpecular += F * WARM * (lampS + metal * lampD * .30);
+}
+`;
+
 const FRAG_FOG = /* glsl */ `
 {
   float dist = length(vWPos - cameraPosition);
@@ -530,13 +571,14 @@ export function paint(mat, opts = {}) {
     uWet: { value: 0 },
     uWetTop: { value: 0 },
   };
+  if (opts.figure) own.uWound = { value: Array.from({ length: WOUNDS }, () => new THREE.Vector4(0, 0, 0, 0)) };
   if (opts.figure) mat.userData.wet = own; // set by the one who wears it
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, own);
     if (surface === 'ground') Object.assign(sh.uniforms, { tGround: groundMaps.color, tGroundN: groundMaps.normal });
     if (opts.skin && pores.on) sh.uniforms.uPores = { value: poreTexture() };
     if (opts.skin) skinLight(sh);
-    const defs = (opts.hair ? '#define STRANDS\nuniform float uSoft;\n' : '') + (opts.weave ? '#define WEAVE\n' : '') + (opts.figure ? 'uniform float uWet, uWetTop;\n' : '') + (opts.skin && pores.on ? '#define PORES\n' : '') + (opts.metalAttr ? '#define HAS_METAL\n' : '') + (surface === 'sheet' ? '#define HAS_ROOM\n' : '') + (surface && mat.normalMap ? '#define USE_PACKED_NORMALMAP\n' : '') + ((surface === 'ground' || surface === 'sheet') && pores.on ? '#define FINE\n' : '');
+    const defs = (opts.hair ? '#define STRANDS\nuniform float uSoft;\n' : '') + (opts.weave ? '#define WEAVE\n' : '') + (opts.figure ? `#define FIGURE\nuniform float uWet, uWetTop; uniform vec4 uWound[${WOUNDS}]; varying vec3 vBind;\n` : '') + (opts.skin && pores.on ? '#define PORES\n' : '') + (opts.metalAttr ? '#define HAS_METAL\n' : '') + (surface === 'sheet' ? '#define HAS_ROOM\n' : '') + (surface && mat.normalMap ? '#define USE_PACKED_NORMALMAP\n' : '') + ((surface === 'ground' || surface === 'sheet') && pores.on ? '#define FINE\n' : '');
     sh.vertexShader = defs + VERT_HEAD + sh.vertexShader;
     if (opts.flutter) {
       sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -588,7 +630,7 @@ export function paint(mat, opts = {}) {
         '#include <emissivemap_fragment>',
         '#include <emissivemap_fragment>\n totalEmissiveRadiance += vPatternGlow;\n diffuseColor.rgb = clamp(diffuseColor.rgb, 0., 1.);',
       )
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHT_END)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHT_END + FRAG_INDOORS)
       .replace('#include <fog_fragment>', FRAG_FOG);
     // Jewels carry their own metalness beside their colour: gold 1, stones less,
     // pearl none; and flowers, a trace over none, which are dull.
@@ -647,6 +689,22 @@ export function paint(mat, opts = {}) {
         diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.50, .49, .52), vec3(.86), uSkin), wet);
         roughnessFactor = mix(roughnessFactor, uSkin > .5 ? .24 : .30, wet * .85);
       }
+      #ifndef STRANDS
+      if (metalnessFactor < .5) {
+        // Wounds: torn at the edge, wet within, and run down from.
+        float torn = vnoise(vWPos.xz * 38. + vWPos.y * 47.) * .6 + vnoise(vWPos.xy * 120.) * .3, blood = 0., deep = 0.;
+        for (int i = 0; i < ${WOUNDS}; i++) {
+          vec4 w = uWound[i];
+          if (w.w <= 0.) continue;
+          vec3 q = (vBind - w.xyz) / w.w;
+          deep = max(deep, 1. - smoothstep(.10, .34, length(q) + torn * .22));
+          q.y *= q.y < 0. ? .36 : 1.3;
+          blood = max(blood, 1. - smoothstep(.50, .74, length(q) + torn * .34));
+        }
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.22, .008, .010), vec3(.075, .004, .006), deep), max(blood * .88, deep));
+        roughnessFactor = mix(roughnessFactor, .20, blood);
+      }
+      #endif
       #include <lights_physical_fragment>`);
     if (opts.sway) {
       // Foliage is not in the camera's collider, so open a hole through any
@@ -669,7 +727,7 @@ export function paint(mat, opts = {}) {
       );
     }
   };
-  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}-${opts.weave ? 1 : 0}-${opts.jewels ? 1 : 0}-${opts.skin ? 1 + +pores.on : 0}-${opts.eyes ? 1 : 0}${surface === 'ground' || surface === 'sheet' ? +pores.on : ''}${opts.reach ? 'r' : ''}`;
+  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}-${opts.weave ? 1 : 0}-${opts.jewels ? 1 : 0}-${opts.skin ? 1 + +pores.on : 0}-${opts.eyes ? 1 : 0}${surface === 'ground' || surface === 'sheet' ? +pores.on : ''}${opts.reach ? 'r' : ''}${opts.figure ? 'f' : ''}`;
   return mat;
 }
 

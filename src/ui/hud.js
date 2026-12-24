@@ -64,9 +64,12 @@ export class Hud {
       if (v === 'close' || e.target === this.big) this.onMap?.();
       else if (v) { this.bigView = v; this.bigDirty = true; }
     });
+    this.vital = h('div', 'vital', '<span>Life</span><b><i></i><u></u></b><em></em>');
+    this.foeBar = h('div', 'foebar', '<span></span><b><i></i></b>');
+    this.red = h('div', 'red');
     this.fade = h('div', 'fade');
     this.notice = h('div', 'notice');
-    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.fade, this.notice, this.big, this.dlg);
+    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.red, this.vital, this.foeBar, this.fade, this.notice, this.big, this.dlg);
     this.buildPause();
     this.buildTouch();
     this.narrQueue = [];
@@ -165,6 +168,34 @@ export class Hud {
 
   showNotice(html) { this.notice.innerHTML = html; this.notice.classList.toggle('show', !!html); }
 
+  /** Red at the edge of sight when he is hit. */
+  hurt(k) { this.pain = Math.min(1, (this.pain ?? 0) + k); }
+
+  fallen(on) {
+    this.fell ??= this.layer.appendChild(h('div', 'fell', '<div>Your life is spent</div><small>Back to the last checkpoint</small>'));
+    this.fell.classList.toggle('on', on);
+  }
+
+  /** A line of life over each one who has lately been struck. */
+  lives(dt, list, camera, from) {
+    const L = (this.lifeBars ??= Array.from({ length: 8 }, () => { const e = h('div', 'life', '<i></i>'); this.layer.insertBefore(e, this.vital); return e; }));
+    let k = 0;
+    for (const n of list) {
+      if (k >= L.length) break;
+      if (!(n.struck > 0) || !n.full || (n.name && this._boss) || from.distanceTo(n.pos) > 60) continue;
+      const v = (this._lv ??= new THREE.Vector3()).copy(n.pos);
+      v.y += (n.behave === 'flung' || n.behave === 'down' ? 0.8 : 2.12) * n.scale;
+      v.project(camera);
+      if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
+      const e = L[k++];
+      e.style.display = 'block';
+      e.style.opacity = Math.min(1, n.struck);
+      e.style.transform = `translate(${((v.x + 1) / 2) * innerWidth - 27}px, ${((1 - v.y) / 2) * innerHeight}px)`;
+      e.firstChild.style.width = `${Math.max(0, (n.hp / n.full) * 100)}%`;
+    }
+    for (; k < L.length; k++) if (L[k].style.display !== 'none') L[k].style.display = 'none';
+  }
+
   fadeTo(on) { this.fade.classList.toggle('on', on); }
 
   // ---------------- pause ----------------
@@ -179,7 +210,8 @@ export class Hud {
         <tr><td>Tail swing</td><td>Hold <kbd>E</kbd> or right mouse; let go on the upswing</td></tr>
         <tr><td>Dive</td><td><kbd>Q</kbd></td></tr>
         <tr><td>Fly (once unlocked)</td><td><kbd>Shift</kbd> + <kbd>Space</kbd> in the air; steer with the view</td></tr>
-        <tr><td>Mace · interact</td><td><kbd>F</kbd> or left mouse</td></tr>
+        <tr><td>Mace · interact</td><td><kbd>F</kbd> or left mouse; three blows in a row end in a smash; from the air he drops on them</td></tr>
+        <tr><td>Dodge</td><td><kbd>Q</kbd> on the ground, with a direction</td></tr>
         <tr><td>Change size</td><td><kbd>X</kbd></td></tr>
         <tr><td>Face the objective</td><td><kbd>T</kbd></td></tr>
         <tr><td>Map</td><td><kbd>M</kbd> or <kbd>Tab</kbd></td></tr>
@@ -193,6 +225,7 @@ export class Hud {
         <button data-a="quality">Quality: high</button>
         <button data-a="sens">Look speed: 1×</button>
         <button data-a="invert">Look: normal</button>
+        <button data-a="blood">Blood: on</button>
         <button data-a="restart">Restart chapter</button>
         <button data-a="title">Chapters</button>
       </div></div>`;
@@ -208,6 +241,7 @@ export class Hud {
     if (state) {
       this.pause.querySelector('[data-a=sound]').textContent = `Sound: ${state.sound ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=music]').textContent = `Music: ${state.music ? 'on' : 'off'}`;
+      this.pause.querySelector('[data-a=blood]').textContent = `Blood: ${state.blood ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=quality]').textContent = `Quality: ${state.quality}`;
       if (state.sens != null) this.pause.querySelector('[data-a=sens]').textContent = `Look speed: ${state.sens}×`;
       if (state.invertY != null) this.pause.querySelector('[data-a=invert]').textContent = `Look: ${state.invertY ? 'inverted' : 'normal'}`;
@@ -250,6 +284,17 @@ export class Hud {
         this.narrT = 0;
       }
     }
+    // His strength, while it is less than whole or there is a fight; and that
+    // of whoever stands against him by name.
+    this.vital.classList.toggle('on', s.fight || s.health < 0.995);
+    const life = Math.round(s.health * 100);
+    if (life !== this._life) { this._life = life; const i = this.vital.querySelector('i'); i.style.width = this.vital.querySelector('u').style.width = `${life}%`; i.classList.toggle('low', life < 30); this.vital.querySelector('em').textContent = life; }
+    this._boss = !!s.boss;
+    this.foeBar.classList.toggle('on', !!s.boss);
+    if (s.boss) { this.foeBar.querySelector('span').textContent = s.boss.name; this.foeBar.querySelector('i').style.width = `${Math.max(0, s.boss.k * 100)}%`; }
+    this.pain = Math.max(0, (this.pain ?? 0) - dt * 1.7);
+    const red = Math.max(this.pain, s.health < 0.3 ? 0.35 : 0);
+    if (red !== this._red) { this._red = red; this.red.style.opacity = red; }
     // Leap charge ring.
     const arc = this.ring.querySelector('.arc');
     this.ring.classList.toggle('on', s.charge > 0.02);

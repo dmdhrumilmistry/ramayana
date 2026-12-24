@@ -25,7 +25,9 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 const WHITE = new THREE.Color(1, 1, 1);
 
 /** A fixed random byte (0-127) for the room behind a window. */
+let dark = false; // no lamp behind these screens
 function room(x, y, z) {
+  if (dark) return 126;
   const h = Math.sin(Math.round(x) * 12.99 + Math.round(y) * 37.72 + Math.round(z) * 78.23) * 43758.55;
   return (h - Math.floor(h)) * 127;
 }
@@ -69,6 +71,7 @@ export class Kit {
     this.anchors = [];
     this.roofs = [];
     this.lamps = [];
+    this.glows = []; // lamps whose light falls on what is round them, indoors
     this.chunkKey = '0,0';
     this.detailMeshes = [];
   }
@@ -80,6 +83,15 @@ export class Kit {
     this.chunkKey = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
     this.detailKey = `d${Math.floor(x / DETAIL_CHUNK)},${Math.floor(z / DETAIL_CHUNK)}`;
   }
+
+  /** Start on the inside of a house: drawn only from near by. */
+  inside(name) { this.chunkKey = this.detailKey = `in ${name}`; }
+
+  /** Whether what follows is lit from behind (windows are, screens in a room are not). */
+  unlit(on) { dark = on; }
+
+  /** Lamplight, indoors: how bright it is. */
+  glow(x, y, z, power) { const p = this.world(x, y, z); this.glows.push({ x: p.x, y: p.y, z: p.z, power, ph: Math.random() * 40 }); }
 
   push(x = 0, y = 0, z = 0, yaw = 0, sx = 1) {
     _m.makeRotationY(yaw);
@@ -180,7 +192,8 @@ export class Kit {
       const s0 = i / nu, s1 = (i + 1) / nu, t0 = j / nv, t1 = (j + 1) / nv;
       const at = (s, t, out) => this.world(ox + ux * s + vx * t, oy + uy * s + vy * t, oz + uz * s + vz * t, out);
       const f0 = ao0 + (ao1 - ao0) * t0, f1 = ao0 + (ao1 - ao0) * t1;
-      this.face(at(s0, t0, _a), at(s1, t0, _b), at(s1, t1, _c), at(s0, t1, _d), typeof tile === 'function' ? tile(i, j, nu, nv) : tile, tint, f0, f1, detail);
+      const name = typeof tile === 'function' ? tile(i, j, nu, nv) : tile;
+      if (name) this.face(at(s0, t0, _a), at(s1, t0, _b), at(s1, t1, _c), at(s0, t1, _d), name, tint, f0, f1, detail); // no name: left open
     }
   }
 
@@ -349,13 +362,14 @@ export class Kit {
 
   /** Merge everything into meshes. */
   build(parent) {
-    for (const [, layers] of this.chunks) {
+    for (const [key, layers] of this.chunks) {
       for (const [layer, batch] of layers) {
         const mesh = batch.build(this.mats[layer === 'cloth' ? 'cloth' : 'sheet']);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.userData.reach = layer === 'body' ? 0 : layer === 'mid' ? 2.6 : 1;
-        if (layer !== 'body') this.detailMeshes.push(mesh);
+        if (key.startsWith('in ')) { mesh.userData.inside = true; mesh.castShadow = layer === 'body'; this.detailMeshes.push(mesh); }
+        else if (layer !== 'body') this.detailMeshes.push(mesh);
         parent.add(mesh);
       }
     }
@@ -367,6 +381,7 @@ export class Kit {
   updateDetail(cam, dist, shadows = true) {
     for (const m of this.detailMeshes) {
       const s = m.geometry.boundingSphere;
+      if (m.userData.inside) { m.visible = Math.hypot(cam.x - s.center.x, cam.z - s.center.z) < s.radius + 34 && cam.y < s.center.y + 26; continue; }
       m.visible = Math.hypot(cam.x - s.center.x, cam.y - s.center.y, cam.z - s.center.z) - s.radius < dist * m.userData.reach;
       m.castShadow = shadows;
     }

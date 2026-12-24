@@ -1,13 +1,15 @@
 // Sundara: Hanumān's Leap. Boot, world, cast, the fixed-step loop.
 
 import * as THREE from 'three';
+import { Household } from './game/household.js';
+import { Indoors } from './world/indoors.js';
 import { U, lighting, setHour, setClock } from './render/look.js';
 import { makeSky, makeSurround } from './render/sky.js';
 import { pores, makeMaterials } from './render/paint.js';
 import { Post } from './render/post.js';
 import { Cover } from './world/cover.js';
 import { makeWater, bakeHeightTexture, waveHeight, rippleSheet } from './render/water.js';
-import { buildTerrain, heightAt } from './world/terrain.js';
+import { buildTerrain, heightAt, normalAt } from './world/terrain.js';
 import { buildWorld, buildMoatWater } from './world/lanka.js';
 import { loadAssets, loadLandFile, assets } from './world/assets.js';
 import { treeRange } from './world/nature.js';
@@ -15,11 +17,13 @@ import { Input } from './core/input.js';
 import { clamp, damp, smoothstep } from './core/math.js';
 import { Motor } from './player/motor.js';
 import { ChaseCam } from './player/camera.js';
-import { Character, Tail, furMaterial, loadGLB } from './player/character.js';
+import { Character, Tail, furMaterial, loadGLB, WOUNDS_ON } from './player/character.js';
 import { Particles, makeFlecks } from './fx/particles.js';
 import { Audio } from './audio/audio.js';
 import { Hud } from './ui/hud.js';
 import { Cast } from './game/npcs.js';
+import { Combat, BLOWS } from './game/combat.js';
+import { Blood } from './fx/blood.js';
 import { Fire } from './game/fire.js';
 import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
 import { Story, CHAPTERS } from './game/story.js';
@@ -163,6 +167,7 @@ async function boot() {
   sc.left = -70; sc.right = 70; sc.top = 70; sc.bottom = -70; sc.near = 1; sc.far = 900;
   scene.add(hemi, sun, sun.target);
   g.lights = { hemi, sun };
+  g.indoors = new Indoors(world.places, world.glows);
 
   // Image-based light from the painted sky, for gold and water.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -207,6 +212,9 @@ async function boot() {
   g.flecks = flecks;
   g.audio = new Audio();
   g.cast = new Cast(g, models);
+  g.household = new Household(g);
+  g.combat = new Combat(g, new Blood(scene, g.fx, footing, (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z))));
+  if (coarse) g.combat.blood.share = 0.5;
   await beastsReady;
   g.life = new Life(g, qualityName);
   g.folk = new Folk(g, qualityName);
@@ -396,6 +404,7 @@ hud.onPause = (a) => {
     localStorage.setItem('sundara.sens', String(g.input.sens));
     hud.showPause(true, pauseState());
   }
+  if (a === 'blood') { const on = !g.combat.blood.on; WOUNDS_ON.on = on; g.combat.blood.set(on); for (const n of [g.hero, ...g.cast.list]) n.char?.bleed?.(1); hud.showPause(true, pauseState()); }
   if (a === 'invert') {
     g.input.invertY = !g.input.invertY;
     localStorage.setItem('sundara.invertY', g.input.invertY ? '1' : '0');
@@ -409,7 +418,7 @@ hud.onPause = (a) => {
   if (a === 'restart') { setPaused(false); g.story.begin(g.story.index); }
   if (a === 'title') { localStorage.setItem('sundara.unlocked', String(unlocked())); location.reload(); }
 };
-const pauseState = () => ({ sound: g.audio.on, music: g.audio.musicOn, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
+const pauseState = () => ({ blood: g.combat.blood.on, sound: g.audio.on, music: g.audio.musicOn, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
 function setPaused(v) {
   if (v === paused) return;
   paused = v;
@@ -454,6 +463,8 @@ function frame(now) {
 
 function tick(dt) {
   const I = g.input, m = g.m, cam = g.cam;
+  // A heavy blow is felt: for a few frames everything all but stops.
+  if (g.combat.slow > 0) { g.combat.slow -= dt; dt *= 0.07; }
   g.dt = dt;
   hud.setPrompt('');
   // Size, face, restart.
@@ -471,15 +482,16 @@ function tick(dt) {
   if (!g.dialogue.active && (m.mode === 'ground' || m.mode === 'swim') && !m.locked) {
     let near = null, nd = 1e9;
     for (const n of [...g.cast.list, ...g.folk.talkers]) {
-      if (!n.talk || n.behave === 'flung' || n.behave === 'down') continue;
+      if (!(n.talk || n.look) || n.behave === 'flung' || n.behave === 'down') continue;
       const d = n.pos.distanceTo(m.pos);
       if (d < 3.6 * Math.max(1, n.scale, m.size) && d < nd) { nd = d; near = n; }
     }
     if (near) {
-      hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.o ? 'the ' + (near.o.kind === 'vanara' ? near.name : near.name.toLowerCase()) : near.name || 'them'}`);
+      if (near.look) hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} ${near.looked ? 'Look again' : 'Look closer'}`);
+      else hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.o ? 'the ' + (near.o.kind === 'vanara' ? near.name : near.name.toLowerCase()) : near.name || 'them'}`);
       if (I.pressed.act) {
-        const script = near.talk(g);
-        if (script) { I.pressed.act = false; g.talk(script, { [near.name]: near }); }
+        const script = (near.look ?? near.talk)(g);
+        if (script) { I.pressed.act = false; g.talk(script, near.look ? {} : { [near.name]: near }); }
       }
     } else if (m.mode === 'ground' && m.speed < 3) {
       const a = g.life.beside(m);
@@ -498,6 +510,7 @@ function tick(dt) {
   g.pressed = { ...I.pressed };
   const intent = { move: I.move, camYaw: cam.yaw, camPitch: cam.pitch, held: I.held, pressed: I.pressed, released: I.released };
   let first = true;
+  if (I.pressed.act || !m.blow) g.combat.aim(I.move, cam.yaw);
   while (acc >= STEP) {
     acc -= STEP;
     prev.copy(m.pos);
@@ -536,7 +549,7 @@ function tick(dt) {
   if (g.stealth && !g.dialogue.active) {
     let rate = 0;
     const night = g.hour > 0.7;
-    for (const n of g.cast.list) if (n.kind === 'guard') rate += n.notice(m.pos, m.size, night);
+    for (const n of g.cast.list) if (n.kind === 'guard' && !n.peace) rate += n.notice(m.pos, m.size, night);
     g.seen = rate > 0 ? Math.min(1.2, g.seen + rate * dt * 0.9) : Math.max(0, g.seen - dt * 0.3);
     if (g.seen >= 1) { g.seen = 0; g.audio.play('roar', 0.6, 1.3); g.fail('A Rākṣasa guard saw you. Keep to the shadows, and stay small.'); }
   } else g.seen = Math.max(0, g.seen - dt);
@@ -558,7 +571,10 @@ function tick(dt) {
     }
   }
   wake(dt);
-  if (ev.strike) A.play('whip', 0.5, 0.7);
+  g.combat.update(dt);
+  if (ev.strike) A.play('whip', 0.5, ev.strike > 0.9 ? 0.55 : 0.75);
+  if (ev.dodge) A.play('whip', 0.25, 1.5);
+  if (ev.slam) { A.play('thud', 1, 0.55); cam.shake = 0.9; I.rumble(1, 160); }
   if (ev.leap) { A.play('thud', 0.9, 0.6); cam.shake = 0.5 * ev.leap; }
   if (ev.flight) A.play('conch', 0.5, 1);
   if (ev.zip || ev.spring) A.play('whip', 0.3, 1.8);
@@ -583,7 +599,8 @@ function tick(dt) {
   }
   if (g.fire.count > 0) g.fire.update(dt);
 
-  g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active });
+  g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active, lens: g.camera.position });
+  g.household.update();
   g.folk.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active, time: U.uTime.value });
   g.life.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active });
 
@@ -617,6 +634,7 @@ function wake(dt) {
   if (kick > 1) { kick = 0; g.audio.play('splash', 0.10 + 0.12 * go, 1.5 + Math.random() * 0.4); }
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
 const footing = (x, z, y) => Math.max(heightAt(x, z), g.world.collider.floorAt(x, z, y));
 const _eye = new THREE.Vector3();
 /** Whom Hanumān looks at: the one he talks with, or someone close before him. */
@@ -664,12 +682,17 @@ function poseHero(dt) {
     c.climbed = m.tree ? m.swayed * 7 : null;
     set('crouch', m.charge);
     set('fall', m.mode === 'air' && m.vel.y < -12 ? 1 : 0);
-    set('strike', m.strike / 0.35);
+    P.strike = m.blow ? 1 : damp(P.strike, 0, 12, dt);
+    c.blow = m.blow ? { B: BLOWS[m.blow.kind], u: m.slam ? Math.min(0.36, m.blow.t / 1.2) : m.blow.t / m.blow.len, pitch: m.foe ? clamp(Math.atan2(m.foe.y - m.pos.y - 1.4 * m.size, Math.max(0.8, Math.hypot(m.foe.x - m.pos.x, m.foe.z - m.pos.z))), -0.8, 0.6) : 0 } : null;
+    const hurtK = clamp((g.combat.max - g.combat.health) / 25, 0, 1);
+    if (Math.abs(hurtK - (c.shown ?? 0)) > 0.03) { c.shown = hurtK; if (hurtK < 0.03) c.heal(); else c.bleed(hurtK); }
     // In talk the mace goes on his back, so that both hands can speak.
     const talk = g.dialogue.active && m.mode === 'ground';
-    set('carry', (m.mode === 'ground' && !talk) || m.mode === 'air' ? 1 : 0);
+    const fighting = !talk && m.mode === 'ground' && (g.combat.calm < 5 || (m.foe && g.combat.foes().some((n) => n.pos.distanceTo(m.pos) < 9 * m.size)));
+    set('carry', ((m.mode === 'ground' && !talk) || m.mode === 'air') && !fighting ? 1 : 0);
+    set('arms', fighting && hs0(m) < 5 * m.size ? 1 : 0);
     // What he is doing shows on his face.
-    c.act.flash = m.strike > 0 ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.mode === 'wallrun' ? 'effort' : null;
+    c.act.flash = c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.mode === 'wallrun' ? 'effort' : null;
     // Out of his depth: the crawl when he has somewhere to go, else he treads
     // water. Either way the mace is slung on his back and both arms work.
     const swim = m.mode === 'swim', prone = swim ? m.prone : 0;
@@ -695,7 +718,7 @@ function poseHero(dt) {
     switch (m.mode) {
       case 'ground':
         if (m.roll > 0 && c.actions.roll) W.roll = 1;
-        else if (hs < 0.4) W[talk && c.act.speaking && c.actions.talk ? 'talk' : idling(dt, talk) ? 'look' : 'idle'] = 1;
+        else if (hs < 0.4) W[talk && c.act.speaking && c.actions.talk ? 'talk' : fighting && c.actions.fight ? 'fight' : idling(dt, talk) ? 'look' : 'idle'] = 1;
         else if (hs < 2.8 * m.size) W.walk = 1;
         else W.run = 1;
         break;
@@ -710,6 +733,11 @@ function poseHero(dt) {
     if (c.actions.swim) c.actions.swim.timeScale = clamp(0.75 + hs / (7 * Math.sqrt(m.size)), 0.75, 1.7);
     if (c.actions.walk) c.actions.walk.timeScale = clamp(hs / (c.gait.walk * m.size), 0.6, 1.9);
     if (g.ev.land) c.body.land(g.ev.land);
+    if (c.ragdoll) {
+      c.ragdoll.update(dt, footing, g.world.collider);
+      const h = c.ragdoll.pt.hips.p;
+      g.cam.fallen = (g.cam.fallen ?? new THREE.Vector3()).copy(h);
+    } else g.cam.fallen = null;
     const planted = m.mode === 'ground' && !(m.roll > 0) ? 1 : 0;
     c.setWeights(W, dt, 10);
     const toAnchor = m.anchor ? _a.set(m.anchor.x - m.pos.x, m.anchor.y - m.pos.y - 1.4 * m.size, m.anchor.z - m.pos.z).normalize() : null;
@@ -739,7 +767,7 @@ function soak(c, dt) {
   if (c.soft) { c.soft.water = m.waterY; c.soft.wet = soaked.line > 0.9 * m.size ? soaked.amount : 0; }
   for (const u of (soaked.mats ??= wearables(c))) { u.uWet.value = smoothstep(0, 0.7, soaked.amount); u.uWetTop.value = m.pos.y + soaked.line; }
 }
-const wearables = (c) => [...new Set(c.near.map((o) => o.material.userData.wet).filter(Boolean))];
+const wearables = (c) => (c.onHurt ??= () => { soaked.mats = null; }, 1) && [...new Set(c.near.map((o) => o.material.userData.wet).filter(Boolean))];
 
 /** The eye's opening: narrow in the sun, wide after dark. */
 const exposure = () => 0.60 + 0.17 * smoothstep(0.25, 0.6, g.hour) + 0.55 * U.uNight.value;
@@ -774,7 +802,8 @@ function render(dt) {
   // Looking into the sun, the eye narrows.
   const glare = Math.max(0, camera.getWorldDirection(_t).dot(U.uSunDir.value)) ** 6 * (1 - U.uNight.value) * smoothstep(-0.05, 0.05, U.uSunDir.value.y);
   g.squint = damp(g.squint ?? 0, glare, 2.2, dt || 1);
-  pc.uExposure.value = exposure() * (1 - 0.34 * g.squint);
+  g.indoors.update(dt || 1, camera.position, camera.getWorldDirection(_t));
+  pc.uExposure.value = (exposure() + (1.15 - exposure()) * g.indoors.eye) * (1 - 0.34 * g.squint);
   // Under water: how far the lens is below the surface it is in.
   const wy = playing ? m.waterAt(camera.position.x, camera.position.z) : -1e9;
   pc.uUnder.value = wy > camera.position.y && wy > heightAt(camera.position.x, camera.position.z) ? 1 : 0;
@@ -799,7 +828,8 @@ function render(dt) {
   post.render(scene, camera);
 
   if (playing) {
-    hud.update(dt, { charge: m.charge, flow: m.flow, seen: g.seen });
+    hud.update(dt, { charge: m.charge, flow: m.flow, seen: g.seen, health: g.combat.health / g.combat.max, fight: g.combat.foes().length > 0 && !g.dialogue.active, boss: g.combat.boss?.hp > 0 ? { name: g.combat.boss.name, k: g.combat.boss.hp / g.combat.boss.full } : null });
+    hud.lives(dt, g.cast.list, camera, m.pos);
     hud.pointAt(g.target, camera, m.pos, g.targetLabel);
     mapT -= dt;
     if (mapT <= 0) {

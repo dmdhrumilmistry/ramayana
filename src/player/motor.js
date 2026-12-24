@@ -52,6 +52,9 @@ export class AnchorIndex {
   }
 }
 
+// One blow leads to the next: across, back, and down with both arms behind it.
+const CHAIN = [{ kind: 'cut', len: 0.46 }, { kind: 'back', len: 0.44 }, { kind: 'smash', len: 0.66 }];
+
 export class Motor {
   constructor(world) {
     this.world = world;
@@ -102,8 +105,11 @@ export class Motor {
     this.clearance = 0;
     this.speed = 0;
     this.locked = false;
-    this.strike = 0;
-    this.strikeCool = 0;
+    this.strike = 0; // above 0 while a blow is on its way
+    this.blow = null; // { kind, t, len, hit }: see BLOWS in combat.js
+    this.chain = 0; this.chainT = 0; this.eager = 0;
+    this.foe = null; // whom the next blow is meant for
+    this.stun = 0; this.dodgeCool = 0; this.slam = false;
   }
 
   get radius() { return 0.42 * this.size; }
@@ -124,6 +130,7 @@ export class Motor {
     this.flow = 0;
     this.flying = false;
     this.zipCharges = 0; // no dash while dropping in: landing restores them
+    this.blow = null; this.slam = false; this.foe = null; this.stun = 0;
   }
 
   setMode(m) {
@@ -153,7 +160,6 @@ export class Motor {
     this.age += dt;
     this.events.length = 0;
     this.recast = Math.max(0, this.recast - dt);
-    this.strikeCool = Math.max(0, this.strikeCool - dt);
     this.size = damp(this.size, this.sizeTarget, 6, dt);
     if (this.locked) {
       // Held still for a scene, but never left hanging: if he was airborne,
@@ -184,12 +190,7 @@ export class Motor {
     else this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
 
     // Strike with the mace (the "iron bar" of the book).
-    if (I.pressed.act && this.strikeCool <= 0) {
-      this.strike = 0.35;
-      this.strikeCool = 0.45;
-      this.emit('strike');
-    }
-    this.strike = Math.max(0, this.strike - dt);
+    this.fight(dt, I);
 
     // Water. Where his feet reach the bottom he wades; out of his depth he
     // swims. (Except while Siṃhikā holds his shadow: then he plunges in
@@ -241,13 +242,67 @@ export class Motor {
     const hs = Math.hypot(this.vel.x, this.vel.z);
     if (this.mode === 'climb' && this.wall) {
       this.heading = Math.atan2(-this.wall.nx, -this.wall.nz);
-    } else if (hs > 0.6) {
+    } else if (this.blow && this.foe && !this.slam) {
+      const d = Math.atan2(this.foe.x - this.pos.x, this.foe.z - this.pos.z) - this.heading;
+      if (this.blow.t < this.blow.len * 0.4) this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 18);
+    } else if (hs > 0.6 && this.stun <= 0) {
       const target = Math.atan2(this.vel.x, this.vel.z);
       let d = target - this.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       this.heading += d * Math.min(1, dt * (this.mode === 'ground' ? 14 : this.mode === 'swim' ? 4.5 : 6));
     } else if (wishLen > 0.1 && this.mode === 'ground') {
       this.heading = Math.atan2(wx, wz);
+    }
+  }
+
+  // ---------------- blows ----------------
+  fight(dt, I) {
+    this.eager = I.pressed.act ? 0.3 : Math.max(0, this.eager - dt);
+    this.chainT = Math.max(0, this.chainT - dt);
+    this.stun = Math.max(0, this.stun - dt);
+    this.dodgeCool = Math.max(0, this.dodgeCool - dt);
+    const b = this.blow;
+    if (b) {
+      b.t += dt;
+      if (b.t >= b.len) { this.blow = null; this.chainT = 0.45; }
+    }
+    const free = this.mode === 'ground' || this.mode === 'air';
+    // A blow asked for while the last is still following through comes next.
+    if (this.eager > 0 && free && this.stun <= 0 && !this.slam && (!this.blow || this.blow.t > this.blow.len * 0.72)) {
+      this.eager = 0;
+      if (this.mode === 'air' && this.clearance > 2.6 * this.size && this.vel.y < 14) {
+        // From the air he drops on them with all his weight.
+        this.slam = true;
+        this.vel.x *= 0.45; this.vel.z *= 0.45; this.vel.y = Math.min(this.vel.y, -16);
+        this.blow = { kind: 'smash', t: 0.12, len: 9, hit: new Set() };
+        this.emit('strike', 1);
+      } else {
+        this.chain = this.blow || this.chainT > 0 ? (this.chain + 1) % 3 : 0;
+        const B = CHAIN[this.chain];
+        this.blow = { kind: B.kind, t: 0, len: B.len, hit: new Set() };
+        this.emit('strike', this.chain === 2 ? 1 : 0.6);
+        if (this.foe && this.mode === 'ground') {
+          // He steps in, or gives room, so that the head of the mace meets them.
+          const dx = this.foe.x - this.pos.x, dz = this.foe.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
+          const v = clamp((d - 1.35 * this.size - this.foe.r) * 5.5, -2, 11);
+          this.vel.x = (dx / d) * v; this.vel.z = (dz / d) * v;
+        }
+      }
+    }
+    this.strike = this.blow ? 1 : 0;
+    if (this.slam && this.mode !== 'air') {
+      if (this.mode === 'ground') { this.emit('slam', clamp(this.impact / 26, 0.35, 1)); this.blow = { kind: 'smash', t: 0.36, len: 0.66, hit: new Set(), was: 1 }; }
+      else this.blow = null;
+      this.slam = false;
+    }
+    // A quick step out of the way of a blow.
+    if (this.mode === 'ground' && I.pressed.dive && this.dodgeCool <= 0) {
+      const W = I.wish, s = Math.sqrt(this.size);
+      const x = W.len > 0.1 ? W.x / W.len : -Math.sin(this.heading), z = W.len > 0.1 ? W.z / W.len : -Math.cos(this.heading);
+      this.vel.x = x * 14 * s; this.vel.z = z * 14 * s;
+      this.skid = 0.34; this.roll = W.len > 0.1 ? 0.34 : 0;
+      this.dodgeCool = 0.62; this.blow = null; this.stun = 0;
+      this.emit('dodge');
     }
   }
 
@@ -267,6 +322,9 @@ export class Motor {
     }
     // Water holds back the legs: knee-deep he slows, waist-deep he wades.
     top *= 1 - 0.68 * smoothstep(0.08, 0.6, this.wade);
+    // His feet are set while the mace is moving, and a hard knock robs him of them.
+    if (this.blow) top *= 0.22;
+    if (this.stun > 0) top *= 0.1;
     const want = _a.set(W.x, 0, W.z).multiplyScalar(top * (W.len > 0.05 ? 1 : 0));
     const hv = _b.set(this.vel.x, 0, this.vel.z);
     if (this.skid > 0) {

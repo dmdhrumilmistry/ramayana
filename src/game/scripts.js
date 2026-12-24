@@ -99,6 +99,10 @@ export const lankaBars = [
   N('With a horrible yell she struck him hard with the flat of her hand.'),
 ];
 
+export const lankaAgain = [
+  ['Laṅkā', 'You again? Then fall again.', 'angry sweep'],
+];
+
 export const lankaYields = [
   N('Laṅkā got up slowly, her pride gone, and joined her palms.'),
   ['Laṅkā', 'Spare me, best of monkeys. Long ago Brahmā told me: “When a monkey overpowers you, know that the end of the Rākṣasas has come.”', 'fear namaste'],
@@ -106,6 +110,10 @@ export const lankaYields = [
 ];
 
 export const mandodari = [
+  { show: (g) => g.household.king, near: 1.25 },
+  N('On a bed of crystal under a white canopy lay the lord of the Rākṣasas, dark as a rain cloud, his breath like the hissing of a great serpent.'),
+  ['Hanumān', 'So this is Rāvaṇa. What splendour, and what strength, thrown away on wickedness!', 'wonder'],
+  { show: (g) => g.household.queen, near: 0.9 },
   N('Near the sleeping king lay a woman more beautiful than all the rest, shining with gold and jewels.'),
   { choose: [
     { text: 'Could this be Sītā?', how: 'wonder heart', set: { mandodari: 'mistook' }, then: [
@@ -117,6 +125,7 @@ export const mandodari = [
       ['Hanumān', 'Parted from Rāma, Sītā would not sleep or adorn herself. This must be Mandodarī, Rāvaṇa’s queen.', 'think chin'],
     ] },
   ] },
+  { show: null },
   ['Hanumān', 'I have searched the palace and found her nowhere. But the gardens... the Aśoka grove has not been searched.', 'think chin'],
 ];
 

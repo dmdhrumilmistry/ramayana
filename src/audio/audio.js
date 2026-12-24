@@ -24,7 +24,7 @@ function synthesize() {
   });
 }
 
-const FOLEY = ['moo', 'bleat', 'trumpet', 'peacock', 'bell', 'bellLow', 'conch', 'whip', 'thud', 'splash', 'strike', 'roar', 'ignite'];
+const FOLEY = ['moo', 'bleat', 'trumpet', 'peacock', 'bell', 'bellLow', 'conch', 'whip', 'hit', 'clang', 'grunt', 'cry', 'thud', 'splash', 'strike', 'roar', 'ignite'];
 
 export class Audio {
   constructor() {

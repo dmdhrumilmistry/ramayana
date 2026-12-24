@@ -13,6 +13,10 @@ export const U = {
   uMirror: { value: 16 }, // steps a mirrored ray may take; 0 leaves only the sky in the water
   uWhirl: { value: new THREE.Vector3(0, 0, 0) }, // x, z, radius of the hole Siṃhikā opens in the sea
   uTime: { value: 0 },
+  // Rāvaṇa's house: its middle and half extent, and the lamps nearest to whoever is in it.
+  uIndoors: { value: 0 },
+  uHouse: { value: [new THREE.Vector3(), new THREE.Vector3(1, 1, 1)] },
+  uLamps: { value: Array.from({ length: 7 }, () => new THREE.Vector4(0, 0, 0, 0)) },
   uWake: { value: new THREE.Vector4(0, 0, 1, 0) }, // x, z, size, strength of whoever stands or swims in the water
   uWakeDir: { value: new THREE.Vector4(0, 1, 0, 0) }, // heading x, z, and how fast (0..1)
   uSunDir: { value: new THREE.Vector3(0.4, 0.3, -0.8).normalize() },

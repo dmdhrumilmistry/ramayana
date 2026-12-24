@@ -15,6 +15,7 @@ from model import (Model, Mat, WALL, MARBLE, STONE, DARK, GOLD, RED, WOOD, ROOF,
                    rect, circle, arch, lotus_outline, unit, lerp, smooth, srgb)
 from core import Surface
 from sheet import TILES, SIZE, PAD
+from furniture import FURNITURE
 
 PI = np.pi
 
@@ -586,7 +587,7 @@ PARTS = dict(
     vimana4_d=vimana(4, True), vimana5_d=vimana(5, True), vimana8_d=vimana(8, True),
     vimana4=vimana(4), vimana5=vimana(5), vimana8=vimana(8), barrel=barrel, arch=arch_torana, post=post, pillar=pillar, column=column_near,
     jharokha=jharokha, balcony=balcony, corbel=corbel, merlon=merlon, tower=tower, lamppost=lamppost, flame=flame, gem=gem,
-    garland=garland, pennant=pennant, pushpaka=pushpaka, mace=mace, sword=sword, spear=spear, lantern=lantern, ring=ring)
+    garland=garland, pennant=pennant, pushpaka=pushpaka, mace=mace, sword=sword, spear=spear, lantern=lantern, ring=ring, **FURNITURE)
 
 
 # -- output ------------------------------------------------------------------------------------

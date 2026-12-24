@@ -5,6 +5,7 @@
 // and set out here through Kit; each solid registers a shape that fits it.
 
 import * as THREE from 'three';
+import { palaceInside, wall, HALF, WALL } from './palace.js';
 
 const C = (h) => new THREE.Color(h);
 export const PAL = {
@@ -320,6 +321,7 @@ export function goldenWall(k, cx, cz, R, y, gates) {
 /** The palace of Rāvaṇa on Trikūṭa's summit, "like a great white cloud". */
 export function palace(k, cx, y, cz) {
   const roofs = [];
+  let inside = null;
   // Golden walls with latticed gates around the palace court.
   const R = 118;
   for (let i = 0; i < 40; i++) {
@@ -359,12 +361,26 @@ export function palace(k, cx, y, cz) {
   let ty = 0;
   tiers.forEach(([w, h, c], t) => {
     const rows = Math.round(h / 4.6);
-    k.walls(0, ty, 0, w, h, w, (side, i, n, j) => {
+    if (t === 0) {
+      // The lowest storey is a house one can go into: see palace.js.
+      const plain = (i, n, j) => (j === 2 ? 'triple' : (i + j) % 3 === 0 ? 'niche' : 'window');
+      const within = (i, n, j) => (j === 0 ? (i % 2 ? 'niche' : 'panel') : j === 1 ? 'niche' : 'panel');
+      const H = HALF, L = H - WALL / 2, side = { at: 0, w: 6, h: 9.2 };
+      const f = [[plain, within], [within, plain]], tint = [[c, PAL.cream], [PAL.cream, c]];
+      wall(k, 'x', -L, -H, H, 0, h, WALL, [{ at: -16.5, w: 6, h: 9.2 }, { at: 16.5, w: 6, h: 9.2 }], f[0], tint[0]);
+      wall(k, 'x', L, -H, H, 0, h, WALL, [], f[1], tint[1]);
+      wall(k, 'z', -L, -H + WALL, H - WALL, 0, h, WALL, [{ ...side, at: -14 }], f[0], tint[0]);
+      wall(k, 'z', L, -H + WALL, H - WALL, 0, h, WALL, [{ ...side, at: -14 }], f[1], tint[1]);
+      k.solid(0, h - 0.5, 0, w, 1, w, 'palace');
+      k.inside('palace');
+      inside = palaceInside(k);
+      k.site(cx, cz);
+    } else k.walls(0, ty, 0, w, h, w, (side, i, n, j) => {
       const m = Math.abs(i - (n - 1) / 2);
       if (j === 0 && t === 0 && m < 1) return 'door';
       return j === rows - 1 ? 'triple' : (i + j) % 3 === 0 ? 'niche' : (i + j) % 3 === 1 ? 'window' : t % 2 ? 'triple' : 'window';
     }, c, { rows, ao0: 0.7 });
-    k.solid(0, ty + h / 2, 0, w, h, w, 'palace');
+    if (t > 0) k.solid(0, ty + h / 2, 0, w, h, w, 'palace');
     k.band('cornice', PAL.none, 0, ty + h - 0.7, 0, w, w, 1.5, 1.0, { topTile: null });
     k.floor(0, ty + h + 0.8, 0, w + 2, w + 2, 'pave', PAL.none, 7);
     k.solid(0, ty + h + 0.05, 0, w + 2, 1.5, w + 2);
@@ -409,6 +425,7 @@ export function palace(k, cx, y, cz) {
     const r = 82;
     roofs.push(mansion(k, { x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r, y, yaw: -a - Math.PI / 2, w: 18, d: 16, storeys: 6 + (i % 2), rnd: seeded(i + 90), form: i % 2 ? 0 : 1, name: 'mansion in the palace court', district: 'palace' }));
   }
+  roofs.inside = inside;
   return roofs;
 }
 
