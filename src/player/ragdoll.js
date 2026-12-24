@@ -32,7 +32,7 @@ function frame(up, right, out) {
 
 export class Ragdoll {
   /** char: as posed now. vel: how fast it is thrown. from: where the blow came. */
-  constructor(char, vel, scale) {
+  constructor(char, vel, scale, at) {
     this.char = char;
     const B = char.bones;
     this.scale = scale;
@@ -42,11 +42,11 @@ export class Ragdoll {
       const p = new THREE.Vector3().setFromMatrixPosition((B[bone] ?? B.Head).matrixWorld);
       this.pt[k] = { p, o: p.clone(), r: r * scale, m: k === 'hips' || k === 'chest' ? 0.4 : 1, down: false };
     }
-    // Thrown: the chest goes first, the limbs trail after it.
+    // Thrown: what was struck goes first, the limbs trail after it.
     const low = this.pt.lFo.p.y, tall = Math.max(0.5, this.pt.head.p.y - low);
     for (const [k, q] of Object.entries(this.pt)) {
       const h = (q.p.y - low) / tall, limb = /Ha|Fo|El|Kn/.test(k) ? 0.75 : 1;
-      _a.copy(vel).multiplyScalar(limb * (0.62 + 0.55 * h));
+      _a.copy(vel).multiplyScalar(limb * (at ? 0.5 + 0.95 * Math.exp(-2.6 * at.distanceTo(q.p) / scale) : 0.62 + 0.55 * h));
       _a.x += (Math.random() - 0.5) * 1.6; _a.y += (Math.random() - 0.5) * 1.6; _a.z += (Math.random() - 0.5) * 1.6;
       q.o.copy(q.p).addScaledVector(_a, -STEP);
     }
@@ -65,6 +65,7 @@ export class Ragdoll {
     this.left = Math.min(this.left + dt, 0.1);
     let moved = 0;
     while (this.left >= STEP) { this.left -= STEP; moved = this.step(ground, collider); }
+    if (moved) this.speed = moved;
     if (moved && moved < 0.25 * this.scale && this.touched > 0.4) this.still += dt; else if (moved) this.still = 0;
     if (this.pt.hips.down || this.pt.chest.down) this.touched += dt;
   }
@@ -82,6 +83,7 @@ export class Ragdoll {
     // Which way the body faces, for the joints that bend one way only.
     _x.subVectors(P.lHi.p, P.rHi.p); _y.subVectors(P.chest.p, P.hips.p);
     const face = _c.crossVectors(_x, _y).normalize();
+    this.writhe(face);
     for (let i = 0; i < 6; i++) {
       for (const [a, b, d, k] of this.rods) {
         _a.subVectors(b.p, a.p);
@@ -104,6 +106,40 @@ export class Ragdoll {
     }
     if (collider) for (const k of ['hips', 'chest', 'head']) collider.resolveSphere(P[k].p, P[k].r);
     return v;
+  }
+
+  /** While there is life in him he curls about the place that hurts: his hand
+   * goes to it, his knees come up, he rolls and is slowly still. */
+  writhe(face) {
+    const W = this.hurt;
+    if (!W || W.t <= 0 || !this.touched) return;
+    W.t -= STEP;
+    this.still = 0;
+    const P = this.pt, s = this.scale, k = Math.min(1, W.t / 0.8) * 0.02, sway = Math.sin(this.time * 5.5) * 0.35;
+    const at = { head: P.head, chest: P.chest, back: P.chest, belly: P.hips, arm: W.side === 'Left' ? P.lEl : P.rEl, leg: W.side === 'Left' ? P.lKn : P.rKn }[W.part] ?? P.hips;
+    _a.copy(at.p).addScaledVector(face, 0.16 * s);
+    if (W.part === 'belly') _a.addScaledVector(_y.subVectors(P.chest.p, P.hips.p), 0.35);
+    const hands = W.part === 'arm' ? [W.side === 'Left' ? P.rHa : P.lHa] : [P.lHa, P.rHa];
+    for (const h of hands) h.p.addScaledVector(_b.subVectors(_a, h.p), k * 1.6);
+    _z.copy(P.hips.p).lerp(P.chest.p, 0.5).addScaledVector(face, 0.38 * s);
+    P.lKn.p.addScaledVector(_b.subVectors(_z, P.lKn.p), k * (0.75 + sway)); P.rKn.p.addScaledVector(_b.subVectors(_z, P.rKn.p), k * (0.75 - sway));
+    P.head.p.addScaledVector(_b.subVectors(_z, P.head.p), k * 0.35);
+  }
+
+  /** Pushed by something round at c, moving at v: feet, or a mace. */
+  shove(c, r, v) {
+    let any = false;
+    for (const q of Object.values(this.pt)) {
+      _a.subVectors(q.p, c);
+      const l = _a.length(), want = r + q.r;
+      if (l >= want || l < 1e-4) continue;
+      _a.multiplyScalar((want - l) / l * 0.6);
+      _a.y = Math.max(_a.y, 0) * 0.5;
+      q.p.add(_a);
+      any = true;
+    }
+    if (any && (v.x * v.x + v.z * v.z > 0.3)) this.still = 0;
+    return any;
   }
 
   /** The middle joint stays to one side of the line between the others. */

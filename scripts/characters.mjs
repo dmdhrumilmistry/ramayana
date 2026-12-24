@@ -252,6 +252,15 @@ async function build(name, rig) {
   console.log(`  ${name} -> public/characters/${name}.glb (${Math.round(statSync(file).size / 1024)} KB)`);
 }
 
+// Those of the other books: the princes, the vānara king, Rāvaṇa's brother and his queen.
+Object.assign(CAST, {
+  rama: { ...CAST.angada, age: 0.42, muscle: 0.88, weight: 0.46, height: 0.80, proportions: 0.95, attractiveness: 1, african: 0.35, asian: 0.1, caucasian: 0.55 },
+  lakshmana: { ...CAST.angada, age: 0.36, muscle: 0.92, weight: 0.46, height: 0.76, proportions: 0.95, attractiveness: 0.95, african: 0.2, asian: 0.1, caucasian: 0.7 },
+  sugriva: { ...CAST.hanuman, age: 0.52, height: 0.74, weight: 0.56 },
+  vibhishana: { ...CAST.ravana, age: 0.6, muscle: 0.65, weight: 0.52, height: 0.78, attractiveness: 0.8 },
+  mandodari: { ...CAST.sita, age: 0.54, height: 0.56, weight: 0.44 },
+});
+
 const names = Object.keys(CAST).filter((n) => !only.length || only.includes(n));
 const rigs = {};
 for (const name of names) {

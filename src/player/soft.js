@@ -106,7 +106,9 @@ export class Soft {
     this.skirts = [...rings.values()].filter((r) => r[0].kind === 'skirt' || r[0].kind === 'hem');
     for (const r of this.skirts) {
       const mid = r.reduce((x, c) => x + c.at[c.n - 1].x, 0) / r.length;
-      const own = this.limbs.filter((l) => r[0].kind === 'skirt' || Math.sign(_a.setFromMatrixPosition(l.b.matrixWorld).applyMatrix4(_toModel).x) === Math.sign(mid));
+      const own = this.limbs.filter((l) => r[0].kind === 'skirt' || Math.sign(_a.setFromMatrixPosition(l.b.matrixWorld).applyMatrix4(_toModel).x) === Math.sign(mid))
+        // A man's calf swells behind, just under the knee.
+        .map((l) => (r[0].kind === 'hem' && l.rb < 0.05 ? { ...l, ra: 0.088, rb: 0.056 } : l));
       for (const c of r) { c.round = own; c.S = c.T.map(() => new THREE.Vector3()); }
     }
   }

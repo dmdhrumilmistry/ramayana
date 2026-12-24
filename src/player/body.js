@@ -132,7 +132,9 @@ export class Body {
     this.vel.addScaledVector(_b, 1 - Math.exp(-12 * dt));
     const ax = _b.x * 12, az = _b.z * 12, s = Math.sin(yaw), co = Math.cos(yaw);
     const fwd = (ax * s + az * co) / scale, left = (ax * co - az * s) / scale;
-    const tp = on * clamp(fwd * 0.011, -0.20, 0.26), tr = on * clamp(-left * 0.012, -0.30, 0.30);
+    // (and into the wind of his own running)
+    const pace = clamp((this.vel.x * s + this.vel.z * co) / scale, 0, 16);
+    const tp = on * clamp(fwd * 0.011 + pace * 0.012, -0.24, 0.32), tr = on * clamp(-left * 0.012, -0.30, 0.30);
     const h = Math.min(dt, 1 / 30);
     this.pitchV += ((tp - this.pitch) * 90 - this.pitchV * 13) * h; this.pitch += this.pitchV * h;
     this.rollV += ((tr - this.roll) * 90 - this.rollV * 13) * h; this.roll += this.rollV * h;

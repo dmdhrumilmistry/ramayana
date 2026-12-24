@@ -87,14 +87,20 @@ export function makeSky() {
         float sd = max(dot(d, uSunDir), 0.);
         float horizonBand = exp(-abs(h - uSunDir.y * .5) * 6.);
         col += uSkyGlow * (pow(sd, 6.) * .9 + pow(sd, 2.) * .25 * horizonBand);
-        col += uSunColor * smoothstep(.9993, .99965, sd) * 6. * (1. - uNight);
+        // The disc, dimmer at its limb, and the blaze of it on the air: narrow
+        // and white when high, a broad red glow when low.
+        float day = 1. - uNight, high = smoothstep(.0, .5, uSunDir.y);
+        float disc_ = smoothstep(.99930, .99950, sd);
+        col += uSunColor * disc_ * mix(9., 26., high) * (.6 + .4 * smoothstep(.9993, .9999, sd)) * day * smoothstep(-.02, .01, h);
+        col += mix(uSunColor, vec3(1.5), .35 * high) * (pow(sd, 1600.) * 1.3 + pow(sd, 220.) * .22 + pow(sd, 40.) * .05) * day;
 
         // Clouds: long brushy streaks, lit from the sun side.
         vec2 cp = d.xz / (h + .18) * 1.4;
         cp.x += uTime * .004;
         float c = fbm2(cp * vec2(1., 3.2) + vec2(3.1, 0.));
         c = smoothstep(.52, .78, c) * smoothstep(.0, .25, h) * smoothstep(.9, .3, h);
-        vec3 cloudLit = mix(uSkyHorizon * 1.15, uSkyGlow * 1.3, pow(sd, 3.));
+        // Lit from the sun's side; the thin rims of those before it burn silver.
+        vec3 cloudLit = mix(uSkyHorizon * 1.15, uSkyGlow * 1.3, pow(sd, 3.)) + uSunColor * pow(sd, 60.) * .9 * (1. - uNight);
         vec3 cloudDark = mix(uSkyTop, uSkyHorizon, .35) * .85;
         float edge = fbm2(cp * 2.3 + 5.);
         vec3 cloud = mix(cloudDark, cloudLit, clamp(edge * 1.4 - .2 + pow(sd, 4.), 0., 1.));

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { Herd } from '../world/creatures.js';
 import { heightAt, landAt } from '../world/terrain.js';
-import { LANKA, GROVE, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z } from '../world/layout.js';
+import { LANKA, GROVE, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, PAMPA, RISHYAMUKA, KISHKINDHA, AYODHYA } from '../world/layout.js';
 import { clamp, damp, rng, angleDelta, smoothstep } from '../core/math.js';
 
 const AVENUES = LANKA.gates.map((g) => g.a);
@@ -72,7 +72,7 @@ export class Life {
       if (P.pools.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 7)) continue;
       add(i % 3 === 1 ? 'peacock' : 'deer', x, z, i % 3 === 1 ? 2 : 4, 8, { place: 'grove' });
     }
-    for (const p of P.pools) add('swan', p.x, p.z, 2, p.r - 3, { place: 'grove', y: p.y });
+    for (const p of P.pools) if (!p.indoors) add('swan', p.x, p.z, 2, p.r - 3, { place: 'grove', y: p.y });
     for (const mo of P.moats) for (let i = 0, n = mo.open ? 16 : 6; i < n; i++) {
       const a = (i + 0.5) / n * Math.PI * 2, r = (mo.r0 + mo.r1) / 2;
       add('swan', Math.cos(a) * r, Math.sin(a) * r, 2, (mo.r1 - mo.r0) / 2 - (mo.open ? 5 : 2.2), { place: 'moat', y: mo.y });
@@ -103,6 +103,12 @@ export class Life {
     wild(ARISTA.x, ARISTA.z, 30, ARISTA.r, 120);
     wild(TEMPLE_HILL.x, TEMPLE_HILL.z, 26, TEMPLE_HILL.r, 12);
     wild(M.x, M.z, 60, MAHENDRA.r * 1.7, 700, (x, z) => z < MAINLAND_Z + 100 || Math.hypot(x - M.x, z - M.z) < MAHENDRA.r);
+    // The mainland beyond: deer and elephants come down to Pampā, swans live on it.
+    for (let i = 0; i < 6; i++) add('swan', PAMPA.x + Math.cos(i * 1.05) * 62, PAMPA.z + Math.sin(i * 1.05) * 62, 3, 13, { place: 'wild', y: 0.04 });
+    wild(PAMPA.x, PAMPA.z, PAMPA.r + 14, PAMPA.r + 190, 260);
+    wild(RISHYAMUKA.x, RISHYAMUKA.z, 40, RISHYAMUKA.r, 200, (x, z) => Math.hypot(x - KISHKINDHA.x, z - KISHKINDHA.z) > 130);
+    wild(AYODHYA.x, AYODHYA.z, AYODHYA.r + 30, 480, 300);
+    for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; add(i % 2 ? 'peacock' : 'cow', AYODHYA.x + Math.cos(a) * 48, AYODHYA.z + Math.sin(a) * 48, 3, 6, { place: 'town' }); }
     return out;
   }
 
@@ -142,9 +148,9 @@ export class Life {
 
   /** Whether a herd is about at this point of the story. */
   about(s) {
-    const i = this.game.story?.index ?? 0;
-    if (i === 6 || this.game.fire?.count > 0) return s.place !== 'city' && s.place !== 'grove' && s.place !== 'gate';
-    if (i === 5) return s.place !== 'grove';
+    const i = this.game.story?.id;
+    if (i === 'fire' || this.game.fire?.count > 0) return s.place !== 'city' && s.place !== 'grove' && s.place !== 'gate';
+    if (i === 'havoc' || i === 'gate' || i === 'fall') return s.place !== 'grove' && s.place !== 'gate';
     return true;
   }
 

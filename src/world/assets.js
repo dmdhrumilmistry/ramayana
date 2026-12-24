@@ -10,6 +10,7 @@ import { loadGLB } from '../player/character.js';
 import TILES from './tiles.json';
 import { loadLand } from './terrain.js';
 import { groundMaps } from '../render/paint.js';
+import { lendPictures } from '../render/lean.js';
 
 export const assets = { parts: new Map(), nature: new Map(), beasts: new Map(), sheet: null, leaves: null, mats: null };
 
@@ -26,7 +27,11 @@ async function texture(url, srgb, half) {
   const blob = await res.blob();
   const opts = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   let img = await createImageBitmap(blob, opts);
-  if (half) img = await createImageBitmap(img, 0, 0, img.width, img.height, { ...opts, resizeWidth: img.width >> 1, resizeHeight: img.height >> 1, resizeQuality: 'medium' });
+  if (half) {
+    const whole = img;
+    img = await createImageBitmap(whole, { ...opts, resizeWidth: whole.width >> 1, resizeHeight: whole.height >> 1, resizeQuality: 'medium' });
+    whole.close();
+  }
   const t = new THREE.Texture(img);
   t.flipY = false;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -34,6 +39,7 @@ async function texture(url, srgb, half) {
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.needsUpdate = true;
+  lendPictures([t]);
   return t;
 }
 
@@ -47,7 +53,9 @@ async function layers(url, srgb, half) {
   c.width = n; c.height = n * k;
   const x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(img, 0, 0, n, n * k);
+  img.close();
   const t = new THREE.DataArrayTexture(new Uint8Array(x.getImageData(0, 0, n, n * k).data.buffer), n, n, k);
+  c.width = c.height = 0;
   t.format = THREE.RGBAFormat;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -55,6 +63,7 @@ async function layers(url, srgb, half) {
   t.generateMipmaps = true;
   t.anisotropy = half ? 2 : 8;
   t.needsUpdate = true;
+  lendPictures([t]);
   return t;
 }
 
@@ -67,7 +76,7 @@ export async function loadLandFile(base) {
 
 /** Geometry of every mesh in a GLB by name, its node transform applied. */
 async function meshes(url, into) {
-  const gltf = await loadGLB(url);
+  const gltf = await loadGLB(url, true);
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;

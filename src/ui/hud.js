@@ -7,7 +7,7 @@ import '@fontsource/cormorant-garamond/400-italic.css';
 import '@fontsource/cormorant-garamond/600.css';
 import '@fontsource/yatra-one/400.css';
 import * as THREE from 'three';
-import { LANKA, GROVE, WORLD, MAHENDRA, MAINAKA, SURASA, SIMHIKA, ARISTA, TEMPLE_HILL } from '../world/layout.js';
+import { LANKA, GROVE, WORLD, MAHENDRA, MAINAKA, SURASA, SIMHIKA, ARISTA, TEMPLE_HILL, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, OSHADHI, SETU } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
 
 // Keyboard keys named in hints, and the touch button that does the same.
@@ -46,10 +46,10 @@ export class Hud {
     this.map.addEventListener('click', () => this.onMap?.());
     this.big = h('div', 'bigmap', `<div class="box">
       <div class="head"><h3>Map</h3>
-        <div class="tabs"><button data-v="lanka">Laṅkā</button><button data-v="crossing">The crossing</button></div>
+        <div class="tabs"><button data-v="lanka">Laṅkā</button><button data-v="crossing">The whole land</button></div>
         <button class="close" data-v="close">Close · <kbd>M</kbd></button></div>
       <canvas width="900" height="900"></canvas>
-      <div class="legend"><span><i class="me"></i>You</span><span><i class="goal"></i>Objective</span><span><i class="fire"></i>Burning</span></div>
+      <div class="legend"><span><i class="me"></i>You</span><span><i class="goal"></i>Objective</span><span><i class="fire"></i>Burning</span><span class="go"><i class="goal"></i>A place you have found: click to go there</span></div>
     </div>`);
     this.bigCanvas = this.big.querySelector('canvas');
     // Conversation: a name plate, the line, and Hanumān's choices.
@@ -59,14 +59,20 @@ export class Hud {
       if (li) this.onDialogue?.(Number(li.dataset.i));
       else this.onDialogue?.('next');
     });
+    const onCanvas = (e) => { const r = this.bigCanvas.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 900, ((e.clientY - r.top) / r.height) * 900]; };
+    this.bigCanvas.addEventListener('pointermove', (e) => { this.over = onCanvas(e); });
+    this.bigCanvas.addEventListener('click', (e) => { const [x, y] = onCanvas(e), s = this.spots?.filter((q) => Math.hypot(q.x - x, q.y - y) < 26).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; if (s) this.onTravel?.(s.pl); });
     this.big.addEventListener('click', (e) => {
       const v = e.target?.dataset?.v;
       if (v === 'close' || e.target === this.big) this.onMap?.();
       else if (v) { this.bigView = v; this.bigDirty = true; }
     });
+    this.vital = h('div', 'vital', '<span>Life</span><b><i></i><u></u></b><em></em>');
+    this.foeBar = h('div', 'foebar', '<span></span><b><i></i></b>');
+    this.red = h('div', 'red');
     this.fade = h('div', 'fade');
     this.notice = h('div', 'notice');
-    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.fade, this.notice, this.big, this.dlg);
+    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.red, this.vital, this.foeBar, this.fade, this.notice, this.big, this.dlg);
     this.buildPause();
     this.buildTouch();
     this.narrQueue = [];
@@ -75,7 +81,7 @@ export class Hud {
   }
 
   // ---------------- title ----------------
-  title({ onPlay, chapters, unlocked }) {
+  title({ onPlay, chapters, mayPlay, mayRoam }) {
     const t = h('div', 'title');
     t.innerHTML = `<div class="inner">
       <h1>Sundara</h1>
@@ -90,14 +96,20 @@ export class Hud {
     this.root.appendChild(t);
     this.titleEl = t;
     const play = t.querySelector('.play');
-    play.addEventListener('click', () => onPlay(0));
+    play.addEventListener('click', () => onPlay('go'));
     const ch = t.querySelector('.chapters');
     chapters.forEach((c, i) => {
       const b = h('button', '', `${i + 1}. ${c.title}`);
-      b.disabled = i > unlocked;
+      b.disabled = !mayPlay(i);
+      if (b.disabled) b.title = 'Finish the chapter before it to open this one';
       b.addEventListener('click', () => onPlay(i));
       ch.appendChild(b);
     });
+    const roam = h('button', 'roam', 'Open world');
+    roam.disabled = !mayRoam;
+    roam.title = mayRoam ? 'Wander the whole land as you like' : 'Opens when you finish your first chapter';
+    roam.addEventListener('click', () => onPlay('roam'));
+    ch.appendChild(roam);
     return t;
   }
 
@@ -165,26 +177,40 @@ export class Hud {
 
   showNotice(html) { this.notice.innerHTML = html; this.notice.classList.toggle('show', !!html); }
 
+  /** Red at the edge of sight when he is hit. */
+  hurt(k) { this.pain = Math.min(1, (this.pain ?? 0) + k); }
+
+  fallen(on) {
+    this.fell ??= this.layer.appendChild(h('div', 'fell', '<div>Your life is spent</div><small>Back to the last checkpoint</small>'));
+    this.fell.classList.toggle('on', on);
+  }
+
+  /** A line of life over each one who has lately been struck. */
+  lives(dt, list, camera, from) {
+    const L = (this.lifeBars ??= Array.from({ length: 8 }, () => { const e = h('div', 'life', '<i></i>'); this.layer.insertBefore(e, this.vital); return e; }));
+    let k = 0;
+    for (const n of list) {
+      if (k >= L.length) break;
+      if (!(n.struck > 0) || !n.full || (n.name && this._boss) || from.distanceTo(n.pos) > 60) continue;
+      const v = (this._lv ??= new THREE.Vector3()).copy(n.pos);
+      v.y += (n.behave === 'flung' || n.behave === 'down' ? 0.8 : 2.12) * n.scale;
+      v.project(camera);
+      if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
+      const e = L[k++];
+      e.style.display = 'block';
+      e.style.opacity = Math.min(1, n.struck);
+      e.style.transform = `translate(${((v.x + 1) / 2) * innerWidth - 27}px, ${((1 - v.y) / 2) * innerHeight}px)`;
+      e.firstChild.style.width = `${Math.max(0, (n.hp / n.full) * 100)}%`;
+    }
+    for (; k < L.length; k++) if (L[k].style.display !== 'none') L[k].style.display = 'none';
+  }
+
   fadeTo(on) { this.fade.classList.toggle('on', on); }
 
   // ---------------- pause ----------------
   buildPause() {
     const p = (this.pause = h('div', 'pause'));
     p.innerHTML = `<div class="box"><h3>Paused</h3>
-      <table>
-        <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · sprint <kbd>Shift</kbd></td></tr>
-        <tr><td>Look</td><td>Move the mouse (click the scene if it is free), or drag</td></tr>
-        <tr><td>Jump · Vāyu's dash</td><td><kbd>Space</kbd> (again in mid-air to dash to a roof)</td></tr>
-        <tr><td>Great leap</td><td>Hold <kbd>Space</kbd> standing still, release</td></tr>
-        <tr><td>Tail swing</td><td>Hold <kbd>E</kbd> or right mouse; let go on the upswing</td></tr>
-        <tr><td>Dive</td><td><kbd>Q</kbd></td></tr>
-        <tr><td>Fly (once unlocked)</td><td><kbd>Shift</kbd> + <kbd>Space</kbd> in the air; steer with the view</td></tr>
-        <tr><td>Mace · interact</td><td><kbd>F</kbd> or left mouse</td></tr>
-        <tr><td>Change size</td><td><kbd>X</kbd></td></tr>
-        <tr><td>Face the objective</td><td><kbd>T</kbd></td></tr>
-        <tr><td>Map</td><td><kbd>M</kbd> or <kbd>Tab</kbd></td></tr>
-        <tr><td>Restart chapter</td><td><kbd>R</kbd></td></tr>
-      </table>
       <div class="row">
         <button data-a="resume">Resume</button>
         <button data-a="map">Map</button>
@@ -193,9 +219,30 @@ export class Hud {
         <button data-a="quality">Quality: high</button>
         <button data-a="sens">Look speed: 1×</button>
         <button data-a="invert">Look: normal</button>
+        <button data-a="blood">Blood: on</button>
         <button data-a="restart">Restart chapter</button>
-        <button data-a="title">Chapters</button>
-      </div></div>`;
+        <button data-a="title">Title screen</button>
+      </div>
+      <div class="go"><button data-a="prev">◂ Previous chapter</button><button data-a="roam">Open world</button><button data-a="next">Next chapter ▸</button></div>
+      <div class="hours">Wait until <button data-a="hour" data-h="dawn">dawn</button><button data-a="hour" data-h="noon">noon</button><button data-a="hour" data-h="dusk">dusk</button><button data-a="hour" data-h="night">night</button></div>
+      <ol class="list"></ol>
+      <h4>Controls</h4>
+      <table>
+        <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> · sprint <kbd>Shift</kbd></td></tr>
+        <tr><td>Look</td><td>Move the mouse (click the scene if it is free), or drag</td></tr>
+        <tr><td>Jump · Vāyu's dash</td><td><kbd>Space</kbd> (again in mid-air to dash to a roof)</td></tr>
+        <tr><td>Great leap</td><td>Hold <kbd>Space</kbd> standing still, release</td></tr>
+        <tr><td>Tail swing</td><td>Hold <kbd>E</kbd> or right mouse; let go on the upswing</td></tr>
+        <tr><td>Dive</td><td><kbd>Q</kbd></td></tr>
+        <tr><td>Fly (once unlocked)</td><td><kbd>Shift</kbd> + <kbd>Space</kbd> in the air; steer with the view</td></tr>
+        <tr><td>Mace · interact</td><td><kbd>F</kbd> or left mouse; three blows in a row end in a smash; from the air he drops on them</td></tr>
+        <tr><td>Dodge</td><td><kbd>Q</kbd> on the ground, with a direction</td></tr>
+        <tr><td>Change size</td><td><kbd>X</kbd></td></tr>
+        <tr><td>Face the objective</td><td><kbd>T</kbd></td></tr>
+        <tr><td>Map</td><td><kbd>M</kbd> or <kbd>Tab</kbd></td></tr>
+        <tr><td>Restart chapter</td><td><kbd>R</kbd></td></tr>
+      </table>
+      </div>`;
     this.layer.appendChild(p);
     p.addEventListener('click', (e) => {
       const a = e.target?.dataset?.a;
@@ -203,11 +250,41 @@ export class Hud {
     });
   }
 
+  /** What now? shown when a chapter ends. o: { title, end, next }, or null to close. */
+  showDone(o, pick) {
+    this.donePanel ??= (() => {
+      const d = this.layer.appendChild(h('div', 'done'));
+      d.addEventListener('click', (e) => { const a = e.target?.dataset?.a; if (a) this.onDone?.(a); });
+      addEventListener('keydown', (e) => { if (this.onDone && (e.code === 'Enter' || e.code === 'Space') && !e.repeat && performance.now() - this.doneAt > 600) { e.preventDefault(); e.stopPropagation(); this.onDone(this.doneFirst); } }, true);
+      return d;
+    })();
+    this.onDone = o ? pick : null;
+    this.donePanel.classList.toggle('show', !!o);
+    if (!o) return;
+    this.doneAt = performance.now();
+    this.doneFirst = o.next ? 'next' : 'roam';
+    this.donePanel.innerHTML = `<div class="box"><small>Chapter complete</small><h3>${o.title}</h3>${o.end ? `<p>${o.end}</p>` : ''}
+      <button class="main" data-a="${this.doneFirst}">${o.next ? `Go on · ${o.next}` : 'Wander the open world'}</button>
+      <div class="row">${o.next ? '<button data-a="roam">Stay and explore the open world</button>' : ''}<button data-a="again">Play this chapter again</button></div></div>`;
+  }
+
+  /** The chapters, to go to any that is open. */
+  listChapters({ index, chapters, mayPlay, mayRoam }) {
+    const P = this.pause, q = (a) => P.querySelector(`[data-a=${a}]`), at = index < 0 ? chapters.findIndex((c) => c.id === 'mahendra') : index;
+    q('prev').disabled = !mayPlay(at - 1); q('next').disabled = !mayPlay(at + 1); q('roam').disabled = !mayRoam || index < 0;
+    q('roam').title = mayRoam ? '' : 'Opens when you finish your first chapter';
+    q('restart').textContent = index < 0 ? 'Back to a known place' : 'Restart chapter';
+    P.querySelector('.hours').style.display = index < 0 ? '' : 'none';
+    P.querySelector('.list').innerHTML = chapters.map((c, i) => `<li><button data-a="chapter" data-i="${i}" ${mayPlay(i) ? '' : 'disabled title="Finish the chapter before it to open this one"'} class="${i === index ? 'on' : ''}"><i>${i + 1}</i>${c.title}</button></li>`).join('');
+  }
+
   showPause(v, state) {
     this.pause.classList.toggle('show', v);
+    if (state?.chapters) this.listChapters(state);
     if (state) {
       this.pause.querySelector('[data-a=sound]').textContent = `Sound: ${state.sound ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=music]').textContent = `Music: ${state.music ? 'on' : 'off'}`;
+      this.pause.querySelector('[data-a=blood]').textContent = `Blood: ${state.blood ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=quality]').textContent = `Quality: ${state.quality}`;
       if (state.sens != null) this.pause.querySelector('[data-a=sens]').textContent = `Look speed: ${state.sens}×`;
       if (state.invertY != null) this.pause.querySelector('[data-a=invert]').textContent = `Look: ${state.invertY ? 'inverted' : 'normal'}`;
@@ -250,6 +327,17 @@ export class Hud {
         this.narrT = 0;
       }
     }
+    // His strength, while it is less than whole or there is a fight; and that
+    // of whoever stands against him by name.
+    this.vital.classList.toggle('on', s.fight || s.health < 0.995);
+    const life = Math.round(s.health * 100);
+    if (life !== this._life) { this._life = life; const i = this.vital.querySelector('i'); i.style.width = this.vital.querySelector('u').style.width = `${life}%`; i.classList.toggle('low', life < 30); this.vital.querySelector('em').textContent = life; }
+    this._boss = !!s.boss;
+    this.foeBar.classList.toggle('on', !!s.boss);
+    if (s.boss) { this.foeBar.querySelector('span').textContent = s.boss.name; this.foeBar.querySelector('i').style.width = `${Math.max(0, s.boss.k * 100)}%`; }
+    this.pain = Math.max(0, (this.pain ?? 0) - dt * 1.7);
+    const red = Math.max(this.pain, s.health < 0.3 ? 0.35 : 0);
+    if (red !== this._red) { this._red = red; this.red.style.opacity = red; }
     // Leap charge ring.
     const arc = this.ring.querySelector('.arc');
     this.ring.classList.toggle('on', s.charge > 0.02);
@@ -330,8 +418,9 @@ export class Hud {
     const [gx, gz] = toPx(GROVE.x, GROVE.z);
     g.beginPath(); g.arc(gx, gz, (GROVE.r / span) * S, 0, Math.PI * 2); g.fill();
     this.mapLayers = [world2, lanka];
-    // The full map's crossing view: the sea from Mahendra to Laṅkā.
-    this.crossing = paint(420, 0, -1700, 6400, false);
+    // The full map's wide view: from the snows and Ayodhyā to Laṅkā.
+    this.crossing = paint(560, 0, -1950, 8800, false);
+    this.setu = world.setu;
     this.mapBase = true;
   }
 
@@ -423,7 +512,7 @@ export class Hud {
   }
 
   /** North-up full map: the island or the whole crossing, labelled. */
-  drawBigMap(playerPos, heading, target, burning) {
+  drawBigMap(playerPos, heading, target, burning, wander = null) {
     if (!this.mapBase || !this.big.classList.contains('show')) return;
     for (const b of this.big.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.v === this.bigView);
     const L = this.bigView === 'lanka' ? this.mapLayers[1] : this.crossing;
@@ -452,12 +541,31 @@ export class Hud {
       label(ARISTA.x, ARISTA.z + 8, 'Ariṣṭa');
     } else {
       label(MAHENDRA.x, MAHENDRA.z + 8, 'Mount Mahendra', true);
+      label(PAMPA.x + 40, PAMPA.z + 240, 'Pampā');
+      label(RISHYAMUKA.x - 330, RISHYAMUKA.z + 60, 'Ṛṣyamūka');
+      label(KISHKINDHA.x, KISHKINDHA.z + 8, 'Kiṣkindhā', true);
+      label(AYODHYA.x, AYODHYA.z + 8, 'Ayodhyā', true);
+      label(OSHADHI.x, OSHADHI.z + 60, 'The snows');
+      if (this.setu?.laid) { const [ax, ay] = P(SETU.x0, SETU.z0), [bx, by] = P(SETU.x1, SETU.z1); g.strokeStyle = '#e8d2a0'; g.lineWidth = 5; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
       label(MAINAKA.x + 260, MAINAKA.z + 8, 'Maināka');
       label(SURASA.x - 260, SURASA.z + 8, 'Surasā');
       label(SIMHIKA.x + 260, SIMHIKA.z + 8, 'Siṁhikā');
       label(LANKA.x, LANKA.z + 8, 'Laṅkā', true);
       label(ARISTA.x - 300, ARISTA.z + 8, 'Ariṣṭa');
     }
+    // The open world: places found, and those not found yet; click one to go there.
+    this.spots = [];
+    this.big.querySelector('.legend .go').style.display = wander ? '' : 'none';
+    if (wander) for (const pl of wander.places) {
+      const [x, y] = P(pl.at.x, pl.at.z), had = wander.journal.found.includes(pl.id);
+      if (x < 0 || y < 0 || x > C || y > C) continue;
+      g.beginPath(); g.arc(x, y, had ? 10 : 7, 0, Math.PI * 2);
+      g.fillStyle = had ? '#ffcf6a' : '#ffffff30'; g.strokeStyle = had ? '#3a1a10' : '#ffffff70'; g.lineWidth = 2.5; g.fill(); g.stroke();
+      if (had) this.spots.push({ x, y, pl });
+    }
+    const over = this.over && this.spots.find((q) => Math.hypot(q.x - this.over[0], q.y - this.over[1]) < 24);
+    this.bigCanvas.style.cursor = over ? 'pointer' : '';
+    if (over) { const [x, z] = [over.pl.at.x, over.pl.at.z]; label(x, z - 22 / k, over.pl.name, true); }
     if (burning) {
       g.fillStyle = '#ff6a20';
       for (const r of burning) { const [x, y] = P(r.x, r.z); g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill(); }

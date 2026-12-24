@@ -7,8 +7,7 @@
 // strings come in as he runs and swings, all falls back when people talk, and
 // each chapter hands over to the next at a bar line.
 
-const SR = 44100;
-const SA = 138.59; // C#3: every rāga here stands on the same Sa
+import { SA } from './synth.js';
 
 // Sargam to ratios (just intonation). Lower case is the flat form, M the sharp fourth.
 const NOTE = { S: 1, r: 16 / 15, R: 9 / 8, g: 6 / 5, G: 5 / 4, m: 4 / 3, M: 45 / 32, P: 3 / 2, d: 8 / 5, D: 5 / 3, n: 9 / 5, N: 15 / 8 };
@@ -95,44 +94,6 @@ const GROOVES = {
 
 let seed = 90210;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-const noise = () => rnd() * 2 - 1;
-
-function render(ctx, sec, fn) {
-  const n = Math.floor(sec * SR), b = ctx.createBuffer(1, n, SR), d = b.getChannelData(0);
-  fn(d, n);
-  let peak = 1e-6;
-  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
-  for (let i = 0; i < n; i++) d[i] *= (0.9 / peak) * Math.min(1, (n - i) / 900);
-  return b;
-}
-
-/** A plucked string: a loop of noise that softens as it rings. bright 0..1, buzz the bridge's rattle. */
-function string(d, n, f, ring, bright, buzz) {
-  const period = SR / f, len = Math.floor(period), frac = period - len;
-  const line = new Float32Array(len + 2);
-  let lp = 0;
-  for (let i = 0; i < line.length; i++) { lp += (noise() - lp) * (0.25 + 0.75 * bright); line[i] = lp; }
-  const keep = Math.pow(0.001, 1 / (f * ring));
-  let at = 0, prev = 0, hold = 0;
-  for (let i = 0; i < n; i++) {
-    const a = line[at], b = line[(at + 1) % (len + 1)], s = a + (b - a) * frac;
-    const soft = s * (0.5 + 0.5 * bright) + prev * (0.5 - 0.5 * bright);
-    prev = s;
-    line[at] = soft * keep;
-    at = (at + 1) % (len + 1);
-    const t = i / SR, y = buzz ? Math.tanh(s * (1 + buzz * 7 * Math.exp(-t * 0.8))) : s;
-    hold += (y - hold) * (0.35 + 0.6 * bright);
-    d[i] += hold * Math.min(1, i / 40);
-  }
-}
-
-const DRUMS = {
-  D: (t, w) => Math.sin(w * (72 + 58 * Math.exp(-t * 10)) * t) * Math.exp(-t * 6) + 0.45 * (Math.sin(w * 277 * t) + 0.5 * Math.sin(w * 556 * t)) * Math.exp(-t * 9) + noise() * Math.exp(-t * 110) * 0.35,
-  G: (t, w) => Math.sin(w * (66 + 70 * Math.exp(-t * 8)) * t) * Math.exp(-t * 5.5) + noise() * Math.exp(-t * 120) * 0.15,
-  N: (t, w) => (Math.sin(w * 277 * t) * 0.6 + 0.6 * Math.sin(w * 556 * t) + 0.35 * Math.sin(w * 833 * t)) * Math.exp(-t * 16) + noise() * Math.exp(-t * 130) * 0.5,
-  T: (t, w) => (Math.sin(w * 277 * t) + 0.5 * Math.sin(w * 415 * t) + 0.25 * Math.sin(w * 556 * t)) * Math.exp(-t * 6) + noise() * Math.exp(-t * 160) * 0.2,
-  k: (t) => noise() * Math.exp(-t * 55),
-};
 
 export class Score {
   constructor(ctx, out, hall) {
@@ -152,26 +113,14 @@ export class Score {
     this.on = true;
   }
 
-  /** Make the instruments, a few at a time so the game does not stall. */
-  async build() {
-    const { ctx } = this, rest = () => new Promise((r) => setTimeout(r, 0)), w = 2 * Math.PI;
-    const S = (this.s = { sitar: [], santur: [], tanpura: [], drum: {} });
-    for (const f of [SA, SA * 2, SA * 4]) {
-      S.sitar.push([f, render(ctx, 2.6, (d, n) => { string(d, n, f, 2.6, 0.92, 0.5); string(d, n, f * 1.003, 2.2, 0.9, 0.3); })]);
-      await rest();
-      S.santur.push([f, render(ctx, 2.2, (d, n) => { string(d, n, f, 2.4, 0.97, 0); string(d, n, f * 1.004, 2.2, 0.97, 0); string(d, n, f * 0.997, 2, 0.97, 0); })]);
-      await rest();
-    }
-    for (const f of [SA * 0.75, SA, SA / 2]) { S.tanpura.push(render(ctx, 5, (d, n) => { string(d, n, f, 7, 0.9, 0.9); })); await rest(); }
-    for (const [k, fn] of Object.entries(DRUMS)) S.drum[k] = render(ctx, 0.7, (d, n) => { for (let i = 0; i < n; i++) d[i] = fn(i / SR, w); });
-    // The nagāra: a great kettledrum, felt as much as heard.
-    S.drum.O = render(ctx, 1.6, (d, n) => {
-      let lp = 0;
-      for (let i = 0; i < n; i++) { const t = i / SR; lp += (noise() - lp) * 0.12; d[i] = Math.sin(w * (52 + 46 * Math.exp(-t * 14)) * t) * Math.exp(-t * 3.4) + 0.4 * Math.sin(w * 121 * t) * Math.exp(-t * 7) + lp * 1.4 * Math.exp(-t * 26); }
-    });
-    // Manjīrā: small cymbals.
-    S.drum.x = render(ctx, 0.9, (d, n) => { for (let i = 0; i < n; i++) { const t = i / SR; d[i] = ([2637, 3951, 5290, 7012, 8810].reduce((a, f, k) => a + Math.sin(w * f * t + k) / (1 + k * 0.5), 0) + noise() * 0.4) * Math.exp(-t * 9); } });
-    S.breath = render(ctx, 2, (d, n) => { for (let i = 0; i < n; i++) d[i] = noise(); });
+  /** Take up the instruments: buf(name) gives each sound as a buffer. */
+  build(buf) {
+    const { ctx } = this;
+    const S = (this.s = { drum: {}, breath: buf('breath') });
+    S.sitar = [0, 1, 2].map((i) => [SA * 2 ** i, buf(`sitar${i}`)]);
+    S.santur = [0, 1, 2].map((i) => [SA * 2 ** i, buf(`santur${i}`)]);
+    S.tanpura = [0, 1, 2].map((i) => buf(`tanpura${i}`));
+    for (const k of 'DGNTkOx') S.drum[k] = buf(`drum${k}`);
     const wave = (h) => ctx.createPeriodicWave(new Float32Array(h.length + 1), new Float32Array([0, ...h]));
     this.waves = {
       flute: wave([1, 0.32, 0.12, 0.05, 0.02]),

@@ -1,0 +1,442 @@
+// Fighting. A blow is a swing with a wind-up, a path and a recovery: it lands
+// on whoever the head of the mace meets along that path, when it meets them,
+// and drives them the way it was moving. Those who are struck reel, bleed,
+// lose their guard or their footing; those who are not come round, watch for
+// an opening and thrust.
+
+import * as THREE from 'three';
+import { clamp, damp, angleDelta, smoothstep } from '../core/math.js';
+
+const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _f = new THREE.Vector3();
+
+// Where the weapon points through a blow, turned from straight ahead (to his
+// left is positive) and raised from level. `hit`: the part of the blow that
+// counts, `len` seconds, `harm`, and whether it throws them down.
+export const BLOWS = {
+  cut: { len: 0.46, hit: [0.30, 0.56], from: [-2.0, 0.35], to: [1.5, -0.25], harm: 1, push: 4.2 },
+  back: { len: 0.44, hit: [0.28, 0.54], from: [1.9, 0.15], to: [-1.6, 0.05], harm: 1, push: 4.6 },
+  smash: { len: 0.66, hit: [0.42, 0.60], from: [-0.15, 2.5], to: [0.05, -0.75], harm: 2.4, push: 7, heavy: true },
+  thrust: { len: 1.0, hit: [0.48, 0.62], from: [-0.25, 0.1], to: [0, -0.02], harm: 11, push: 5, stab: true },
+  swipe: { len: 0.95, hit: [0.44, 0.62], from: [-1.9, 0.5], to: [1.2, -0.2], harm: 11, push: 7 },
+  hammer: { len: 1.35, hit: [0.55, 0.66], from: [-0.2, 2.5], to: [0, -0.7], harm: 16, push: 9 },
+};
+
+/** Where in its path a blow is at u (0..1): slow back, fast through, then eased. */
+export function sweep(B, u, lag = 0) {
+  const a = B.hit[0], b = B.hit[1];
+  u = clamp(u - lag, 0, 1);
+  if (u < a) return 0;
+  if (u > b) return 1;
+  const t = (u - a) / (b - a);
+  return t * t * (3 - 2 * t);
+}
+
+// Where a blow lands, by its path: a cut takes what is at arm's height on one
+// side, a smash the head and shoulders, a thrust the trunk. [part, chance]
+const PLACES = {
+  smash: [['head', 5], ['arm', 2], ['chest', 1]],
+  hammer: [['head', 5], ['arm', 3]],
+  thrust: [['belly', 4], ['chest', 3], ['leg', 2], ['arm', 2]],
+  other: [['arm', 3], ['chest', 3], ['belly', 3], ['head', 2], ['leg', 2]],
+};
+function place(kind) {
+  const L = PLACES[kind] ?? PLACES.other;
+  let r = Math.random() * L.reduce((a, p) => a + p[1], 0);
+  for (const [p, w] of L) if ((r -= w) < 0) return p;
+  return L[0][0];
+}
+
+/** The place struck on a figure facing yaw by a blow driving along dir. */
+function struck(char, kind, yaw, dir, s, out) {
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), ahead = dir.x * fx + dir.z * fz, right = -dir.x * fz + dir.z * fx;
+  const part = ahead > 0.6 && kind !== 'smash' && kind !== 'hammer' ? 'back' : place(kind);
+  const side = Math.abs(right) < 0.15 ? (Math.random() < 0.5 ? 'Left' : 'Right') : right > 0 ? 'Left' : 'Right';
+  char.pain.spot(part, side, _f.set(fx, 0, fz), s, out);
+  return { part, side };
+}
+
+export class Combat {
+  constructor(g, blood) {
+    this.g = g;
+    this.blood = blood;
+    this.max = 100;
+    this.health = 100;
+    this.calm = 9; // seconds since he was last hurt or struck someone
+    this.dodge = 0;
+    this.slow = 0; // the world holds its breath on a heavy blow
+    this.seen = null;
+    this.felled = 0;
+    this.boss = null;
+  }
+
+  reset() { this.dead = 0; const c = this.g.hero.char; if (c?.ragdoll) { c.ragdoll = null; c.rising = null; }
+    this.health = this.max; this.calm = 9; this.boss = null; this.slow = 0; this.blood.clear(); this.g.hero.char?.heal?.(); }
+
+  /** Whoever is standing and means him harm. */
+  foes() { return this.g.cast.list.filter((n) => n.behave === 'chase' && n.hp > 0); }
+
+  /** Choose whom the next blow is meant for, before he moves. */
+  aim(move, yaw) {
+    const m = this.g.m;
+    let fx = Math.sin(m.heading), fz = Math.cos(m.heading);
+    if (Math.hypot(move.x, move.y) > 0.3) {
+      // Pushing the stick at someone picks them out.
+      fx = -Math.sin(yaw) * move.y + Math.cos(yaw) * move.x; fz = -Math.cos(yaw) * move.y - Math.sin(yaw) * move.x;
+      const l = Math.hypot(fx, fz); fx /= l; fz /= l;
+    }
+    let best = null, s = 1e9;
+    for (const n of this.g.cast.list) {
+      if (!this.mayHit(n)) continue;
+      const dx = n.pos.x - m.pos.x, dz = n.pos.z - m.pos.z, d = Math.hypot(dx, dz);
+      if (d > 5.5 * m.size + n.scale || Math.abs(n.pos.y - m.pos.y) > 3 * m.size) continue;
+      const c = (dx * fx + dz * fz) / Math.max(d, 0.01);
+      const q = d * (1.7 - c);
+      if (q < s) { s = q; best = n; }
+    }
+    m.foe = best ? { x: best.pos.x, y: best.pos.y + 1.15 * best.scale, z: best.pos.z, r: 0.35 * best.scale } : null;
+    return best;
+  }
+
+  mayHit(n) { return (n.kind === 'guard' || n.kind === 'rakshasi') && n.hp > 0 && !n.peace && n.behave !== 'flung' && n.behave !== 'down' && n.behave !== 'ride'; }
+
+  update(dt) {
+    const g = this.g, m = g.m;
+    this.calm += dt;
+    this.dodge = Math.max(0, this.dodge - dt);
+    if (g.ev.dodge) this.dodge = 0.34;
+    if (g.hero.char) g.hero.char.pain.worn = smoothstep(0.55, 0.12, this.health / this.max);
+    if (this.dead > 0) return this.dying(dt);
+    // Wounds close once he is out of reach of them for a while.
+    if (this.calm > 5 && this.health < this.max && !this.foes().some((n) => n.pos.distanceTo(m.pos) < 14 * m.size)) this.health = Math.min(this.max, this.health + 7 * dt);
+    // His blow, along its path.
+    const b = m.blow;
+    if (b) {
+      const B = BLOWS[b.kind], u = b.t / b.len, now = sweep(B, u);
+      const was = b.was ?? 0;
+      if (now > was) this.reach(b, B, was, now);
+      b.was = now;
+    }
+    // Dropping among them from a height, he lands like a boulder.
+    if ((g.ev.slam || 0) > 0 || (g.ev.land || 0) > 0.75) this.shock(m.pos, Math.max(g.ev.slam || 0, g.ev.land || 0));
+    // Bodies do not pass through one another.
+    for (const n of g.cast.list) {
+      if (n.behave === 'flung' || n.behave === 'down' || n.behave === 'ride' || n.masks) continue;
+      const dx = m.pos.x - n.pos.x, dz = m.pos.z - n.pos.z, d = Math.hypot(dx, dz) || 1e-3, r = 0.30 * m.size + 0.30 * n.scale;
+      if (d < r && Math.abs(m.pos.y - n.pos.y) < 1.7 * Math.max(n.scale, m.size) && m.mode === 'ground') {
+        const k = (r - d) / d;
+        // The heavier gives less way.
+        const w = n.behave === 'chase' ? n.scale / (n.scale + m.size) : 1;
+        m.pos.x += dx * k * w; m.pos.z += dz * k * w;
+        n.pos.x -= dx * k * (1 - w); n.pos.z -= dz * k * (1 - w);
+      }
+    }
+    this.crowd(dt);
+    this.blood.update(dt);
+  }
+
+  /** Whom his weapon passes through between two points of its path. */
+  reach(b, B, was, now) {
+    const g = this.g, m = g.m, arm = (B.heavy ? 1.75 : 1.65) * m.size;
+    const at = (k) => B.from[0] + (B.to[0] - B.from[0]) * k;
+    for (const n of g.cast.list) {
+      if (!this.mayHit(n) || b.hit.has(n)) continue;
+      const dx = n.pos.x - m.pos.x, dz = n.pos.z - m.pos.z, d = Math.hypot(dx, dz), wide = 0.36 * n.scale + 0.22 * m.size;
+      if (d > arm + wide || n.pos.y > m.pos.y + 2 * m.size || n.pos.y + 1.8 * n.scale < m.pos.y - 0.2) continue;
+      const a = angleDelta(m.heading, Math.atan2(dx, dz)), half = Math.asin(clamp(wide / Math.max(d, wide), 0, 1));
+      if (B.heavy ? Math.abs(a) > half + 0.25 || now < 0.55 : a + half < Math.min(at(was), at(now)) || a - half > Math.max(at(was), at(now))) continue;
+      if (d > 1 && g.world.collider.raycast(m.pos.x, m.pos.y + 1.2 * m.size, m.pos.z, dx / d, 0, dz / d, d - 0.3)) continue;
+      b.hit.add(n);
+      const side = Math.sign(B.to[0] - B.from[0]);
+      // The way the mace was moving, and away from him.
+      const ox = dx / Math.max(d, 0.01), oz = dz / Math.max(d, 0.01);
+      _d.set(ox, 0, oz);
+      if (!B.heavy) _d.multiplyScalar(0.75).add(_v.set(oz * side, 0, -ox * side).multiplyScalar(0.8)).normalize();
+      this.strike(n, B, _d, m.size);
+    }
+    // A wall in the way rings and throws dust.
+    if (!b.rang && now > 0.4) {
+      const h = m.heading + at(now), dx = Math.sin(h), dz = Math.cos(h), y = m.pos.y + (B.heavy ? 0.5 : 1.15) * m.size;
+      const hit = g.world.collider.raycast(m.pos.x, y, m.pos.z, dx, 0, dz, arm);
+      if (hit) {
+        b.rang = true;
+        const t = hit.t ?? hit;
+        _p.set(m.pos.x + dx * t, y, m.pos.z + dz * t);
+        g.fx.burst('spark', _p, 9, 6, 0.28, 0.09 * m.size, 1);
+        for (let i = 0; i < 6; i++) g.fx.spawn('smoke', _p.x, _p.y, _p.z, (Math.random() - 0.5) * 2 - dx, Math.random(), (Math.random() - 0.5) * 2 - dz, 0.7, 0.25 * m.size, 1.4);
+        g.audio.play('clang', 0.5, 0.7 + Math.random() * 0.2);
+        g.cam.shake = Math.max(g.cam.shake ?? 0, 0.25);
+      }
+    }
+  }
+
+  /** The blow lands on n, driving along dir. */
+  strike(n, B, dir, size = 1, kind = B.heavy ? 'smash' : 'cut') {
+    const g = this.g, f = this.mind(n);
+    this.calm = Math.min(this.calm, 3);
+    const heavy = !!B.heavy, tough = n.scale / size;
+    // A raised shaft turns a light blow, if he meets it face to face.
+    const facing = Math.sin(n.yaw) * -dir.x + Math.cos(n.yaw) * -dir.z;
+    const at = struck(n.char, kind, n.yaw, dir, n.scale, _p);
+    _p.addScaledVector(dir, -0.04 * n.scale);
+    if (n.behave !== 'chase') { n.behave = 'chase'; f.state = 'stagger'; f.t = 0.5; }
+    if (f.state === 'guard' && facing > 0.1 && !heavy) {
+      f.t = 0.35;
+      n.push.addScaledVector(dir, B.push * 0.5 / tough);
+      n.char.reel.hit(dir, 0.35);
+      g.fx.burst('spark', _p, 16, 7, 0.3, 0.1, 1);
+      g.audio.play('clang', 0.8, 0.95 + Math.random() * 0.2);
+      this.slow = 0.05;
+      return;
+    }
+    n.full ??= n.hp;
+    n.hp -= B.harm;
+    n.struck = 5; // his life is shown for a while
+    const k = heavy ? 1 : 0.45, dead = n.hp <= 0;
+    n.char.reel.hit(dir, heavy ? 1.3 : 0.8);
+    const left = Math.max(0, n.hp / n.full), P = n.char.pain;
+    P.hit(at.part, at.side, dir, (heavy ? 1.1 : 0.8) / Math.sqrt(Math.max(1, tough * 0.8)));
+    P.worn = smoothstep(0.75, 0.15, left);
+    if (!n.gentle) {
+      this.blood.spray(_p, dir, dead ? Math.max(k, 0.8) : k, Math.sqrt(n.scale));
+      n.char.wound(_p, dir, heavy ? 0.17 : 0.11);
+    } else g.fx.burst('spark', _p, 8, 5, 0.3, 0.12, 1);
+    g.audio.play('hit', heavy ? 1 : 0.8, (heavy ? 0.72 : 0.95) + Math.random() * 0.16);
+    if (dead || heavy || left < 0.45) g.audio.play('cry', dead ? 0.75 : 0.5, (n.kind === 'rakshasi' ? 1.55 : 0.92) / Math.sqrt(n.scale) + Math.random() * 0.22);
+    else g.audio.play('grunt', dead ? 0.7 : 0.45, (n.kind === 'rakshasi' ? 1.7 : 0.95) / Math.sqrt(n.scale) + Math.random() * 0.2);
+    this.slow = dead || heavy ? 0.11 : 0.055;
+    g.cam.shake = Math.max(g.cam.shake ?? 0, heavy ? 0.5 : 0.22);
+    g.input.rumble(heavy ? 0.9 : 0.5, heavy ? 130 : 70);
+    // Thrown down by a crushing blow or the last one; else he staggers back.
+    if (dead || (heavy && n.scale < 1.7 * size)) {
+      const v = B.push * (dead ? 1.15 : 0.9) / Math.sqrt(tough);
+      n.fling(_v.copy(dir).multiplyScalar(v).setY(heavy ? 2.6 : 2.0), _p);
+      n.char.ragdoll.hurt = { ...at, t: dead ? 1.6 : 9 }; // writhes until he gets up, or is still
+      f.state = 'stagger'; f.t = 0.6;
+      if (dead) { this.felled++; n.bled = 0; }
+    } else if (!heavy && f.state === 'attack' && Math.random() < (tough > 1.35 ? 0.75 : f.blow && f.blow.t / f.blow.len > 0.30 ? 0.5 : 0.1)) {
+      n.push.addScaledVector(dir, 0.4 * B.push / tough); // too big, or too far into his own blow, to be stopped by that
+    } else {
+      n.push.addScaledVector(dir, B.push / tough);
+      f.state = 'stagger';
+      f.beaten = (f.beaten ?? 0) + 1;
+      // Hurt, he is slow to come back: the worse, the longer.
+      f.t = heavy ? 1.0 : n.scale > 1.5 * size ? 0.24 : 0.42 + 0.45 * (1 - left) + (at.part === 'belly' || at.part === 'leg' ? 0.2 : 0);
+      f.blow = null;
+    }
+  }
+
+  /** A landing or a stamp that throws back all who stand near. */
+  shock(p, k) {
+    const g = this.g, r = (2.6 + 2.4 * k) * g.m.size;
+    let any = false;
+    for (const n of g.cast.list) {
+      if (!this.mayHit(n)) continue;
+      _d.subVectors(n.pos, p).setY(0);
+      const d = _d.length();
+      if (d > r || Math.abs(n.pos.y - p.y) > 2 * g.m.size) continue;
+      any = true;
+      this.strike(n, { heavy: true, harm: 2.4 * (1.2 - d / r), push: 7 * (1.3 - d / r) }, _d.normalize().clone(), g.m.size);
+    }
+    if (any || g.ev.slam) for (let i = 0; i < 26; i++) {
+      const a = Math.random() * 6.28, v = 4 + 5 * Math.random();
+      g.fx.spawn('smoke', p.x + Math.cos(a) * 0.6, p.y + 0.15, p.z + Math.sin(a) * 0.6, Math.cos(a) * v, 0.4, Math.sin(a) * v, 0.9, 0.5 * g.m.size, 2);
+    }
+  }
+
+  /** What a fighter means to do. */
+  mind(n) {
+    if (!n.mind) n.mind = { state: 'close', t: 0, cool: 0.6 + Math.random() * 1.2, side: Math.random() < 0.5 ? -1 : 1, blow: null };
+    return n.mind;
+  }
+
+  /** One fighter's turn. steer(target, speed) walks him there. Returns his gait. */
+  think(n, dt, ctx, steer) {
+    const g = this.g, m = g.m, f = this.mind(n), P = ctx.player;
+    const dx = P.x - n.pos.x, dz = P.z - n.pos.z, d = Math.hypot(dx, dz), want = Math.atan2(dx, dz);
+    const reach = 1.55 * n.scale + 0.35 * m.size, ring = reach + 1.5 * Math.max(1, n.scale * 0.8);
+    const face = (k) => { n.yaw += angleDelta(n.yaw, want) * Math.min(1, dt * k); };
+    f.t -= dt; f.cool -= dt;
+    let sp = 0;
+    const go = (a, v) => { // step without turning away from him
+      n.pos.x += Math.sin(a) * v * dt; n.pos.z += Math.cos(a) * v * dt; sp = v;
+    };
+    const lost = Math.abs(P.y - n.pos.y) > 4 * n.scale + 2;
+    if (ctx.talking || g.failing || this.dead > 0) { f.blow = null; f.state = 'close'; face(4); return 0; }
+    switch (f.state) {
+      case 'close':
+        if (d > ring) { const s = steer(P, n.speed * (1 - 0.45 * n.char.pain.limp)); sp = s > ring ? n.speed * (1 - 0.45 * n.char.pain.limp) : 0; } else { f.state = 'circle'; f.t = 0.5; }
+        break;
+      case 'circle': {
+        face(7);
+        if (d > ring * 1.6) { f.state = 'close'; break; }
+        if (f.t < 0) { f.t = 0.7 + Math.random() * 1.3; if (Math.random() < 0.4) f.side *= -1; }
+        // Round him sideways, keeping the length of a spear between them.
+        go(want + f.side * 1.57, 1.15);
+        const off = d - ring * 0.92;
+        if (Math.abs(off) > 0.15) { n.pos.x += Math.sin(want) * clamp(off, -1, 1) * 1.8 * dt; n.pos.z += Math.cos(want) * clamp(off, -1, 1) * 1.8 * dt; }
+        const b = m.blow;
+        if (b && !f.saw && d < ring * 1.1) {
+          f.saw = b;
+          const seesIt = Math.abs(angleDelta(m.heading, Math.atan2(-dx, -dz))) < 1.1;
+          if (seesIt && Math.random() < (n.skill ?? 0.3)) { f.state = 'guard'; f.t = 0.75; break; }
+        }
+        if (!b) f.saw = null;
+        if (f.cool < 0 && !lost && this.turns() < (this.at ?? 2)) {
+          f.state = 'attack';
+          f.kind = n.kind === 'rakshasi' ? 'swipe' : n.big && Math.random() < 0.5 ? 'hammer' : 'thrust';
+          f.blow = { kind: f.kind, t: 0, len: BLOWS[f.kind].len * (n.haste ?? 1), done: false };
+          if (Math.random() < 0.35) g.audio.play('grunt', 0.35, 1.15 / Math.sqrt(n.scale));
+        }
+        break;
+      }
+      case 'attack': {
+        const b = f.blow, B = BLOWS[b.kind];
+        b.t += dt;
+        const u = b.t / b.len;
+        if (u < B.hit[0]) { face(6); if (d > reach * 0.9) go(want, Math.min(4.6, (d - reach * 0.85) * 5)); } // comes on as he draws back
+        else if (u < B.hit[1]) { go(n.yaw, 3.2 * n.scale * (d > reach * 0.62 ? 1 : 0)); sp = Math.min(sp, 2); }
+        if (!b.done && u > (B.hit[0] + B.hit[1]) / 2) {
+          b.done = true;
+          const a = Math.abs(angleDelta(n.yaw, want));
+          if (d < reach * 1.12 + 0.2 && a < (B.stab ? 0.42 : 0.9) && !lost) {
+            this.hurt(B.harm * (n.might ?? 1), _d.set(dx / d, 0, dz / d), B, n);
+          } else g.audio.play('whip', 0.25, 0.9);
+        }
+        if (u >= 1) { f.blow = null; f.state = 'circle'; f.t = 0.6; f.cool = (0.6 + Math.random() * 1.1) * (n.haste ?? 1); f.side *= Math.random() < 0.5 ? -1 : 1; }
+        break;
+      }
+      case 'guard': face(8); if (f.t < 0) { f.state = 'circle'; f.t = 0.4; f.cool = Math.min(f.cool, 0.3); } break;
+      case 'stagger':
+        if (f.t < 0) {
+          // Struck twice running, he gets his shaft up and answers at once.
+          const wary = f.beaten >= 2; f.beaten = 0;
+          f.state = wary ? 'guard' : 'circle'; f.t = wary ? 0.8 : 0.5; f.cool = wary ? 0 : Math.max(f.cool, 0.3 + Math.random() * 0.5);
+        }
+        break;
+    }
+    // Not through one another, nor through what stands about.
+    for (const o of g.cast.list) {
+      if (o === n || o.behave === 'down') continue;
+      const ex = n.pos.x - o.pos.x, ez = n.pos.z - o.pos.z, e = Math.hypot(ex, ez) || 0.01, r = 0.62 * (n.scale + o.scale);
+      if (e < r) { const k = Math.min(1, dt * 6) * (r - e) / e * 0.5; n.pos.x += ex * k; n.pos.z += ez * k; }
+    }
+    return sp;
+  }
+
+  turns() { let k = 0; for (const n of this.g.cast.list) if (n.mind?.state === 'attack' && n.behave === 'chase') k++; return k; }
+
+  /** How far up or down a fighter must aim. */
+  pitch(n) {
+    const P = this.g.m, d = Math.hypot(P.pos.x - n.pos.x, P.pos.z - n.pos.z);
+    return clamp(Math.atan2(P.pos.y + 1.15 * P.size - n.pos.y - 1.35 * n.scale, Math.max(d, 0.6)), -0.7, 0.7);
+  }
+
+  /** Someone's blow comes home on him. */
+  hurt(harm, dir, B, by) {
+    const g = this.g, m = g.m, c = g.hero.char;
+    if (this.dead > 0 || this.dodge > 0 || m.locked || g.dialogue.active || g.failing) return false;
+    // Striking into a thrust turns it aside.
+    if (m.blow && m.blow.t / m.blow.len < 0.5 && m.blow.hit.size === 0 && B.stab && Math.random() < 0.5) {
+      _p.copy(m.pos).addScaledVector(dir, -0.6 * m.size); _p.y += 1.2 * m.size;
+      g.fx.burst('spark', _p, 14, 7, 0.3, 0.1, 1);
+      g.audio.play('clang', 0.7, 1.1);
+      const f = by.mind; f.state = 'stagger'; f.t = 0.5; f.blow = null;
+      by.push.addScaledVector(dir, -3);
+      return false;
+    }
+    this.health -= harm;
+    this.calm = 0;
+    const at = c ? struck(c, B === BLOWS.hammer ? 'hammer' : B.stab ? 'thrust' : 'swipe', m.heading, dir, m.size, _p) : null;
+    if (c) { c.pain.hit(at.part, at.side, dir, 0.45 + harm / 22); }
+    if (!by.gentle || B.stab) { this.blood.spray(_p, dir, 0.16, Math.sqrt(m.size)); c?.wound?.(_p, dir, 0.06); }
+    c?.reel.hit(dir, 0.7);
+    m.vel.x += dir.x * B.push; m.vel.z += dir.z * B.push;
+    m.stun = B.harm > 13 ? 0.42 : 0.24;
+    if (B.harm > 9) m.blow = null;
+    g.cam.shake = Math.max(g.cam.shake ?? 0, B.harm > 9 ? 0.7 : 0.4);
+    g.hud.hurt(clamp(harm / 14, 0.35, 1));
+    g.audio.play('hit', 0.7, 1.15);
+    g.audio.play(harm > 13 ? 'cry' : 'grunt', 0.55, 1.12);
+    g.input.rumble(0.8, 110);
+    this.slow = 0.05;
+    if (this.health <= 0) this.die(dir, B);
+    return true;
+  }
+
+  /** His life is spent: he falls where he stood, and wakes at the last checkpoint. */
+  die(dir, B) {
+    const g = this.g, m = g.m;
+    this.health = 0;
+    this.dead = 0.001;
+    m.blow = null; m.locked = true;
+    this.slow = 0.35;
+    g.hero.char?.fall?.(_v.copy(dir).multiplyScalar(B.push * 0.7).setY(2.2), _p.clone());
+    g.audio.play('grunt', 0.9, 0.7);
+    g.audio.sting('lose');
+    g.hud.fallen(true);
+  }
+
+  dying(dt) {
+    const g = this.g;
+    this.dead += dt;
+    this.crowd(dt);
+    this.blood.update(dt);
+    if (this.dead > 2.6 && !g.failing) {
+      g.failing = true;
+      g.hud.fadeTo(true);
+      setTimeout(() => {
+        g.m.locked = false;
+        g.story.retry();
+        this.reset();
+        g.hud.fallen(false);
+        g.failing = false;
+        g.hud.fadeTo(false);
+      }, 800);
+    }
+  }
+
+  /** The fallen: they knock down those they are thrown against, and bleed. */
+  crowd(dt) {
+    const g = this.g;
+    for (const n of g.cast.list) {
+      n.struck = Math.max(0, (n.struck ?? 0) - dt);
+      const R = n.char.ragdoll;
+      if (!R) continue;
+      const v = R.speed ?? 0, h = R.pt.hips.p;
+      if (n.behave === 'flung' && v > 3.5) {
+        for (const o of g.cast.list) {
+          if (o === n || !this.mayHit(o) || o.behave !== 'chase' || o.bumped === n) continue;
+          _d.subVectors(o.pos, h).setY(0);
+          if (_d.length() < 0.75 * o.scale && Math.abs(o.pos.y - h.y) < 1.8 * o.scale) {
+            o.bumped = n;
+            _d.normalize();
+            const f = this.mind(o);
+            f.state = 'stagger'; f.t = 0.6; f.blow = null;
+            o.push.addScaledVector(_d, 3.5); o.char.reel.hit(_d, 0.9);
+            g.audio.play('thud', 0.5, 1.2);
+          }
+        }
+      }
+      if (R.touched > 0 && !n.fell) { n.fell = true; g.audio.play('thud', clamp(v / 9, 0.25, 0.8), 1.1 / Math.sqrt(n.scale)); }
+      if (n.hp <= 0 && !n.gentle && n.bled === 0 && n.behave === 'down') { n.bled = 1; const p = R.pt.chest.p; this.blood.pool(p.x, p.z, p.y + 0.3, 0.42 * n.scale); }
+      // He can shove a body with his feet and his weight.
+      const m = g.m;
+      if (m.mode === 'ground' && Math.abs(m.pos.y - h.y) < m.size) R.shove(_f.copy(m.pos).setY(m.pos.y + 0.35 * m.size), 0.42 * m.size, m.vel);
+    }
+  }
+}
+
+/** A body's give: struck, it bends the way it was driven and springs back. */
+export class Reel {
+  constructor() { this.x = new THREE.Vector3(); this.v = new THREE.Vector3(); }
+  /** Driven along dir (in the world, level), k about 1 for a hard blow. */
+  hit(dir, k) { this.v.x += dir.z * 9 * k; this.v.z -= dir.x * 9 * k; this.v.y += (Math.random() - 0.5) * 9 * k; }
+  step(dt) {
+    dt = Math.min(dt, 0.033);
+    this.v.addScaledVector(this.x, -170 * dt).multiplyScalar(Math.exp(-11 * dt));
+    this.x.addScaledVector(this.v, dt);
+    const l = this.x.length();
+    if (l > 0.85) this.x.multiplyScalar(0.85 / l);
+    return l;
+  }
+}

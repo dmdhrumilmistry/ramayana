@@ -8,6 +8,7 @@
 //                                 the player picks one; its `then` lines run,
 //                                 then the script carries on after the choice
 //   { if: (g) => bool, then: [...], else: [...] }
+//   { show: (g) => npc }          the camera looks at that one until the next show
 //   { do: (g) => {} }             a side effect (a sound, a clip, a flag)
 //
 // While a conversation runs Hanumān is held still, the speakers face each
@@ -60,6 +61,7 @@ export class Dialogue {
   finish(run = true) {
     const done = this.onDone;
     this.stack = null;
+    this.shot = null;
     this.line = null;
     this.choices = null;
     this.onDone = null;
@@ -84,6 +86,7 @@ export class Dialogue {
       const e = top.list[top.i++];
       if (Array.isArray(e)) { this.say(e[0], e[1], undefined, e[2]); return; }
       if (e.do) { e.do(g); continue; }
+      if ('show' in e) { this.shot = typeof e.show === 'function' ? e.show(g) : e.show; if (this.shot) this.show(this.shot, e.near); else { g.cam.cinematic = null; g.cam.cut = true; } continue; }
       if (e.if) { const branch = e.if(g) ? e.then : e.else; if (branch) this.stack.push({ list: branch, i: 0 }); continue; }
       if (e.choose) {
         const opts = e.choose.filter((c) => !c.when || c.when(g));
@@ -144,10 +147,33 @@ export class Dialogue {
     this.advance();
   }
 
+  /** A close view of one who does not speak: asleep, or a thing found. */
+  show(n, near = 1) {
+    const g = this.g, s = n.scale ?? 1, asleep = n.behave === 'sleep';
+    const look = new THREE.Vector3().setFromMatrixPosition((n.char.bones[asleep ? 'Neck' : 'Head']).matrixWorld);
+    const face = asleep ? n.char.bones.Head.getWorldPosition(new THREE.Vector3()).sub(n.pos).setY(0).normalize() : new THREE.Vector3(Math.sin(n.yaw), 0, Math.cos(n.yaw));
+    const across = new THREE.Vector3(-face.z, 0, face.x);
+    // From the side he faces, a little above and toward the feet; the first of
+    // these with nothing between is taken.
+    const e = n.char.bones.Head.matrixWorld.elements, turned = Math.sign(e[8] * across.x + e[10] * across.z) || 1;
+    let best = null, bl = -1;
+    for (const [a, b, h] of asleep ? [[1.5 * turned, -0.9, 1.25], [1.1 * turned, -1.5, 1.4], [-1.4 * turned, -1.0, 1.5], [0.2, -2.1, 1.5], [0.3 * turned, -0.6, 2.2]] : [[0.5, 1.9, 0.1], [-0.5, 1.9, 0.1], [0, 2.4, 0.4]]) {
+      const d = new THREE.Vector3().addScaledVector(across, a).addScaledVector(face, b).setY(h).multiplyScalar(s * near), L = d.length();
+      d.divideScalar(L);
+      const from = look.clone().addScaledVector(d, 0.35 * s), hit = g.world.collider.raycast(from.x, from.y, from.z, d.x, d.y, d.z, L), free = hit ? (hit.t ?? hit) : L;
+      if (free > bl + 0.4) { bl = free; best = from.addScaledVector(d, Math.max(0.3, Math.min(L, free) - 0.35 * s - 0.15)); }
+      if (!hit) break;
+    }
+    g.m.heading = Math.atan2(n.pos.x - g.m.pos.x, n.pos.z - g.m.pos.z);
+    g.talkingTo = n;
+    g.cam.cinematic = { pos: best, look, rate: 2.2, fov: 40 };
+  }
+
   /** Put the camera on whoever is speaking, over the listener's shoulder. */
   frame(who) {
     const g = this.g;
-    const npc = Object.values(this.npcs).find(Boolean);
+    if (this.shot) return;
+    const npc = Object.values(this.npcs).find((f) => f && !f.masks);
     if (!npc) return;
     const hero = g.m.pos;
     const other = who && who !== 'Hanumān' && this.npcs[who] ? this.npcs[who] : npc;
@@ -157,7 +183,7 @@ export class Dialogue {
     for (const f of Object.values(this.npcs)) if (f) f.watch = f !== this.npcs[who] && this.npcs[who] ? this.npcs[who] : null;
     // Turn them to each other.
     g.m.heading = Math.atan2(a.x - hero.x, a.z - hero.z);
-    if (!this.overheard) for (const f of Object.values(this.npcs)) if (f && f.behave !== 'flung') f.turnTo = Math.atan2(hero.x - f.pos.x, hero.z - f.pos.z);
+    if (!this.overheard) for (const f of Object.values(this.npcs)) if (f && f.behave !== 'flung' && !f.masks && !f.seat && f.behave !== 'ride' && f.behave !== 'down') f.turnTo = Math.atan2(hero.x - f.pos.x, hero.z - f.pos.z);
     if (this.overheard) {
       // Hanumān is hidden: watch the speaker from among the listeners,
       // on the side toward his hiding place.
@@ -185,7 +211,8 @@ export class Dialogue {
     const from = talkerIsHero ? a : hero;
     const to = talkerIsHero ? hero : a;
     const back = talkerIsHero ? d : d.clone().negate();
-    const h = talkerIsHero ? 1.45 * g.m.size : 1.55 * (other.scale ?? 1);
+    const up = (f) => (f.seat ? f.root.position.y - f.pos.y : 0);
+    const h = talkerIsHero ? 1.45 * g.m.size : 1.55 * (other.scale ?? 1) + (other.seat ? -0.35 + up(other) : 0);
     // Over Hanumān's left shoulder (the mace rides on his right), or over
     // the other speaker's right.
     const sideK = talkerIsHero ? 1.1 : -1.25;

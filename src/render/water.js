@@ -75,7 +75,7 @@ float bedAt(vec2 p){
 
 let ripples = null;
 /** Wind ripples: many small waves of whole periods, as slopes in one tile. */
-function rippleSheet() {
+export function rippleSheet() {
   if (ripples) return ripples;
   const n = 256, d = new Uint8Array(n * n * 4), w = [];
   let seed = 7;
@@ -145,7 +145,7 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
           vDepth = uLevel - bedAt(p);
           // Waves lie down as the bottom rises, and far off toward the horizon.
           float off = distance(p, cameraPosition.xz);
-          float amp = uAmp * (.12 + .88 * smoothstep(1., 16., vDepth)) * sets(p, uTime) * (1. - smoothstep(1100., 1700., off));
+          float amp = uAmp * (.12 + .88 * smoothstep(1., 16., vDepth)) * (.05 + .95 * smoothstep(-3800., -3350., p.y)) * sets(p, uTime) * (1. - smoothstep(1100., 1700., off));
           vAmp = amp; vP = p;
           // The net widens outward; a wave finer than its mesh is left to the shading.
           float mesh = uCell * (1. + uWarp * off * off);
@@ -307,7 +307,10 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         float under = max(farOn(uv) + v0.z + grain, 0.);
         vec2 bent = clamp(uv + Nv.xy * vec2(.16, .22) * min(1., under * .35) / (1. + dist * .06), vec2(.002), vec2(.998));
         float gap = farOn(bent) + v0.z + grain;
-        if (gap <= 0.) { bent = uv; gap = under; }        // something stands before the water there
+        // Something stands before the water there, or out of it beyond?
+        float beyond = farOn(bent);
+        vec3 there = vec3((bent * 2. - 1.) * beyond / vec2(uProj[0][0], uProj[1][1]), -beyond);
+        if (gap <= 0. || (beyond < 60. && cameraPosition.y + dot(viewMatrix[1].xyz, there) > vW.y - .005 + beyond * .002)) { bent = uv; gap = under; }
         gap *= dist / max(-v0.z, .01);                    // along the ray, not the lens axis
         float depth = min(gap * max(V.y, .06), 400.);     // straight down
         // Water behind the edge of what was drawn still knows its bed.
@@ -322,9 +325,17 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         float thread = pow(1. - abs(c1 - c2) * 2.6, 8.);
         seen *= 1. + (thread * 1.5 - .35) * smoothstep(.15, .9, depth) * exp(-depth * .22) * (1. - uNight) * smoothstep(60., 20., dist);
         vec3 left = exp(-min(gap * 1.15, 60.) * TAKE);
-        vec3 body = mix(deep, shallow, exp(-depth * .16));
+        #ifdef STILL
+          float column = depth;
+        #else
+          float column = max(depth, vDepth); // (a fish near the top does not make the sea shallow)
+        #endif
+        vec3 body = mix(deep, shallow, exp(-column * .16));
         // Light caught in the thin tops of the waves.
         body += shallow * max(crest, 0.) * .16 * (.4 + .6 * pow(max(dot(-V, L), 0.), 2.));
+        #ifndef STILL
+          seen *= 1. - .5 * smoothstep(6., 20., column); // dim down there, with no bed to throw the light back
+        #endif
         vec3 through = seen * left + body * (1. - left);
 
         // What it mirrors. A ripple smears a reflection up and down more than
@@ -361,7 +372,7 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
           float bands = sin(bedd * 3.4 + uTime * 1.3 + vnoise(vW.xz * .12) * 7.) * .5 + .5;
           // Lace that thins away from the sand, torn at two sizes.
           float fine = texture2D(tRipple, vW.xz * .31 + uTime * vec2(.02, -.013)).z * .6 + texture2D(tRipple, vW.zx * .83 - uTime * .017).z * .4;
-          float foam = .72 * smoothstep(.0, .42, shore * (.45 + .55 * bands) - 1.7 * (.99 - fine) + .12);
+          float foam = .62 * smoothstep(.0, .42, shore * (.12 + .80 * bands * bands) - 1.7 * (.99 - fine) + .12);
           // White horses: only where a crest pinches, torn into lace.
           foam += smoothstep(.30, .52, pinch + lace * .16 - .09) * smoothstep(.35, .75, lace) * .55 * smoothstep(700., 150., dist);
         #else
@@ -380,7 +391,14 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         // Burning Lanka reflected.
         col += vec3(1.2, .4, .1) * uFire * fres * .5;
         float f = 1. - exp(-dist * uFogDensity * .7);
-        col = mix(col, uFogColor, f);
+        // Far out it takes the very colour the sky has there, so that the two
+        // meet in haze and not along a ruled line.
+        float sdh = max(dot(normalize(vec3(-V.x, 0., -V.z)), uSunDir), 0.);
+        vec3 brink = uSkyHorizon + uSkyGlow * (pow(sdh, 6.) * .9 + pow(sdh, 2.) * .25 * exp(-abs(uSunDir.y) * 3.));
+        col = mix(col, mix(uFogColor, brink, smoothstep(.55, .97, f)), f);
+        // At the edge of a sliver the values handed over can run far past
+        // their ends; one such pixel would blaze across the whole picture.
+        if (!(dot(col, col) < 1e5)) col = brink; else col = max(col, 0.);
         gl_FragColor = vec4(col, 1.);
       }`,
   });
@@ -400,7 +418,7 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
 
 /** How high the sea stands at (x, z), matching the shader. */
 export function waveHeight(x, z, t, amp = 1) {
-  const a0 = amp * (0.12 + 0.88 * smoothstep(1, 16, -bedAt(x, z))) * sets(x, z, t);
+  const a0 = amp * (0.12 + 0.88 * smoothstep(1, 16, -bedAt(x, z))) * (0.05 + 0.95 * smoothstep(-3800, -3350, z)) * sets(x, z, t); // inland water is calm
   let px = x, pz = z, y = 0;
   // The waves also carry the surface sideways: find the point that is here.
   for (let n = 0; n < 3; n++) {

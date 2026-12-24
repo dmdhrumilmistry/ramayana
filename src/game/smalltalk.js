@@ -94,3 +94,44 @@ export const night = [
     [H, '(And under all that music, one who weeps.)', 'sad'],
   ],
 ];
+
+export const kishkindha = [
+  (n) => [
+    [n, 'Four months of rain we sat in these caves and feasted, and Lakṣmaṇa had to come and twang his bow at the gate before anyone thought of the promise.', 'joy open'],
+    [H, 'We thought of it after that.', 'joy nod'],
+  ],
+  (n) => [
+    [n, 'You see the crag above the gate? Vālī used to throw boulders from it before breakfast, for the exercise.', 'wonder point'],
+    [H, 'I remember them landing.', 'think'],
+  ],
+  (n) => [
+    [n, 'The honey this year is the best since Dadhimukha’s grandfather kept the orchard. Do not tell Dadhimukha I know that.', 'joy open'],
+    [H, 'I know nothing. I have not even smelled it.', 'warm nod'],
+  ],
+];
+
+export const pampa = [
+  (n) => [
+    [n, 'Śabarī kept this hermitage. She tasted every fruit before she gave it to Rāma, to be sure that it was sweet, and he ate them all.', 'tender open'],
+    [H, 'Then no king has ever been better fed.', 'tender heart'],
+  ],
+  (n) => [
+    [n, 'The swans come back to Pampā each year when the lotuses open. We set our calendar by them.', 'warm sweep'],
+    [H, 'And they set theirs by the lotuses. It is well arranged.', 'joy nod'],
+  ],
+];
+
+export const ayodhya = [
+  (n) => [
+    [n, 'For fourteen years his sandals sat on that throne, and Bharata would not so much as lean on it.', 'proud open'],
+    [H, 'I have met him. He would have walked into fire sooner.', 'tender nod'],
+  ],
+  (n) => [
+    [n, 'They say this city was laid out by Manu himself, and that its streets are sprinkled every morning so that no dust rises.', 'warm sweep'],
+    [H, 'I have seen a city of gold. I like this one better.', 'warm heart'],
+  ],
+  (n) => [
+    [n, 'My grandmother lights a lamp for the exile every night. She says a road home should never be dark.', 'tender open'],
+    [H, 'Tell her that he saw them.', 'tender namaste'],
+  ],
+];

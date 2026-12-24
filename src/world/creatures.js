@@ -121,7 +121,7 @@ float hair(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
 const kinds = new Map();
 /** Load the models once: name -> { near, far, rig }. */
 export async function loadCreatures(url) {
-  const gltf = await loadGLB(url);
+  const gltf = await loadGLB(url, true);
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;

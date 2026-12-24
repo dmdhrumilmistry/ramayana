@@ -3,7 +3,7 @@
 import numpy as np
 from core import Surface, unit, lerp, smooth, srgb, mix, noise
 from groom import strand_sheet, fur_sheet, whisker_sheet, MASS, BREAK, THIN, STRAY
-from jewel import GOLD, RUBY, EMERALD, SAPPHIRE, PEARL, matte
+from jewel import GOLD, RUBY, EMERALD, SAPPHIRE, PEARL, matte, petal
 import regalia as rg
 from physique import sculpt
 from grace import graceful, makeup
@@ -527,6 +527,33 @@ def stubble(color='#0c0908', w=0.8):
 
 
 # -- faces -----------------------------------------------------------------------------
+
+def princely(B):
+    """The face the poets give Rāma: a smooth oval with a firm chin, long eyes
+    under full arched brows set well apart, a fine straight nose, full lips
+    that are about to smile. Strong, and nothing hard or hollow in it."""
+    L = B.rel(B.lips)
+    for d in (-1, 1):
+        push(B, (d * 0.052, 0.004, -0.046), (0.020, 0.034, 0.018), (d * 0.0016, -0.0010, 0.0006))   # cheekbones, set high
+        push(B, (d * 0.042, -0.004, -0.066), (0.018, 0.032, 0.020), (d * 0.0016, -0.0030, 0))       # no hollow under them
+        push(B, (d * 0.048, 0.006, -0.082), (0.018, 0.034, 0.018), (d * 0.0040, -0.0022, 0))        # and the jaw in one line with them
+        push(B, (d * 0.026, -0.018, -0.108), (0.016, 0.030, 0.014), (d * 0.0026, -0.0014, 0))       # chin
+        push(B, (d * 0.014, -0.030, 0.019), (0.012, 0.028, 0.009), (d * 0.0012, 0.0010, 0.0034))    # the frown let go
+        push(B, (d * 0.034, -0.030, 0.021), (0.018, 0.028, 0.008), (0, -0.0010, 0.0016))            # the arch
+        push(B, L + (d * 0.022, 0.006, 0.001), (0.008, 0.020, 0.008), (d * 0.0016, 0.0008, 0.0014)) # corners of the mouth
+    e = {d: B.rel(B.eyes[d][0]) for d in (-1, 1)}
+    for d in (-1, 1):
+        scale_about(B, e[d], (0.024, 0.050, 0.016), (1.07, 1.02, 1.03))                             # long as a petal
+        push(B, e[d] + (d * 0.018, 0, 0.002), (0.009, 0.030, 0.008), (d * 0.0012, 0, 0.0012))
+    scale_about(B, (0, -0.040, -0.040), (0.018, 0.030, 0.012), (0.92, 1, 1))                        # the nose, fine at the tip
+    scale_about(B, L, (0.030, 0.030, 0.015), (1.05, 1.0, 1.16))
+    push(B, L + (0, 0, -0.006), (0.014, 0.018, 0.007), (0, -0.0016, -0.0004))                       # the lower lip
+    push(B, (0, -0.030, -0.110), (0.018, 0.026, 0.012), (0, -0.0010, -0.0010))
+
+
+# The same face from the side: brow, a straight bridge, lips full, chin under them.
+PRINCELY = outline((0.004, -0.0325, 0.010, 0.010), (-0.020, -0.0435, 0.0095, 0.012), (-0.031, -0.0500, 0.0085, 0.008), (-0.0405, -0.0538, 0.0095, 0.008), (-0.050, -0.0465, 0.010, 0.006), (-0.057, -0.0405, 0.013, 0.005), (-0.096, -0.0360, 0.024, 0.008), (-0.111, -0.0420, 0.026, 0.013))
+
 
 def noble(B):
     """A hero's bones: a broad jaw, a firm chin, high cheeks, a deep-set brow."""
@@ -1201,6 +1228,134 @@ def dress_vanara(f):
     brows(f, thick=0.0038, count=170, length=0.0100)
 
 
+# -- the princes of Ayodhyā, the vānara king, the good brother, the queen --------------------------
+
+def topknot(f, dark, tip, flowers=False):
+    """The matted locks of the forest: drawn up and wound on the crown of the head."""
+    from jewel import frame_of  # noqa: F401
+    B = f.body
+    top = B.h(0, 0.070, 0.112)
+    combed(f, count=820, fine=1100, front=0.0580, gather=(0, 0.070, 0.118), length=0.17, arch=True)
+    # One thick lock, wound twice round and tucked in at the top: fine strands
+    # laid side by side, a little unruly, over a dark core.
+    rng = np.random.default_rng(5)
+    a = np.linspace(0, 2 * np.pi * 2.35, 76)
+    u = a / a[-1]
+    rr, h, t = 0.027 - 0.017 * u ** 2.2, 0.002 + 0.040 * u ** 0.9, 0.0140 - 0.0035 * u
+    core_ = np.stack([np.cos(a) * rr, np.sin(a) * rr, h], 1)
+    f.smith.tube(top + core_ * B.s, t * 0.90 * B.s, 'Head', seg=8, color=matte(dark, 0.0))
+    d0, d1 = srgb(dark), srgb(tip)
+    for j in range(26):
+        q = j * 2 * np.pi / 26 + rng.normal(0, 0.06) + a * 0.42 + 0.10 * np.sin(a * rng.uniform(1.2, 2.4) + rng.uniform(0, 6))
+        o = t * (0.93 + rng.uniform(-0.04, 0.07))
+        out = np.stack([np.cos(a) * np.cos(q), np.sin(a) * np.cos(q), np.sin(q)], 1) * o[:, None]
+        k = rng.uniform(0, 0.8) ** 1.5
+        f.smith.tube(top + (core_ + out) * B.s, 0.0021 * B.s, 'Head', seg=4, color=petal('#%02x%02x%02x' % tuple(int(255 * (c0 * (1 - k) + c1 * k) ** (1 / 2.2)) for c0, c1 in zip(d0, d1))))
+    if flowers:
+        jasmine(f, top + np.array([0, 0, 0.006]) * B.s, (0, 0, 1), r=0.040, n=22)
+
+
+def groom_prince(f, flowers=True):
+    """Long dark hair, its upper half wound on the crown, and strong brows."""
+    sheets(f, '#0b0807', '#33221a', '#0b0807', '#33221a')
+    mane(f, count=1100, length=0.23, zmax=0.030, width=0.0140, wave=(0.007, 0.095), layer=0.016)
+    topknot(f, '#120c0a', '#2a1c15', flowers)
+    brows(f, thick=0.0040, count=230, length=0.0098)
+
+
+def dress_prince(f, silk='#dba01c', edge='#a3341a', cloak='#c8761c', stone=EMERALD, flowers=True):
+    """Rāma and Lakṣmaṇa in the forest: a plain wrap of yellow or blue, a deer
+    skin's place taken by a shawl, beads for gold, and their hair wound up."""
+    J = f.J
+    ankle, knee = J['LeftFoot'][2], J['LeftLeg'][2]
+    f.log('dhoti')
+    dhoti(f, dict(base=silk, gold=edge, bottom=[(0.0, 0.012, 'solid'), (0.018, 0.034, 'temple'), (0.058, 0.006, 'solid')], butti='flower', butti_gap=0.085, butti_size=0.020), edge, cloak,
+          lerp(knee, ankle, 0.42), fan=0.07, plate=0.056, gem=stone, flare=0.056)
+    shawl(f, dict(base=cloak, gold='#f0c260', bottom=[(0.004, 0.010, 'solid'), (0.020, 0.040, 'paisley'), (0.068, 0.006, 'solid')], top=[(0.004, 0.010, 'solid'), (0.020, 0.040, 'paisley')], sides=[(0.0, 0.006, 'solid')]), width=0.18, back=0.60, front=0.54, out=0.84)
+    f.log('ornament')
+    srf = f.surfaces()
+    seed_ = matte('#5a2410', 0.05)
+    rg.garland(f, 0.055, r=0.0050, half=0.070, color=seed_, surf=srf, gap=0.010)
+    rg.garland(f, 0.150, r=0.0058, half=0.082, color=seed_, surf=srf, pendant=stone, every=9, alt=GOLD, pend_h=0.030)
+    rg.earrings(f, 'kundala', stone, r=0.015)
+    rg.armlet(f, plate=True, gem=stone, width=0.020, h=0.044)
+    rg.cuffs(f, gem=stone, width=0.044)
+    P, W, c, r = rg.thread(f)
+    f.smith.tube(P, r, 'Spine2', seg=5, closed=True, color=c, W=W)
+    f.log('hair')
+    groom_prince(f, flowers)
+
+
+def dress_sugriva(f):
+    J = f.J
+    knee = J['LeftLeg'][2]
+    silk = dict(base='#6a1a4a', gold='#eab752', bottom=[(0.0, 0.012, 'solid'), (0.016, 0.036, 'diamond'), (0.056, 0.006, 'solid')], butti='flower', butti_gap=0.080, butti_size=0.024)
+    f.log('dhoti')
+    dhoti(f, silk, '#eab752', '#c8861e', knee - 0.05, fan=0.09, plate=0.070, gem=RUBY)
+    f.log('gold')
+    rg.crown(f, height=0.74, gems=(RUBY, SAPPHIRE), front=RUBY, plates=5, plate_h=0.070)
+    rg.earrings(f, 'kundala', RUBY, r=0.017)
+    rg.collar_plate(f, 0.055, width=0.024, gems=(RUBY, SAPPHIRE), leaves=9, leaf_h=0.030)
+    rg.garland(f, 0.17, r=0.0050, half=0.086, pendant=RUBY, color=PEARL, every=5, alt=GOLD, pend_h=0.044)
+    rg.armlet(f, gem=RUBY, width=0.028, h=0.062)
+    rg.cuffs(f, gem=RUBY, width=0.050)
+    rg.anklets(f)
+    f.log('hair')
+    sheets(f, '#4a2108', '#a8662a', '#a86a34', '#e4b478', down=('#7a4418', '#c08244'))
+    mane(f, count=900, length=0.24, zmax=0.048, wave=(0.008, 0.09))
+    whiskers(f, count=420, length=0.036)
+    coat(f, face=460, body=900)
+    brows(f, thick=0.0042, count=180, length=0.0110)
+
+
+def dress_vibhishana(f):
+    J = f.J
+    ankle = J['LeftFoot'][2]
+    silk = dict(base='#e9e2d2', gold='#d8a648', bottom=[(0.0, 0.014, 'solid'), (0.020, 0.042, 'paisley'), (0.070, 0.008, 'solid')], butti='flower', butti_gap=0.090, butti_size=0.024)
+    f.log('robes')
+    dhoti(f, silk, '#d8a648', '#3b6a78', ankle + 0.10, fan=0.06, plate=0.070, gem=SAPPHIRE, flare=0.062)
+    shawl(f, dict(base='#2f6474', gold='#e4b860', bottom=[(0.004, 0.010, 'solid'), (0.022, 0.044, 'diamond'), (0.074, 0.008, 'solid')], top=[(0.004, 0.010, 'solid'), (0.022, 0.044, 'diamond')], sides=[(0.0, 0.006, 'solid')]), back=0.70, front=0.66)
+    f.log('regalia')
+    srf = f.surfaces()
+    rg.crown(f, height=0.80, gems=(SAPPHIRE, PEARL), front=SAPPHIRE, plates=5, plate_h=0.070)
+    rg.earrings(f, 'kundala', SAPPHIRE, r=0.016)
+    rg.collar_plate(f, 0.060, width=0.022, gems=(SAPPHIRE, PEARL), leaves=9, leaf_h=0.028)
+    rg.garland(f, 0.18, r=0.0050, half=0.090, pendant=SAPPHIRE, color=PEARL, every=6, alt=GOLD, surf=srf, pend_h=0.040)
+    rg.armlet(f, gem=SAPPHIRE, width=0.024, h=0.054)
+    rg.cuffs(f, gem=SAPPHIRE, width=0.046)
+    P, W, c, r = rg.thread(f)
+    f.smith.tube(P, r, 'Spine2', seg=5, closed=True, color=c, W=W)
+    f.log('hair')
+    sheets(f, '#121013', '#3a343c', '#121013', '#3a343c')
+    mane(f, count=850, length=0.22, zmax=0.048, wave=(0.007, 0.10))
+    beard(f, count=1500, length=0.012, chin=300, long=0.040)
+    moustache(f, reach=0.044, curl=40, count=140, thick=0.0036)
+    brows(f, thick=0.0038, count=180, length=0.0100)
+
+
+def dress_mandodari(f):
+    """The queen: crimson and gold, and all her jewels, as he found her asleep."""
+    dress_sita(f, yellow='#8e1430', maroon='#c98a1e', plain=True)
+    B = f.body
+    f.log('jewels')
+    srf = f.surfaces()
+    rg.crown(f, height=0.46, gems=(RUBY, EMERALD), front=RUBY, plates=5, plate_h=0.052)
+    rg.nath(f)
+    rg.earrings(f, 'jhumka')
+    rg.collar_plate(f, 0.040, width=0.018, gems=(RUBY, EMERALD), leaves=9, leaf_h=0.022, half=0.064)
+    rg.garland(f, 0.110, r=0.0034, half=0.070, pendant=EMERALD, color=PEARL, every=5, alt=GOLD, surf=srf, pend_h=0.028)
+    rg.bangles(f, 6)
+    rg.armlet(f, plate=False, width=0.016)
+    rg.anklets(f, t=0.93, r=0.0030)
+    f.log('hair')
+    sheets(f, '#0b0705', '#22140d', '#0b0705', '#22140d')
+    combed(f, count=900, fine=1200, front=0.0600, arch=True, layer=0.009)
+    nape = B.h(0, 0.172, -0.052)
+    plait(f, nape, length=0.62, r=0.024, turns=7)
+    brows(f, thick=0.0028, count=190, length=0.0078)
+    jasmine(f, nape + [0, 0.006, 0.0], (0, 0.75, -0.65), r=0.026, n=18)
+
+
 ROLES = {
     'citizen': dict(
         expression={'browInnerUp': 0.1, 'mouthSmile': 0.25},
@@ -1276,5 +1431,40 @@ ROLES = {
         shape=both(sculpt(0.6, 0.0), bear, outline((-0.020, -0.0540, 0.020, 0.012), (-0.040, -0.0900, 0.024, 0.013), (-0.056, -0.0880, 0.026, 0.010), (-0.070, -0.0780, 0.028, 0.009), (-0.084, -0.0600, 0.028, 0.010), (-0.100, -0.0360, 0.030, 0.012))), dress=dress_jambavan, skin_size=1024,
         look=dict(skin='#6a4c39', reds=0.5, lips='#241814', lips_w=0.7, warm='#5a3020', blush=0.2, kohl=0.8, iris='#8a4a14', sclera=0.35, brow='#8a7a68', lash='#0a0806', brow_w=0.4,
                   fur=dict(color='#523a29', light='#8c6a4e', bare=bare_bear, depth=0.34, grey=0.62), marks=[bear_nose], rough=0.6),
+    ),
+    # Rāma, "dark as a blue lotus, his eyes long as its petals", in the dress of the forest.
+    'rama': dict(
+        expression={'browInnerUp': 0.20, 'mouthSmile': 0.40, 'eyeSquintLeft': 0.25, 'eyeSquintRight': 0.25, 'eyeBlinkLeft': 0.10, 'eyeBlinkRight': 0.10},
+        shape=both(heroic(0.75, 0.002), sculpt(0.9), graceful(0.30, 1.0, 0.0), princely, PRINCELY), dress=dress_prince, skin_size=2048, hair_size=2048,
+        look=dict(skin='#6b8095', reds=0.95, contrast=0.85, lips='#8a5664', lips_w=0.5, warm='#a06c74', blush=0.6, kohl=0.8, shadow=0.35, iris='#6e4220', brow='#070608', lash='#050405', lash_w=0.6,
+                  marks=[brow_shade('#070608', 0.0036, 0.8), tilak()], cap=('#080605', long_cap(0.058, arch=True)), rough=0.57),
+    ),
+    # Lakṣmaṇa, golden as his brother is dark, and quicker to anger.
+    'lakshmana': dict(
+        expression={'browDownLeft': 0.18, 'browDownRight': 0.18, 'mouthSmile': 0.14},
+        shape=both(heroic(0.8, 0.003), sculpt(1.0), graceful(0.25, 0.85, 0.0), noble, MANLY), dress=lambda f: dress_prince(f, silk='#24508e', edge='#e0a83c', cloak='#b8431a', stone=RUBY, flowers=False), skin_size=2048, hair_size=2048,
+        look=dict(skin='#c98d5c', reds=0.75, lips='#9a4c44', lips_w=0.45, warm='#c0603c', blush=0.5, kohl=0.6, iris='#5a3418', brow='#0a0706', lash='#070505', lash_w=0.4,
+                  marks=[brow_shade('#0a0706', 0.0032, 0.7), tilak()], cap=('#0c0908', long_cap(0.058, arch=True)), rough=0.47),
+    ),
+    # Sugrīva, king of the vānaras; and Vālī, so like him that Rāma could not tell them apart.
+    'sugriva': dict(
+        expression={'browInnerUp': 0.15, 'mouthSmile': 0.15},
+        shape=both(heroic(0.95, 0.005), sculpt(1.0), vanara(0.95, 1.35), outline((-0.020, -0.0400, 0.010, 0.012), (-0.044, -0.0520, 0.011, 0.009), (-0.057, -0.0425, 0.014, 0.006), (-0.069, -0.0470, 0.020, 0.007), (-0.082, -0.0430, 0.022, 0.006), (-0.091, -0.0355, 0.024, 0.008), (-0.106, -0.0400, 0.024, 0.014))), dress=dress_sugriva, skin_size=2048,
+        look=dict(skin='#cf8f58', face='#c67c56', face_w=0.8, lips='#a05440', lips_w=0.5, warm='#c05434', blush=0.6, kohl=0.6, iris='#b8781e', brow='#5a2c0c', lash='#1a0e06',
+                  fur=dict(color='#b0703a', light='#e0ac6a', bare=bare_vanara, depth=0.18), marks=[brow_shade('#4a2208', 0.0034), tilak('#c81a1a')], cap=('#6a3410', under_crown(0.052)), rough=0.5),
+    ),
+    # Vibhīṣaṇa, Rāvaṇa's brother, who would not call wrong right.
+    'vibhishana': dict(
+        expression={'browInnerUp': 0.35, 'mouthSmile': 0.18},
+        shape=both(heroic(0.6, 0.0), sculpt(0.6), noble, MANLY), dress=dress_vibhishana, skin_size=1024,
+        look=dict(skin='#7a7888', reds=0.55, lips='#6a4048', lips_w=0.5, warm='#7a4a50', blush=0.4, kohl=0.6, iris='#5a3a1a', brow='#0c0a0c', lash='#080608', brow_w=1.3,
+                  marks=[brow_shade('#0c0a0c', 0.0034, 0.7), stubble(w=0.4), tilak()], cap=('#121013', under_crown(0.050)), rough=0.48),
+    ),
+    # Mandodarī, "shining with gold and jewels", whom Hanumān took for Sītā.
+    'mandodari': dict(
+        expression={'browInnerUp': 0.2, 'mouthSmile': 0.18},
+        shape=both(graceful(0.7, 0.9), lovely, VARMA), dress=dress_mandodari, skin_size=1024, hair_size=2048,
+        look=dict(skin='#b9826a', contrast=0.55, reds=0.7, lips='#a02c3c', lips_w=0.55, warm='#bc5048', blush=0.9, kohl=0.7, shadow=0.3, iris='#6a3c1a', brow='#0c0705', lash='#080504', lash_w=0.8,
+                  marks=[makeup(lid='#6a2c38', lip='#98303c', wing=0.6), brow_shade('#0c0705', 0.0026, 0.65), sita_marks], cap=('#0c0806', long_cap(0.0600, parted=True, arch=True)), rough=0.48),
     ),
 }

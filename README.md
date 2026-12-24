@@ -1,7 +1,9 @@
 # Sundara: Hanumān's Leap
 
-A third-person leaping, swinging and flying game through the Sundara Kāṇḍa of
-the Rāmāyaṇa, from Mount Mahendra across the sea to golden Lanka and back.
+A third-person leaping, swinging and flying game through Hanumān's part of the
+Rāmāyaṇa: from the child who took the sun for a fruit, over the sea to golden
+Lanka and back, to Rāma's crowning in Ayodhyā. Between chapters the whole land
+is open to roam.
 The story follows Krishna Dharma's retelling (*Rāmāyaṇa*, on vedabase.io).
 The narration is quoted from it; the conversations are the game's own words,
 kept close to the book's scenes.
@@ -36,7 +38,9 @@ Pages (`.github/workflows/pages.yml`).
 | Tail swing | hold `E` or right mouse, let go on the upswing | RT |
 | Dive | `Q` | B |
 | Sprint; fly once unlocked (`Shift` + `Space` in the air) | `Shift` | LT |
-| Mace; talk to someone nearby | `F` or left mouse | X |
+| Strike (tap again for a combination); talk, lift, take | `F` or left mouse | X |
+| Dodge a blow | `Q` on the ground | B |
+| Climb a tree or a wall | walk into it; `W`/`S` up and down, `A`/`D` round the trunk | left stick |
 | Conversation: next line, pick a choice | `Space`, `F`, `Enter` or click; `1`–`4`, or `W`/`S` then `Space` | A; stick |
 | Change size | `X` | Y |
 | Face the objective | `T` | right stick click |
@@ -88,29 +92,69 @@ Besides the swing, dash, climb and wall run: a running jump goes higher the
 longer `Space` is held; low walls and ledges are vaulted in one bound; a
 landing on a slope stops the fall instead of skidding.
 
+A tap of `Space` is a hop and a held one a leap. He needs a few strides to
+reach his full pace and a few to stop, and his heels raise dust when he does.
+
+## Fighting
+
+A blow lands where it is aimed, with weight: the struck man staggers, bleeds,
+cries out or is thrown down, and takes several blows to beat. His fellows circle
+and come in turns, and their captains hit harder. Watch the raised arm, and dodge with
+`Q`; the third blow in a row is a smash, and a leap ends in one from above.
+Hanumān has a life bar: hurt, he flinches and limps, and it fills again when he
+is left in peace. When it is empty he falls, and rises at the last checkpoint.
+Blood can be switched off in the pause menu.
+
 ## The chapters
 
-1. **Mount Mahendra.** Hear Jāmbavān, swing down the slopes, climb to the
+Any chapter that has been reached can be played again, from the title screen or
+from the pause menu, and finishing one opens the next. A new player may start
+with any of the first four.
+
+1. **The Child Who Leapt at the Sun.** Up the hill, a great leap, and a flight at
+   the bright red fruit.
+2. **Two Strangers at Pampā.** Meet Rāma and Lakṣmaṇa in a beggar's dress, and
+   carry them up to Sugrīva on your shoulders.
+3. **The Crown of Kiṣkindhā.** Two brothers fight, and nobody can tell which is
+   which: gather creepers from the crags for a garland. Then take Rāma's ring.
+4. **Mount Mahendra.** Hear Jāmbavān, swing down the slopes, climb to the
    summit, and leap.
-2. **The Great Leap.** Fly the sea. Touch Maināka's golden peak without
+5. **The Great Leap.** Fly the sea. Touch Maināka's golden peak without
    resting; shrink to the size of a thumb to pass through Surasa; dive into
    Simhika, who has seized your shadow.
-3. **The Golden City.** Climb Trikuta to the northern gate, wait for the moon,
+6. **The Golden City.** Climb Trikuta to the northern gate, wait for the moon,
    and strike the presiding deity of Lanka once, without your full force.
-4. **Search by Moonlight.** No bigger than a cat, slip past the lantern
-   patrols: the palace, the Pushpaka, Rāvaṇa's apartments, the Aśoka grove,
-   the simshapa tree.
-5. **Sītā.** Hide and listen while the Rākṣasīs threaten her and Rāvaṇa's
+7. **Search by Moonlight.** No bigger than a cat, slip past the lantern
+   patrols: the palace and its halls, the Pushpaka, Rāvaṇa's apartments, the
+   Aśoka grove, the simshapa tree.
+8. **Sītā.** Hide and listen while the Rākṣasīs threaten her and Rāvaṇa's
    torchlit procession comes and goes, then win her trust and give her Rāma's
    ring.
-6. **Havoc in the Grove.** Grown huge, hold the garden gate against the
-   Kiṅkarās until Indrajit looses the brahmāstra.
-7. **Lanka Ablaze.** Stand bound before Rāvaṇa's court; then set thirty mansions alight with your burning tail before
-   time runs out, stand on the northern rampart, then quench the tail in the
-   sea. Rāvaṇa's palace and the grove do not burn.
-8. **Return.** Leap from Arista and race the rings home to Mahendra. Your best
-   splits are kept. Land among the vānaras and tell them the news. Then the
-   world is yours to roam.
+9. **Havoc in the Grove.** Hold the garden gate against the Kiṅkarās, the
+   ministers' sons and Prince Akṣa until Indrajit looses the brahmāstra.
+10. **Lanka Ablaze.** Stand bound before Rāvaṇa's court; then set thirty
+    mansions alight with your burning tail before time runs out, stand on the
+    northern rampart, and quench the tail in the sea. Rāvaṇa's palace and the
+    grove do not burn.
+11. **Return.** Leap from Arista and race the rings home to Mahendra. Your best
+    splits are kept. Land among the vānaras and tell them the news.
+12. **A Bridge of Stones.** Set crags at the end of the bridge until it reaches
+    Laṅkā, then carry Rāma and Lakṣmaṇa across.
+13. **The Battle at the Gate.** Hold the northern gate against Dhūmrākṣa and Akampana,
+    until arrows fall from an empty sky.
+14. **The Mountain of Herbs.** Fly north to the shining hill, and when the herbs
+    hide themselves bring the whole peak, before the sun is up.
+15. **The Road Home.** The last fight, the news to Sītā, and the flight to Ayodhyā,
+    where Bharata waits.
+
+## The open world
+
+Once a chapter is finished, **Open world** (title screen, pause menu, or *Stay and
+explore* at a chapter's end) gives the whole land with all his powers: 24 places
+to find, courses of rings to fly against the clock, Sītā's twelve fallen jewels
+and eight pearls on the reefs, and four Rākṣasa bands to break up. Day and night
+turn, the people of the story are where it left them, and the map (`M`) carries
+him to any place already found. It is all kept between visits (`src/game/roam.js`).
 
 ## Characters
 
@@ -185,13 +229,19 @@ walking a ray across it. Deep water swallows red first, light gathers in threads
 on a shallow bed, and foam forms where the swell meets the shore. The *low* tier
 leaves the mirror out.
 
-## Music
+Fish shoal over the reefs and in the lakes, with turtles, dolphins, rays and
+sharks, coral and weed; the lotuses open by day and close at night
+(`src/world/waterlife.js`).
+
+## Music and sound
 
 `src/audio/score.js` plays the score live with Web Audio; there are no recorded
 files. Eight original pieces follow the chapters, each in a rāga (dawn in
 Bhūpālī, the leap in Haṃsadhvani, the grove in Śivarañjanī, the fire in Bhairav,
 and so on). The drums build with speed and pursuit, and the music drops back
-while someone speaks. Pause has separate switches for music and sound.
+while someone speaks. Footsteps on stone, grass and water, the surf, birds by day
+and crickets by night are worked out the same way (`src/audio/synth.js`). Pause
+has separate switches for music and sound.
 
 ## World models
 
@@ -236,7 +286,8 @@ the blending of the ground and weathering are drawn by shaders.
   collision boxes, grip anchors and perches gameplay needs.
 - `src/player`: the motor (every movement mode), the chase camera, and the
   character dressing, pose layers and tail.
-- `src/game`: the chapters, the conversations (`dialogue.js` runs them,
+- `src/game`: the chapters (`before.js`, `story.js`, `after.js`), the open world
+  (`roam.js`), the fighting (`combat.js`), the conversations (`dialogue.js` runs them,
   `scripts.js` holds what is said), the cast, the people and animals, the fire,
   and the sea trials.
 - `src/audio`: everything synthesised with WebAudio: a tanpura drone, tabla

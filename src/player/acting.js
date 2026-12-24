@@ -21,6 +21,10 @@ export const MOODS = {
   stern: { angry: 0.50 },
   angry: { angry: 1.0, wide: 0.15 },
   scorn: { angry: 0.45, smile: 0.45 },
+  gasp: { wide: 0.95, aa: 0.75, brow: 0.6 },
+  pain: { angry: 0.70, sad: 0.75, ee: 0.70, aa: 0.32, shut: 0.88 },
+  ache: { sad: 0.60, angry: 0.30, ee: 0.32, shut: 0.30 },
+  sleep: { shut: 1 },
   effort: { angry: 0.55, ee: 0.25 },
 };
 
@@ -28,7 +32,7 @@ export const MOODS = {
 const ANSWER = { warm: 'warm', joy: 'joy', tender: 'tender', proud: 'warm', wonder: 'wonder', plead: 'tender', sad: 'sad', fear: 'plead', stern: 'resolve', angry: 'resolve', scorn: 'stern', resolve: 'proud' };
 
 // What each is like when nothing moves him.
-const NATURE = { hanuman: 'warm', sita: 'plead', ravana: 'stern', guard: 'stern', rakshasi: 'scorn', angada: 'warm', jambavan: 'calm', citizen: 'warm', lady: 'warm', sage: 'calm', vanara: 'warm' };
+const NATURE = { hanuman: 'warm', sita: 'plead', ravana: 'stern', guard: 'stern', rakshasi: 'scorn', angada: 'warm', jambavan: 'calm', citizen: 'warm', lady: 'warm', sage: 'calm', vanara: 'warm', rama: 'warm', lakshmana: 'resolve', sugriva: 'warm', vibhishana: 'warm', mandodari: 'calm' };
 
 // Which hands are free: the guards carry a spear and a lantern, Rāvaṇa a sword.
 const FREE = { guard: '', ravana: 'L' };
@@ -191,7 +195,9 @@ export class Acting {
     const k = this.flash || this.speaking ? 1 : this.heed > 0 ? 0.7 : 0.6;
     this.blinkT -= dt;
     if (this.blinkT < -0.17) this.blinkT = Math.random() < 0.15 ? 0.12 : 1.4 + Math.random() * 3.8;
+    this.shut = damp(this.shut ?? 0, (want.shut ?? 0) * (this.flash ? 1 : 0), 16, dt);
     f.blink = this.blinkT < 0 ? Math.sin((-this.blinkT / 0.17) * Math.PI) : 0;
+    f.blink = Math.max(f.blink, this.shut); // screwed shut, or asleep
     let aa = (want.aa ?? 0) * k, ou = 0, ee = (want.ee ?? 0) * k, accent = 0;
     if (this.speaking) {
       const c = this.text[Math.min(this.text.length - 1, Math.floor(this.at))].toLowerCase(), v = LETTER[c];
