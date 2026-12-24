@@ -1,12 +1,18 @@
-// The Sundara Kāṇḍa as eight playable chapters, from Mount Mahendra to the
-// return leap. Every quoted line is from Krishna Dharma's retelling; the
-// objectives in between are the game's own words.
+// The story, chapter by chapter. The eight here are the Sundara Kāṇḍa, from
+// Mount Mahendra to the return leap; what goes before them is in before.js and
+// what comes after in after.js, and roam.js is the open world. Every quoted
+// line here is from Krishna Dharma's retelling; the objectives in between are
+// the game's own words.
 
 import * as THREE from 'three';
 import { heightAt } from '../world/terrain.js';
 import { LANKA, GROVE, MAHENDRA, ARISTA, MAINAKA, SURASA, SIMHIKA } from '../world/layout.js';
 import { clamp, rng } from '../core/math.js';
 import * as S from './scripts.js';
+import { Waves } from './deeds.js';
+import { BEFORE } from './before.js';
+import { AFTER } from './after.js';
+import { ROAM } from './roam.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Q = {
@@ -47,17 +53,22 @@ const Q = {
 
 /** A tiny step machine shared by the chapters. */
 class Steps {
-  constructor() { this.i = 0; this.t = 0; this.entered = false; }
-  go(i) { this.i = i; this.t = 0; this.entered = false; }
+  constructor(fresh = false) { this.i = 0; this.t = 0; this.entered = false; this.fresh = fresh; }
+  /** On to step i. In a `fresh` chapter whatever the last step noted here is forgotten. */
+  go(i) {
+    if (this.fresh) for (const k of Object.keys(this)) if (k !== 'fresh') delete this[k];
+    this.i = i; this.t = 0; this.entered = false;
+  }
   enter() { if (this.entered) return false; this.entered = true; return true; }
 }
 
 const northGate = () => V(0, LANKA.plateauY, -LANKA.wallR - 30);
 const northRampart = () => V(0, LANKA.plateauY + 14, -LANKA.wallR);
 
-export const CHAPTERS = [
+const SUNDARA = [
   // ------------------------------------------------------------------ 1
   {
+    id: 'mahendra', music: 'dawn', flows: true,
     title: 'Mount Mahendra',
     line: 'Hanumān bounds to Mahendra, whose peak pierces the clouds.',
     hour: 0.12,
@@ -115,6 +126,7 @@ export const CHAPTERS = [
   },
   // ------------------------------------------------------------------ 2
   {
+    id: 'leap', music: 'leap', flows: true,
     title: 'The Great Leap',
     line: 'Eight hundred miles of open sea between Mahendra and Lanka.',
     hour: 0.2,
@@ -196,6 +208,7 @@ export const CHAPTERS = [
   },
   // ------------------------------------------------------------------ 3
   {
+    id: 'island', music: 'city', flows: true,
     title: 'The Golden City',
     line: 'Trikuta’s summit, ringed by a golden wall hung with small golden bells.',
     hour: 0.42,
@@ -263,6 +276,7 @@ export const CHAPTERS = [
   },
   // ------------------------------------------------------------------ 4
   {
+    id: 'night', music: 'night', flows: true,
     title: 'Search by Moonlight',
     line: 'House after house, under a full moon, no bigger than a cat.',
     hour: 1,
@@ -350,6 +364,7 @@ export const CHAPTERS = [
   },
   // ------------------------------------------------------------------ 5
   {
+    id: 'sita', music: 'sita', flows: true,
     title: 'Sītā',
     line: 'Dawn in the Aśoka grove. Rāvaṇa comes, illumined by torches.',
     hour: 0.85,
@@ -439,6 +454,7 @@ export const CHAPTERS = [
   },
   // ------------------------------------------------------------------ 6
   {
+    id: 'havoc', music: 'havoc', flows: true,
     title: 'Havoc in the Grove',
     line: 'Before leaving, Hanumān tests the Rākṣasas’ strength.',
     hour: 0.05,
@@ -471,38 +487,19 @@ export const CHAPTERS = [
             });
             if (!g.cast.has('guard')) { s.go(1); break; }
             g.goal('Hold the garden gate against the Kiṅkarās', 'Strike with the iron bar: <kbd>F</kbd>. Three in a row end in a smash. Dodge: <kbd>Q</kbd>.', null);
-            s.wave = g.waveFrom; s.sent = 0; s.base = g.combat.felled; s.captain = null; g.waveT = 1.5;
+s.waves = new Waves(g, WAVES, () => {
+              const base = Math.atan2(g.gateOut.z, g.gateOut.x), a = base + (Math.random() - 0.5) * 1.9, r = 26 + Math.random() * 16;
+              return gate.clone().add(V(Math.cos(a) * r, 0, Math.sin(a) * r));
+            }, g.waveFrom);
           }
           if (!s.fight) break;
           {
             // They come in companies, each with its captain behind it.
-            const W = WAVES[s.wave], up = g.combat.foes();
-            const enter = (o) => {
-              const base = Math.atan2(g.gateOut.z, g.gateOut.x), a = base + (Math.random() - 0.5) * 1.9, r = 26 + Math.random() * 16;
-              const p = gate.clone().add(V(Math.cos(a) * r, 0, Math.sin(a) * r));
-              const n = g.cast.add('guard', { at: p, behave: 'chase', yaw: Math.atan2(g.m.pos.x - p.x, g.m.pos.z - p.z), ...o });
-              if (n) n.full = n.hp;
-              return n;
-            };
-            g.waveT -= g.dt;
-            if (s.sent < W.men && g.waveT <= 0 && up.length < W.most) {
-              g.waveT = 0.7 + Math.random() * 0.8;
-              s.sent++;
-              enter({ speed: 4 + Math.random() * 1.6, hp: W.hp, skill: W.skill, scale: 1.12 + Math.random() * 0.22 });
-            }
-            const fallen = g.combat.felled - s.base;
-            if (!s.captain && s.sent >= W.men && fallen >= W.men - 1 && W.name) {
-              s.captain = enter({ speed: 4.6, hp: W.captain, skill: 0.45, scale: W.scale, might: 1.35, big: true, name: W.name, haste: W.haste });
-              if (s.captain) { g.combat.boss = s.captain; g.say(W.line, '', 5); g.audio.play('roar', 1, 0.8); }
-            }
-            g.combat.at = W.at;
-            const all = W.men + (W.name ? 1 : 0);
-            g.objectiveSub(`${W.title} · ${Math.min(fallen, all)} / ${all}`);
-            if (fallen >= all) {
-              if (++s.wave >= WAVES.length) { s.go(1); break; }
-              s.base = g.combat.felled; s.sent = 0; s.captain = null; g.combat.boss = null; g.waveT = 2.4;
+            const r = s.waves.update(g.dt);
+            if (r === 'done') { s.go(1); break; }
+            if (r === 'next') {
               g.audio.play('conch', 0.6, 0.8);
-              g.checkpoint = 1; g.waveFrom = s.wave;
+              g.checkpoint = 1; g.waveFrom = s.waves.wave;
               g.combat.health = g.combat.max;
               g.hud.setStrip('Checkpoint');
             }
@@ -531,6 +528,7 @@ export const CHAPTERS = [
   },
   // ------------------------------------------------------------------ 7
   {
+    id: 'fire', music: 'fire',
     title: 'Lanka Ablaze',
     line: '“Set his tail alight. Then parade him around the city.”',
     hour: 0.3,
@@ -627,6 +625,7 @@ export const CHAPTERS = [
   },
   // ------------------------------------------------------------------ 8
   {
+    id: 'home', music: 'home',
     title: 'Return',
     line: 'From Arista, back across the sea to the waiting monkeys.',
     hour: 0.18,
@@ -708,10 +707,7 @@ export const CHAPTERS = [
           else if (s.wait === 0) { s.wait = -1; g.talk(S.seenSita, {}, () => s.go(4)); }
           break;
         case 4:
-          if (s.enter()) {
-            g.goal('The search is done', 'Fly freely. <kbd>X</kbd> changes size. <kbd>Esc</kbd> for chapters.');
-            g.unlock(8);
-          }
+          if (s.enter()) g.next();
           break;
       }
     },
@@ -741,22 +737,42 @@ const WAVES = [
   { title: 'The ministers’ sons', men: 7, most: 6, at: 4, hp: 4, skill: 0.35, name: 'Prince Akṣa', scale: 1.6, captain: 16, haste: 0.78, line: 'Last came Akṣa, Rāvaṇa’s young son, quick and without fear.' },
 ];
 
+export const CHAPTERS = [...BEFORE, ...SUNDARA, ...AFTER];
+/** These may be played from the start, whatever has been finished. */
+export const OPEN = CHAPTERS.findIndex((c) => c.id === 'mahendra');
+export const indexOf = (id) => CHAPTERS.findIndex((c) => c.id === id);
+
 /** Runs the current chapter. */
 export class Story {
   constructor(g) {
     this.g = g;
-    this.index = -1;
+    this.index = -1; // its place in the story; -1 in the open world
+    this.now = null;
     this.steps = new Steps();
+    this.waiting = false;
   }
 
-  get chapter() { return CHAPTERS[this.index]; }
+  get chapter() { return this.now; }
+  get id() { return this.now?.id; }
 
-  begin(i, fromPrev = false) {
+  /** what: a chapter's number or id, or 'roam' for the open world. */
+  begin(what, fromPrev = false) {
     const g = this.g;
-    const prev = this.chapter;
-    prev?.end?.(g);
+    const i = typeof what === 'number' ? what : indexOf(what), c = what === 'roam' ? ROAM : CHAPTERS[i];
+    if (!c) return;
+    // Its people are fetched the first time they are wanted.
+    const miss = (c.needs ?? []).filter((k) => g.cast.models[k] === undefined);
+    if (miss.length) {
+      const mine = (this.waiting = {}); // another chapter chosen meanwhile takes its place
+      g.hud.fadeTo(true);
+      g.fetch(miss).then(() => { if (this.waiting !== mine) return; this.waiting = false; g.hud.fadeTo(false); this.begin(what, fromPrev); });
+      return;
+    }
+    if (this.waiting) { this.waiting = false; g.hud.fadeTo(false); }
+    this.now?.end?.(g);
     g.dialogue?.cancel();
     g.cast.clear();
+    g.deeds.clear();
     g.household.reset(false);
     g.rings.clear();
     g.hud.clearSay();
@@ -769,28 +785,36 @@ export class Story {
     g.seen = 0;
     g.combat.reset();
     g.stealth = false;
-    if (i < 6) g.fire.reset();
-    g.fire.setLit(i === 6 || g.fire.count > 0);
+    g.clock = c.clock?.[0] ?? null; // an hour of the real day, for the chapters that keep one
+    g.dayLength = c.clock?.[1];
+    // Laṅkā burns in one chapter only, and still smokes in the next.
+    if (c.id !== 'home') g.fire.reset();
+    g.fire.setLit(c.id === 'fire' || g.fire.count > 0);
+    g.world.setu.lay(c.setu ?? 0);
     g.tailFire = false;
     g.m.locked = false;
+    g.m.sizeTarget = 1;
     g.cam.cinematic = null;
-    this.index = i;
-    this.steps = new Steps();
-    const c = this.chapter;
+    this.index = c === ROAM ? -1 : i;
+    this.now = c;
+    this.steps = new Steps(BEFORE.includes(c) || AFTER.includes(c));
     g.flags.metLanka = false;
-    if (!fromPrev) g.setHour(c.hour, 0);
+    if (!fromPrev && c.hour != null) g.setHour(c.hour, 0);
     c.start(g, fromPrev);
     g.cam.cut = true;
     this.aim = fromPrev ? 0 : 0.5;
-    g.hud.showCard(`Chapter ${i + 1}`, c.title, c.line);
-    g.unlock(i);
-    if (fromPrev) g.audio.sting('win');
-    g.audio.music(i);
+    if (c === ROAM) g.hud.showCard('The open world', c.title, c.line);
+    else {
+      g.hud.showCard(`Chapter ${i + 1}`, c.title, c.line);
+      g.unlock(i);
+      if (fromPrev) g.audio.sting('win');
+    }
+    if (c.music) g.audio.music(c.music);
   }
 
   update(dt) {
-    const c = this.chapter;
-    if (!c) return;
+    const c = this.now;
+    if (!c || this.waiting) return;
     this.steps.t += dt;
     c.update(this.g, this.steps);
     // A chapter that starts on foot starts facing its first marked goal, so
@@ -812,15 +836,13 @@ export class Story {
 
   /** Restart at the chapter's last checkpoint (or its start). */
   retry() {
-    const g = this.g;
+    const g = this.g, c = this.now, cp = g.checkpoint;
     g.dialogue?.cancel();
-    const c = this.chapter;
-    const cp = g.checkpoint;
-    if (cp && c.checkpoint) {
+    if (c.checkpoint && (cp || c === ROAM)) {
       g.seen = 0;
       const to = c.checkpoint(g, cp); // true, or the step to take up again
-      if (to !== false) { g.combat.reset(); this.steps.go(typeof to === 'number' ? to : cp); g.cam.cut = true; return; }
+      if (to !== false) { g.combat.reset(); g.cam.cinematic = null; g.m.locked = false; this.steps.go(typeof to === 'number' ? to : cp); g.cam.cut = true; return; }
     }
-    this.begin(this.index);
+    this.begin(c === ROAM ? 'roam' : this.index);
   }
 }

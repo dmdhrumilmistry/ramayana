@@ -73,6 +73,7 @@ export class Kit {
     this.lamps = [];
     this.glows = []; // lamps whose light falls on what is round them, indoors
     this.chunkKey = '0,0';
+    this.region = ''; // 'far': of the mainland, not drawn from across the sea
     this.detailMeshes = [];
   }
 
@@ -80,7 +81,7 @@ export class Kit {
 
   /** Start a building at world (x, z): picks the district it merges into. */
   site(x, z) {
-    this.chunkKey = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
+    this.chunkKey = `${this.region} ${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
     this.detailKey = `d${Math.floor(x / DETAIL_CHUNK)},${Math.floor(z / DETAIL_CHUNK)}`;
   }
 
@@ -370,6 +371,7 @@ export class Kit {
         mesh.userData.reach = layer === 'body' ? 0 : layer === 'mid' ? 2.6 : 1;
         if (key.startsWith('in ')) { mesh.userData.inside = true; mesh.castShadow = layer === 'body'; this.detailMeshes.push(mesh); }
         else if (layer !== 'body') this.detailMeshes.push(mesh);
+        else if (key.startsWith('far')) { mesh.userData.land = true; this.detailMeshes.push(mesh); }
         parent.add(mesh);
       }
     }
@@ -382,6 +384,7 @@ export class Kit {
     for (const m of this.detailMeshes) {
       const s = m.geometry.boundingSphere;
       if (m.userData.inside) { m.visible = Math.hypot(cam.x - s.center.x, cam.z - s.center.z) < s.radius + 34 && cam.y < s.center.y + 26; continue; }
+      if (m.userData.land) { m.visible = Math.hypot(cam.x - s.center.x, cam.z - s.center.z) - s.radius < 2700; continue; }
       m.visible = Math.hypot(cam.x - s.center.x, cam.y - s.center.y, cam.z - s.center.z) - s.radius < dist * m.userData.reach;
       m.castShadow = shadows;
     }

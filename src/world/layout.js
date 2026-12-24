@@ -44,4 +44,19 @@ export const MAINAKA = { x: 60, z: -2050 };
 export const SURASA = { x: -40, z: -1600 };
 export const SIMHIKA = { x: 30, z: -1250 };
 
+// The mainland beyond Mahendra, for the chapters before and after the leap.
+// Ṛṣyamūka, the hill where Sugrīva hid; lake Pampā at its foot; and Kiṣkindhā,
+// the vānaras' city, in a bowl of the hills behind.
+export const RISHYAMUKA = { x: -1900, z: -4520, r: 400, h: 150 };
+export const PAMPA = { x: -1480, z: -4270, r: 118 };
+export const KISHKINDHA = { x: -2180, z: -5060, r: 112, y: 58, gate: 0.95 }; // gate: the way it faces
+// Ayodhyā in the plain, on the Sarayū, which runs down to the sea.
+export const AYODHYA = { x: 1950, z: -4720, r: 205, y: 24 };
+export const SARAYU = { w: 30, way: [[1560, -4980], [1640, -4640], [1800, -4470], [2060, -4420], [2250, -4240], [2230, -3900], [2360, -3500], [2300, -2900]] };
+// The snow mountains, and the peak on which the healing herbs grow.
+export const HIMALAYA = { z0: -5150, z1: -5880 };
+export const OSHADHI = { x: 250, z: -5660, r: 330, y: 372 };
+// Nala's bridge: from the mainland to Laṅkā's northern shore.
+export const SETU = { x0: 470, z0: -3230, x1: 210, z1: -960, w: 11, y: 2.6 };
+
 export const WORLD = { size: 9600, cx: 0, cz: -1500 };

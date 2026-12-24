@@ -10,11 +10,14 @@ const _p = new THREE.Vector3();
 
 export class Indoors {
   constructor(places, glows) {
-    this.glows = glows.map((g) => ({ ...g, d: 0 }));
+    this.house = this.glows = glows.map((g) => ({ ...g, d: 0 }));
+    // Open halls, lit by night.
+    this.halls = (places.halls ?? []).map((h) => ({ ...h, glows: h.glows.map((g) => ({ ...g, d: 0 })) }));
     const y = places.inside.floorY, H = HALF - WALL / 2;
     this.y0 = y - 0.6; this.y1 = y + CEIL - FLOOR + 0.4;
-    U.uHouse.value[0].set(0, (this.y0 + this.y1) / 2, 0);
-    U.uHouse.value[1].set(H, (this.y1 - this.y0) / 2, H);
+    this.box = [new THREE.Vector3(0, (this.y0 + this.y1) / 2, 0), new THREE.Vector3(H, (this.y1 - this.y0) / 2, H)];
+    U.uHouse.value[0].copy(this.box[0]);
+    U.uHouse.value[1].copy(this.box[1]);
     this.half = HALF - WALL;
     this.eye = 0; // 0 outside .. 1 used to the lamplight
     this.rooms = places.inside.rooms;
@@ -28,9 +31,11 @@ export class Indoors {
   update(dt, lens, look) {
     const about = _p.copy(lens).addScaledVector(look, 7);
     const near = Math.max(Math.abs(lens.x), Math.abs(lens.z)) < 130;
-    U.uIndoors.value = near ? 1 : 0;
+    const night = U.uNight.value, hall = !near && night > 0.02 ? this.halls.find((h) => Math.hypot(h.at.x - lens.x, h.at.z - lens.z) < 140) : null;
+    U.uIndoors.value = near ? 1 : hall ? 2 + night : 0;
+    if (hall) { U.uHouse.value[0].copy(hall.at); U.uHouse.value[1].copy(hall.half); this.glows = hall.glows; } else { U.uHouse.value[0].copy(this.box[0]); U.uHouse.value[1].copy(this.box[1]); this.glows = this.house; }
     this.eye = damp(this.eye, this.has(lens) ? 1 : 0, 2.6, dt);
-    if (!near) return;
+    if (!near && !hall) return;
     for (const g of this.glows) g.d = Math.hypot(g.x - about.x, (g.y - about.y) * 0.5, g.z - about.z) - g.power * 0.12;
     this.glows.sort((a, b) => a.d - b.d);
     const L = U.uLamps.value, edge = Math.max(4, this.glows[L.length]?.d ?? 1e3), t = U.uTime.value;

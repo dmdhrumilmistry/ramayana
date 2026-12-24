@@ -9,7 +9,8 @@ import { Collider } from './collide.js';
 import { groundRing, heightAt, landAt } from './terrain.js';
 import { plantTrees, scatterRocks } from './nature.js';
 import { mansion, torana, gopura, goldenWall, palace, pushpaka, groveTemple, guardianTemple, chhatri, PAL, seeded } from './architecture.js';
-import { LANKA, GROVE, POOLS, POOL_DEPTH, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, WORLD } from './layout.js';
+import { LANKA, GROVE, POOLS, POOL_DEPTH, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, WORLD, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, OSHADHI } from './layout.js';
+import { buildRealms, cleared, Setu } from './realms.js';
 import { rng, angleDelta, makeNoise2, fbm, smoothstep } from '../core/math.js';
 
 
@@ -298,12 +299,27 @@ export function buildWorld(mats) {
   for (let i = 0, n = 0; n < 900 && i < 9000; i++) {
     const x = R.range(-WORLD.size / 2.2, WORLD.size / 2.2), z = R.range(MAINLAND_Z - 1800, MAINLAND_Z + 200);
     const h = heightAt(x, z);
-    if (h < 3 || Math.hypot(x - MAHENDRA.x, z - MAHENDRA.z) < MAHENDRA.r * 1.9 || !wooded(x, z)) continue;
+    if (h < 3 || Math.hypot(x - MAHENDRA.x, z - MAHENDRA.z) < MAHENDRA.r * 1.9 || cleared(x, z) || !wooded(x, z)) continue;
     n++;
     addTree(h < 12 ? 'palm' : 'banyan', x, z, R.range(0.9, 1.6));
   }
+  // Round Pampā, up Ṛṣyamūka and about Kiṣkindhā's crags; the plain of Ayodhyā; pines under the snow.
+  const woods = (cx, cz, r0, r1, n, tries, pick, thick = false) => {
+    for (let i = 0, k = 0; k < n && i < tries; i++) {
+      const a = R() * Math.PI * 2, r = Math.sqrt(R.range(r0 * r0, r1 * r1)), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r, h = heightAt(x, z);
+      if (h < 1.6 || cleared(x, z) || !(thick || wooded(x, z))) continue;
+      k++;
+      addTree(pick(h, R()), x, z, R.range(0.85, 1.45));
+    }
+  };
+  woods(PAMPA.x, PAMPA.z, PAMPA.r, PAMPA.r + 130, 170, 900, (h, u) => (u < 0.4 ? 'ashoka' : u < 0.7 ? 'banyan' : 'palm'), true);
+  woods(RISHYAMUKA.x, RISHYAMUKA.z, 18, 460, 420, 3000, (h, u) => (h > 150 && u < 0.6 ? 'pine' : u < 0.6 ? 'banyan' : 'ashoka'));
+  woods(KISHKINDHA.x, KISHKINDHA.z, KISHKINDHA.r + 8, 420, 260, 2000, (h, u) => (u < 0.5 ? 'banyan' : u < 0.8 ? 'ashoka' : 'pine'));
+  woods(AYODHYA.x, AYODHYA.z, AYODHYA.r + 20, 520, 280, 2200, (h, u) => (u < 0.5 ? 'banyan' : u < 0.85 ? 'ashoka' : 'palm'));
+  woods(OSHADHI.x, OSHADHI.z, 90, 620, 300, 2600, () => 'pine');
   // Where no undergrowth comes up: water, paths, floors.
   const bare = (x, z) => {
+    if (z < -4100) return cleared(x, z);
     const r = Math.hypot(x, z);
     if (r < LANKA.moatR1 + 12 && r > LANKA.wallR - 4) return true;
     if (Math.abs(x) < 8 && z < 0 && r < 760) return true;
@@ -323,7 +339,7 @@ export function buildWorld(mats) {
     if (ring.hi - ring.lo > s * 1.7 || ring.lo < -2) return;
     rocks.push({ x, y: ring.lo + s * 0.34, z, s, yaw: R() * 6 });
   };
-  for (const [c, n] of [[ARISTA, 140], [MAHENDRA, 220]]) {
+  for (const [c, n] of [[ARISTA, 140], [MAHENDRA, 220], [RISHYAMUKA, 90], [OSHADHI, 90]]) {
     for (let i = 0; i < n; i++) {
       const a = R() * Math.PI * 2, r = Math.sqrt(R()) * c.r;
       const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
@@ -354,7 +370,10 @@ export function buildWorld(mats) {
   places.mahendra = new THREE.Vector3(MAHENDRA.x, my + 1.6, MAHENDRA.z);
   places.arista = new THREE.Vector3(ARISTA.x, heightAt(ARISTA.x, ARISTA.z), ARISTA.z);
 
+  Object.assign(places, buildRealms(kit));
   kit.build(group);
+  const setu = new Setu(mats, collider);
+  group.add(setu.group);
 
   // Lamps: one instanced mesh of glowing gems; they bloom at night.
   const lampGeo = assets.parts.get('flame');
@@ -365,7 +384,7 @@ export function buildWorld(mats) {
   group.add(lamps);
 
   const detail = { update: (cam, dist, shadows) => kit.updateDetail(cam, dist, shadows) };
-  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, moats, pools, forest, bare };
+  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, moats, pools, forest, bare, setu };
 }
 
 /** Still water: rings for the moats, discs for the grove pools. */

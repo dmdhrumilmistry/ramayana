@@ -184,3 +184,23 @@ kbd { font-family: var(--serif); font-weight: 700; display: inline-block; min-wi
 .red { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 52%, #7a060a99 100%); }
 .layer.talking > .vital, .layer.talking > .foebar { opacity: 0; }
 @media (max-height: 480px) { .vital { bottom: 34px; } .vital b { width: 170px !important; height: 8px !important; } .foebar { top: 46px; } }
+
+/* Chapters in the pause menu, and the end of a chapter. */
+.pause .go { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 14px; }
+.pause .list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+.pause .list button { width: 100%; text-align: left; font-size: 16px; padding: 6px 10px; }
+.pause .list i { font-style: normal; display: inline-block; width: 1.7em; color: var(--gold); }
+.pause .list button.on { border-color: var(--gold); background: #ffcf6a2a; }
+.pause button:disabled { opacity: 0.35; cursor: default; }
+.pause .hours { margin-top: 10px; font-size: 17px; } .pause .hours button { margin-left: 6px; padding: 4px 12px; font-size: 16px; }
+.done { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: #0a0610a0; pointer-events: auto; }
+.done.show { display: flex; }
+.done .box { text-align: center; width: min(92vw, 560px); max-height: 92vh; overflow: auto; box-sizing: border-box; background: linear-gradient(#24142cf4, #140a1af4); border: 1px solid #ffcf6a55; border-radius: 16px; padding: 24px 28px; box-shadow: 0 10px 50px #000c; }
+.done small { letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); font-size: 14px; }
+.done h3 { font-family: var(--display); font-size: clamp(28px, 5vw, 40px); margin: 6px 0 8px; font-weight: 400; }
+.done p { font-size: 19px; font-style: italic; margin: 0 0 18px; color: #f2e2c8; }
+.done button { cursor: pointer; font: inherit; font-size: 18px; color: var(--paper); background: #ffffff12; border: 1px solid #ffffff30; border-radius: 12px; padding: 9px 16px; }
+.done button.main { width: 100%; font-size: 21px; background: #ffcf6a; color: #2a1408; border-color: #ffcf6a; }
+.done .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+.title .chapters button.roam { border-color: #ffcf6a88; color: #ffcf6a; }
+.pause h4 { font-family: var(--display); font-weight: 400; color: var(--gold); font-size: 22px; margin: 18px 0 4px; }

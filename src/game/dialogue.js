@@ -173,7 +173,7 @@ export class Dialogue {
   frame(who) {
     const g = this.g;
     if (this.shot) return;
-    const npc = Object.values(this.npcs).find(Boolean);
+    const npc = Object.values(this.npcs).find((f) => f && !f.masks);
     if (!npc) return;
     const hero = g.m.pos;
     const other = who && who !== 'Hanumān' && this.npcs[who] ? this.npcs[who] : npc;
@@ -183,7 +183,7 @@ export class Dialogue {
     for (const f of Object.values(this.npcs)) if (f) f.watch = f !== this.npcs[who] && this.npcs[who] ? this.npcs[who] : null;
     // Turn them to each other.
     g.m.heading = Math.atan2(a.x - hero.x, a.z - hero.z);
-    if (!this.overheard) for (const f of Object.values(this.npcs)) if (f && f.behave !== 'flung') f.turnTo = Math.atan2(hero.x - f.pos.x, hero.z - f.pos.z);
+    if (!this.overheard) for (const f of Object.values(this.npcs)) if (f && f.behave !== 'flung' && !f.masks && !f.seat && f.behave !== 'ride' && f.behave !== 'down') f.turnTo = Math.atan2(hero.x - f.pos.x, hero.z - f.pos.z);
     if (this.overheard) {
       // Hanumān is hidden: watch the speaker from among the listeners,
       // on the side toward his hiding place.
@@ -211,7 +211,8 @@ export class Dialogue {
     const from = talkerIsHero ? a : hero;
     const to = talkerIsHero ? hero : a;
     const back = talkerIsHero ? d : d.clone().negate();
-    const h = talkerIsHero ? 1.45 * g.m.size : 1.55 * (other.scale ?? 1);
+    const up = (f) => (f.seat ? f.root.position.y - f.pos.y : 0);
+    const h = talkerIsHero ? 1.45 * g.m.size : 1.55 * (other.scale ?? 1) + (other.seat ? -0.35 + up(other) : 0);
     // Over Hanumān's left shoulder (the mace rides on his right), or over
     // the other speaker's right.
     const sideK = talkerIsHero ? 1.1 : -1.25;

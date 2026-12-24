@@ -145,7 +145,7 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
           vDepth = uLevel - bedAt(p);
           // Waves lie down as the bottom rises, and far off toward the horizon.
           float off = distance(p, cameraPosition.xz);
-          float amp = uAmp * (.12 + .88 * smoothstep(1., 16., vDepth)) * sets(p, uTime) * (1. - smoothstep(1100., 1700., off));
+          float amp = uAmp * (.12 + .88 * smoothstep(1., 16., vDepth)) * (.05 + .95 * smoothstep(-3800., -3350., p.y)) * sets(p, uTime) * (1. - smoothstep(1100., 1700., off));
           vAmp = amp; vP = p;
           // The net widens outward; a wave finer than its mesh is left to the shading.
           float mesh = uCell * (1. + uWarp * off * off);
@@ -411,7 +411,7 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
 
 /** How high the sea stands at (x, z), matching the shader. */
 export function waveHeight(x, z, t, amp = 1) {
-  const a0 = amp * (0.12 + 0.88 * smoothstep(1, 16, -bedAt(x, z))) * sets(x, z, t);
+  const a0 = amp * (0.12 + 0.88 * smoothstep(1, 16, -bedAt(x, z))) * (0.05 + 0.95 * smoothstep(-3800, -3350, z)) * sets(x, z, t); // inland water is calm
   let px = x, pz = z, y = 0;
   // The waves also carry the surface sideways: find the point that is here.
   for (let n = 0; n < 3; n++) {

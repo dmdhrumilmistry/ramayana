@@ -85,7 +85,7 @@ export class Collider {
         const cell = this.grid.get(this.key(ix, iz));
         if (!cell) continue;
         for (const b of cell) {
-          if (b.seen === st) continue;
+          if (b.seen === st || b.set?.off) continue;
           b.seen = st;
           out.push(b);
         }

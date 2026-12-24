@@ -97,7 +97,7 @@ export class Combat {
     return best;
   }
 
-  mayHit(n) { return (n.kind === 'guard' || n.kind === 'rakshasi') && n.hp > 0 && !n.peace && n.behave !== 'flung' && n.behave !== 'down'; }
+  mayHit(n) { return (n.kind === 'guard' || n.kind === 'rakshasi') && n.hp > 0 && !n.peace && n.behave !== 'flung' && n.behave !== 'down' && n.behave !== 'ride'; }
 
   update(dt) {
     const g = this.g, m = g.m;
@@ -120,7 +120,7 @@ export class Combat {
     if ((g.ev.slam || 0) > 0 || (g.ev.land || 0) > 0.75) this.shock(m.pos, Math.max(g.ev.slam || 0, g.ev.land || 0));
     // Bodies do not pass through one another.
     for (const n of g.cast.list) {
-      if (n.behave === 'flung' || n.behave === 'down') continue;
+      if (n.behave === 'flung' || n.behave === 'down' || n.behave === 'ride' || n.masks) continue;
       const dx = m.pos.x - n.pos.x, dz = m.pos.z - n.pos.z, d = Math.hypot(dx, dz) || 1e-3, r = 0.30 * m.size + 0.30 * n.scale;
       if (d < r && Math.abs(m.pos.y - n.pos.y) < 1.7 * Math.max(n.scale, m.size) && m.mode === 'ground') {
         const k = (r - d) / d;

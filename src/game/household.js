@@ -36,7 +36,8 @@ export class Household {
     if (this.due && !this.here) {
       // The people of the city are fetched the first time they are wanted.
       const g = this.g, got = ['lady', 'citizen'].map((k) => (g.cast.models[k] ??= g.folk.model(k)));
-      if (got.every(Boolean)) this.fill();
+      g.fetch(['mandodari']);
+      if (got.every(Boolean) && g.cast.models.mandodari !== undefined) this.fill();
     }
     else if (!this.due && this.here) this.empty();
   }
@@ -45,7 +46,7 @@ export class Household {
     const g = this.g, I = g.P.inside, L = (this.here = []);
     const lie = (kind, bed, o = {}) => { const n = g.cast.add(kind, { bed, ...o }); if (n) L.push(n); return n; };
     this.king = lie('ravana', I.king, { scale: 1.35, name: 'Rāvaṇa' });
-    this.queen = lie('lady', I.queen, { scale: 1.12, name: 'Mandodarī', dye: '#c9962e' });
+    this.queen = lie('mandodari', I.queen, { scale: 1.08, name: 'Mandodarī' });
     let w = 0, f = 0;
     const hues = ['#7a2b52', '#2f5a86', '#b5532a', '#3b7a5a', '#8a3440', '#5b4a94', '#c08a2c'];
     I.sleepers.forEach((bed, i) => {
@@ -61,7 +62,7 @@ export class Household {
 
   empty() {
     const l = this.g.cast.list;
-    for (const n of this.here) if (n && l.includes(n)) this.g.cast.remove(n);
+    for (const n of this.here ?? []) if (n && l.includes(n)) this.g.cast.remove(n);
     this.here = null; this.king = this.queen = null;
   }
 

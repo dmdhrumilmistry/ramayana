@@ -338,6 +338,36 @@ export class Tail {
 // --------------------------------------------------------------------------
 
 /**
+ * The skin of the legs that lies deep under cloth (its baked shade is dark) is
+ * never to be seen; drawn, it shows through the folds as black holes when the
+ * calf swings back. Done once for each model.
+ */
+function bare(mesh) {
+  const g = mesh.geometry;
+  if (g.userData.bare || !g.index || !g.attributes.color) return;
+  g.userData.bare = true;
+  const leg = new Set(mesh.skeleton.bones.map((b, i) => (/(Left|Right)(Up)?Leg$/.test(b.name) ? i : -1)).filter((i) => i >= 0));
+  const { skinIndex: J, skinWeight: W, color: C } = g.attributes, n = C.count, dark = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    let w = 0;
+    for (let k = 0; k < 4; k++) if (leg.has(J.getComponent(i, k))) w += W.getComponent(i, k);
+    dark[i] = w > 0.6 && C.getX(i) < 0.30 ? 1 : 0;
+  }
+  const I = g.index.array, out = [];
+  for (let i = 0; i < I.length; i += 3) if (dark[I[i]] + dark[I[i + 1]] + dark[I[i + 2]] < 3) out.push(I[i], I[i + 1], I[i + 2]);
+  if (out.length < I.length) g.setIndex(new THREE.BufferAttribute(I.constructor.from(out), 1));
+  // What is left near the hem draws in, the more the deeper it lies.
+  const P = g.attributes.position, N = g.attributes.normal;
+  for (let i = 0; i < n; i++) {
+    let w = 0;
+    for (let k = 0; k < 4; k++) if (leg.has(J.getComponent(i, k))) w += W.getComponent(i, k);
+    const d = 0.032 * w * Math.min(1, Math.max(0, (0.85 - C.getX(i)) / 0.45));
+    if (d > 0) P.setXYZ(i, P.getX(i) - N.getX(i) * d, P.getY(i) - N.getY(i) * d, P.getZ(i) - N.getZ(i) * d);
+  }
+  P.needsUpdate = true;
+}
+
+/**
  * A dressed, animated character.
  * kind: hanuman | sita | ravana | guard | rakshasi | angada | jambavan
  */
@@ -358,6 +388,7 @@ export class Character {
       if (same) o.skeleton = skeleton;
     });
     this.skeleton = skeleton;
+    model.traverse((o) => { if (o.isSkinnedMesh && o.name === 'Body') bare(o); });
     this.root.add(model);
     this.bones = boneMap(model);
     model.updateMatrixWorld(true);
@@ -365,7 +396,7 @@ export class Character {
     let chains = null;
     model.traverse((o) => { if (o.userData.soft) chains = JSON.parse(o.userData.soft); });
     // Normalise to a target height so every export lines up.
-    const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9 }[kind] ?? 1.7);
+    const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9, rama: 2.0, lakshmana: 1.96, sugriva: 1.94, vibhishana: 2.2, mandodari: 1.76, sage: 1.78, citizen: 1.84, lady: 1.68, vanara: 1.7 }[kind] ?? 1.7);
     this.unit = target / this.baseHeight;
     this.soft = chains ? new Soft(chains, this.bones, model) : null; // measured before the figure is scaled
     model.scale.setScalar(this.unit);
@@ -424,13 +455,15 @@ export class Character {
     this.reel = new Reel();
     this.blow = null; // { B, u, pitch }: a blow on its way
     this.pain = new Pain(this);
-    this.pose = { ward: 0, arms: 0, swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0, tread: 0 };
+    this.pose = { ward: 0, arms: 0, swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0, tread: 0, hold: 0, draw: 0 };
     if (kind === 'hanuman') this.dressHanuman();
     if (kind === 'angada') {
       // A vānara: the same living tail as Hanumān's, in a golden coat.
       this.tailMat = furMaterial(0xf0c890);
       this.tail = new Tail(this.tailMat, 20);
     }
+    if (kind === 'sugriva') this.tail = new Tail((this.tailMat = furMaterial(0xe0a860)), 20);
+    if (kind === 'rama' || kind === 'lakshmana') this.dressPrince();
     if (kind === 'vanara') this.tail = new Tail((this.tailMat = furMaterial(0xc09058)), 20);
     if (kind === 'ravana') this.dressRavana();
     if (kind === 'guard' || kind === 'rakshasi') this.dressGuard(kind);
@@ -491,6 +524,28 @@ export class Character {
       m.position.copy(m.home.p);
       m.quaternion.identity();
     }
+  }
+
+  /** A bow slung across the back, and the same bow in the hand when he draws it. */
+  dressPrince() {
+    this.slung = this.attach('Spine2', prop('bow'), [0.02, 0.05, -0.19], [0, Math.PI, 0.62], 1);
+    this.bow = this.attach('LeftHand', prop('bow'), [0, 0.075, 0.03], [0, 0, 0], 1.05);
+    this.bow.visible = false;
+  }
+
+  /** Bow arm out, string hand at the cheek. */
+  drawBow(k, D) {
+    const B = this.bones;
+    aimBone(B.Spine1, B.Spine2, D(0.1, 1, -0.06), k * 0.5);
+    aimBone(B.LeftArm, B.LeftForeArm, D(-0.12, 0.06, 1), k);
+    aimBone(B.LeftForeArm, B.LeftHand, D(-0.06, 0.06, 1), k);
+    aimBone(B.RightArm, B.RightForeArm, D(0.92, 0.12, 0.1), k);
+    aimBone(B.RightForeArm, B.RightHand, D(-0.72, 0.16, 0.66), k);
+    this.model.updateMatrixWorld(true);
+    _m0.makeBasis(D(-1, 0, 0), D(0, 1, 0), D(0, 0, 1));
+    _q1.setFromRotationMatrix(_m0);
+    this.bow.parent.getWorldQuaternion(_q2).invert();
+    this.bow.quaternion.copy(_q2.multiply(_q1));
   }
 
   dressRavana() {
@@ -608,7 +663,11 @@ export class Character {
       aimBone(B.RightArm, B.RightForeArm, D(0.3, -0.85, 0.28), carry);
       aimBone(B.RightForeArm, B.RightHand, D(-0.12, 0.8, 0.55), carry);
     }
-    this.act.hands(aimBone, D);
+    if (P.hold > 0.01) {
+      // Both arms up under a burden.
+      aimBone(B.LeftArm, B.LeftForeArm, D(-0.42, 1, 0.10), P.hold); aimBone(B.RightArm, B.RightForeArm, D(0.42, 1, 0.10), P.hold);
+      aimBone(B.LeftForeArm, B.LeftHand, D(0.02, 1, 0.04), P.hold); aimBone(B.RightForeArm, B.RightHand, D(-0.02, 1, 0.04), P.hold);
+    } else this.act.hands(aimBone, D);
     this.pain.apply(this.dt ?? 0.016, D, fwd, this.root.scale.x, !!this.blow || P.ward > 0.5);
     // Treading water: the hands scull flat before him, the legs circle.
     if (P.tread > 0.01) {
@@ -635,6 +694,10 @@ export class Character {
         _q2.multiply(_q1);
         mace.quaternion.slerp(_q2, carry);
       }
+    }
+    if (this.bow) {
+      this.bow.visible = P.draw > 0.35; this.slung.visible = !this.bow.visible;
+      if (P.draw > 0.01) this.drawBow(P.draw, D);
     }
     if (P.sit > 0.01) {
       aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.2, 0, 1), P.sit);

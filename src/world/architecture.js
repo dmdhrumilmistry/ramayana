@@ -88,7 +88,7 @@ export function mansion(k, lot) {
   const storeys = lot.storeys;
   k.site(x, z);
   k.push(x, lot.y, z, yaw);
-  const wall = lot.gold ? PAL.none : WALLS[Math.floor(rnd() * WALLS.length)];
+  const wall = lot.gold ? PAL.none : (lot.pale ? [PAL.white, PAL.moon, PAL.cream, PAL.white, PAL.rose] : WALLS)[Math.floor(rnd() * (lot.pale ? 5 : WALLS.length))];
   const roofC = ROOFS[Math.floor(rnd() * ROOFS.length)];
   // Plinth and steps.
   k.box('plinth', PAL.none, 0, 1, 0, w + 3, 2, d + 3, { topTile: 'pave', bay: 4.6 });
@@ -459,7 +459,7 @@ export function pushpaka(k, x, y, z) {
 }
 
 /** The temple of a thousand marble pillars in the Aśoka grove. */
-export function groveTemple(k, x, y, z, yaw) {
+export function groveTemple(k, x, y, z, yaw, { hall = false } = {}) {
   k.site(x, z);
   k.push(x, y, z, yaw);
   const W = 34, D = 26;
@@ -469,7 +469,8 @@ export function groveTemple(k, x, y, z, yaw) {
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
     const edge = i === 0 || j === 0 || i === nx - 1 || j === nz - 1;
     const px = -W / 2 + 2 + (i * (W - 4)) / (nx - 1), pz = -D / 2 + 2 + (j * (D - 4)) / (nz - 1);
-    if (!edge && (i + j) % 2) continue;
+    if (!edge && ((i + j) % 2 || (hall && Math.abs(px) < 9))) continue;
+    if (hall && j === nz - 1 && Math.abs(px) < 6) continue; // its front stands open
     k.part(edge ? 'column' : 'pillar', px, 3, pz, 8, 8, 8, { detail: !edge });
   }
   k.box('gems', PAL.none, 0, 11.5, 0, W + 1, 1, D + 1, { topTile: 'pave', bay: 4.6, under: true });

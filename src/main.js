@@ -26,7 +26,8 @@ import { Combat, BLOWS } from './game/combat.js';
 import { Blood } from './fx/blood.js';
 import { Fire } from './game/fire.js';
 import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
-import { Story, CHAPTERS } from './game/story.js';
+import { Story, CHAPTERS, OPEN, indexOf } from './game/story.js';
+import { Deeds } from './game/deeds.js';
 import { Dialogue } from './game/dialogue.js';
 import { Life } from './game/life.js';
 import { Folk } from './game/folk.js';
@@ -79,10 +80,19 @@ let Qs = QUALITY[qualityName];
 if (device) console.info('graphics: auto →', qualityName, device);
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
-const unlocked = () => Number(localStorage.getItem('sundara.unlocked') || 0);
+// How far the story has been opened, as a place in CHAPTERS. The game once had
+// eight chapters and counted from Mahendra: those saves are read as they were.
+const unlocked = () => {
+  const v = localStorage.getItem('sundara.open');
+  if (v != null) return Number(v);
+  const old = Number(localStorage.getItem('sundara.unlocked') || 0);
+  return old > 0 ? old + OPEN : 0;
+};
+const mayPlay = (i) => i >= 0 && i < CHAPTERS.length && i <= Math.max(unlocked(), OPEN);
+const mayRoam = () => unlocked() > 0; // once any chapter has been finished
 
 let startChapter = null;
-hud.title({ onPlay: (i) => { startChapter = i; g.input?.lockMouse(); tryStart(); }, chapters: CHAPTERS, unlocked: unlocked() });
+hud.title({ onPlay: (i) => { startChapter = i; g.input?.lockMouse(); tryStart(); }, chapters: CHAPTERS, mayPlay, mayRoam: mayRoam() });
 
 // ------------------------------------------------------------------ boot
 const g = { hud, flags: {}, sizes: [1], hour: 0.3, hourTarget: 0.3, hourRate: 0, ev: {}, pressed: {}, flash: 0, seen: 0, dt: 1 / 60 };
@@ -212,6 +222,10 @@ async function boot() {
   g.flecks = flecks;
   g.audio = new Audio();
   g.cast = new Cast(g, models);
+  // Figures that only some places need are fetched when they are first wanted.
+  const coming = {};
+  g.fetch = (list) => Promise.all(list.map((k) => (k in models ? null : (coming[k] ??= loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; })))));
+  g.deeds = new Deeds(g);
   g.household = new Household(g);
   g.combat = new Combat(g, new Blood(scene, g.fx, footing, (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z))));
   if (coarse) g.combat.blood.share = 0.5;
@@ -226,7 +240,7 @@ async function boot() {
   g.surasa = new Surasa(scene);
   g.simhika = new Simhika(scene);
   g.input = new Input(canvas, document.getElementById('ui'));
-  g.input.onUnlock = () => { if (playing && !paused && !mapOpen) setPaused(true); };
+  g.input.onUnlock = () => { if (playing && !paused && !mapOpen && !choosing) setPaused(true); };
   if (coarse) hud.enableTouch(g.input);
 
   // Story hooks.
@@ -239,15 +253,30 @@ async function boot() {
   g.saveFlags = () => localStorage.setItem('sundara.flags', JSON.stringify(Object.fromEntries(KEEP.filter((k) => k in g.flags).map((k) => [k, g.flags[k]]))));
   g.goal = (text, sub = '', target = null, label = '') => {
     const c = g.story.chapter;
-    hud.objective(`${g.story.index + 1} · ${c.title}`, text, sub);
+    hud.objective(g.story.index < 0 ? c.title : `${g.story.index + 1} · ${c.title}`, text, sub);
     g.goalTarget = target;
     g.goalLabel = label;
   };
   g.objectiveSub = (t) => { const e = hud.obj.querySelector('.sub'); if (e.textContent !== t) e.textContent = t; };
   g.say = (text, who, time) => hud.say(text, who, time);
   g.setHour = (h, rate = 0) => { g.hourTarget = h; g.hourRate = rate; if (!rate) g.hour = h; };
-  g.next = () => { if (g.story.index < CHAPTERS.length - 1) g.story.begin(g.story.index + 1, true); };
-  g.unlock = (i) => { if (i > unlocked()) localStorage.setItem('sundara.unlocked', String(i)); };
+  // A chapter is finished: some run straight into the next; after the others he
+  // may go on, or stay and wander.
+  g.next = () => {
+    const i = g.story.index;
+    if (g.story.waiting || choosing || i < 0) return;
+    g.unlock(Math.min(i + 1, CHAPTERS.length - 1));
+    if (i === CHAPTERS.length - 1) localStorage.setItem('sundara.done', '1');
+    if (CHAPTERS[i].flows) g.story.begin(i + 1, true);
+    else finished(i);
+  };
+  g.order = CHAPTERS.map((c) => c.id);
+  g.finished = () => localStorage.getItem('sundara.done') === '1';
+  g.unlocked = unlocked;
+  g.unlock = (i) => {
+    if (i > unlocked() || localStorage.getItem('sundara.open') == null) localStorage.setItem('sundara.open', String(Math.max(i, unlocked())));
+    localStorage.setItem('sundara.last', CHAPTERS[g.story.index]?.id ?? '');
+  };
   g.fail = (msg) => {
     if (g.failing) return;
     g.failing = true;
@@ -293,7 +322,7 @@ async function boot() {
   ready = true;
   hud.ready(unlocked() > 0 ? 'Continue' : 'Begin');
   addEventListener('resize', resize);
-  if (params.has('chapter')) { startChapter = Number(params.get('chapter')) - 1; }
+  if (params.has('chapter')) { const c = params.get('chapter'); startChapter = c === 'roam' ? c : Number.isNaN(Number(c)) ? Math.max(0, indexOf(c)) : Number(c) - 1; }
   tryStart();
   requestAnimationFrame(frame);
 }
@@ -371,20 +400,42 @@ let playing = false, paused = false;
 for (const e of ['click', 'keydown', 'touchend']) addEventListener(e, () => { if (!playing && g.audio && !g.audio.ctx) { g.audio.music('dawn'); g.audio.start(); } });
 function tryStart() {
   if (!ready || startChapter == null) return;
-  const i = clamp(startChapter, 0, CHAPTERS.length - 1);
+  let to = startChapter;
   startChapter = null;
   hud.hideTitle();
   g.audio.start();
   playing = true;
   hud.layer.classList.add('on');
   g.notice();
-  g.story.begin(i === 0 && unlocked() > 0 && !params.has('chapter') ? Math.min(unlocked(), CHAPTERS.length - 1) : i);
+  // Going on from where he left off.
+  if (to === 'go') { const i = indexOf(localStorage.getItem('sundara.last')); to = i >= 0 ? i : unlocked(); }
+  g.story.begin(typeof to === 'number' ? clamp(to, 0, CHAPTERS.length - 1) : to);
+}
+
+// The end of a chapter: what now?
+let choosing = false;
+function finished(i) {
+  choosing = true;
+  g.audio.sting('win');
+  g.hud.clearSay();
+  document.exitPointerLock?.();
+  g.input.clearAll();
+  const next = CHAPTERS[i + 1];
+  hud.showDone({ title: CHAPTERS[i].title, end: CHAPTERS[i].close ?? '', next: next && `${i + 2}. ${next.title}` }, (a) => {
+    choosing = false;
+    hud.showDone(null);
+    g.input.clearAll();
+    g.input.lockMouse();
+    if (a === 'next') g.story.begin(i + 1);
+    else if (a === 'again') g.story.begin(i);
+    else g.story.begin('roam', true);
+  });
 }
 
 // The full map stops the game while it is open, like the pause menu.
 let mapOpen = false;
 function setMap(v) {
-  if (v === mapOpen || !playing) return;
+  if (v === mapOpen || !playing || choosing) return;
   mapOpen = v;
   if (v) { setPaused(false); document.exitPointerLock?.(); }
   hud.showBigMap(v, g.m.pos);
@@ -392,8 +443,10 @@ function setMap(v) {
   if (!v) g.input.lockMouse();
 }
 hud.onMap = () => setMap(!mapOpen);
+const roaming = () => g.story?.id === 'roam' && g.wander;
+hud.onTravel = (pl) => { if (!roaming() || g.wander.fightOn) return; setMap(false); hud.fadeTo(true); setTimeout(() => { if (g.wander.course) g.wander.quit(); g.wander.goTo(pl); hud.fadeTo(false); }, 600); };
 
-hud.onPause = (a) => {
+hud.onPause = (a, el) => {
   if (a === 'resume') { setPaused(false); g.input.lockMouse(); }
   if (a === 'map') setMap(true);
   if (a === 'music') { g.audio.setMusic(!g.audio.musicOn); hud.showPause(true, pauseState()); }
@@ -415,10 +468,15 @@ hud.onPause = (a) => {
     localStorage.setItem('sundara.quality', order[(order.indexOf(qualitySetting) + 1) % order.length]);
     location.reload();
   }
-  if (a === 'restart') { setPaused(false); g.story.begin(g.story.index); }
-  if (a === 'title') { localStorage.setItem('sundara.unlocked', String(unlocked())); location.reload(); }
+  const go = (to) => { setPaused(false); g.input.lockMouse(); g.story.begin(to); };
+  if (a === 'restart') go(g.story.index < 0 ? 'roam' : g.story.index);
+  if (a === 'chapter') { const i = Number(el.dataset.i); if (mayPlay(i)) go(i); }
+  if (a === 'prev' || a === 'next') { const i = (g.story.index < 0 ? OPEN : g.story.index) + (a === 'next' ? 1 : -1); if (mayPlay(i)) go(i); }
+  if (a === 'roam' && mayRoam()) go('roam');
+  if (a === 'hour') { setPaused(false); g.input.lockMouse(); g.story.now.wait?.(g, el.dataset.h); }
+  if (a === 'title') location.reload();
 };
-const pauseState = () => ({ blood: g.combat.blood.on, sound: g.audio.on, music: g.audio.musicOn, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
+const pauseState = () => ({ index: g.story.index, chapters: CHAPTERS, mayPlay, mayRoam: mayRoam(), blood: g.combat.blood.on, sound: g.audio.on, music: g.audio.musicOn, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
 function setPaused(v) {
   if (v === paused) return;
   paused = v;
@@ -452,10 +510,11 @@ function frame(now) {
   U.uTime.value += dt;
   const I = g.input;
   I.poll(dt);
+  if (choosing) I.consume();
   if (I.pressed.map && playing && !paused) { setMap(!mapOpen); I.consume(); }
   if (I.pressed.pause && playing) { if (mapOpen) setMap(false); else setPaused(!paused); I.consume(); }
-  if (mapOpen) hud.drawBigMap(g.m.pos, g.m.heading, g.target, g.fire.count ? g.fire.burning : null);
-  if (playing && !paused && !mapOpen) tick(dt);
+  if (mapOpen) hud.drawBigMap(g.m.pos, g.m.heading, g.target, g.fire.count ? g.fire.burning : null, roaming() ? g.wander : null);
+  if (playing && !paused && !mapOpen && !choosing) tick(dt);
   else I.consume();
   render(dt);
   if (ready && !document.hidden) adaptResolution(dt);
@@ -599,6 +658,7 @@ function tick(dt) {
   }
   if (g.fire.count > 0) g.fire.update(dt);
 
+  g.deeds.update(dt);
   g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active, lens: g.camera.position });
   g.household.update();
   g.folk.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active, time: U.uTime.value });
@@ -689,7 +749,7 @@ function poseHero(dt) {
     // In talk the mace goes on his back, so that both hands can speak.
     const talk = g.dialogue.active && m.mode === 'ground';
     const fighting = !talk && m.mode === 'ground' && (g.combat.calm < 5 || (m.foe && g.combat.foes().some((n) => n.pos.distanceTo(m.pos) < 9 * m.size)));
-    set('carry', ((m.mode === 'ground' && !talk) || m.mode === 'air') && !fighting ? 1 : 0);
+    set('carry', ((m.mode === 'ground' && !talk) || m.mode === 'air') && !fighting && !g.deeds.load && !g.deeds.riders.length ? 1 : 0);
     set('arms', fighting && hs0(m) < 5 * m.size ? 1 : 0);
     // What he is doing shows on his face.
     c.act.flash = c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.mode === 'wallrun' ? 'effort' : null;
@@ -702,7 +762,8 @@ function poseHero(dt) {
       const head = c.maceHead(_t), r = 0.16 * m.size;
       g.maceClear = g.world.collider.resolveSphere(head, r).length ? 0 : (g.maceClear ?? 1) + dt;
     }
-    c.stowed = swim || talk || m.mode === 'climb' || (g.maceClear < 0.5 && m.strike <= 0);
+    set('hold', g.deeds.load ? 1 : 0);
+    c.stowed = swim || talk || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || (g.maceClear < 0.5 && m.strike <= 0);
     hero.lift = damp(hero.lift ?? 0, 0, swim ? 0 : 9, dt);
     if (swim) {
       // Laid out, his back rides just under the surface: the clip moves the
@@ -775,7 +836,14 @@ const exposure = () => 0.60 + 0.17 * smoothstep(0.25, 0.6, g.hour) + 0.55 * U.uN
 function render(dt) {
   if (!ready) return;
   const { scene, camera, post, m } = g;
-  if (playing) poseHero(dt);
+  if (playing) {
+    poseHero(dt);
+    g.deeds.pose();
+    // Disguised, he is not seen: another stands in his place.
+    const seen = !g.deeds.stand;
+    if (g.hero.char) g.hero.char.root.visible = seen;
+    g.hero.tail.mesh.visible = seen;
+  }
   // Shadow frustum follows the player.
   const sun = g.lights.sun;
   const fpos = playing ? m.pos : g.P.mahendra;

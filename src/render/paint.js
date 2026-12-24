@@ -312,7 +312,9 @@ const GROUND_COLOR = /* glsl */ `
       float bed = vnoise(vec2((p.y + p.x * .18 + p.z * .07) * .34 + vnoise(p.xz * .02) * 5., p.x * .006));
       L0.c = cc * (.74 + .52 * bed); L0.n = nn; h.x = hh;
     }
-    if (w.y > .01) { L1 = both(1., p.xz, dx.xz, dy.xz, .42, .041, k); h.y = L1.n.z * .8; }
+    // The turf is bent a little this way and that, or its repeats line up in rows.
+    vec2 turf = p.xz + 2.6 * vec2(vnoise(p.xz * .23), vnoise(p.zx * .19 + 17.)) + 9. * vec2(vnoise(p.zx * .031 + 3.), vnoise(p.xz * .027));
+    if (w.y > .01) { L1 = both(1., turf, dx.xz, dy.xz, .42, .041, k); h.y = L1.n.z * .8; }
     if (w.z > .01) { L2 = both(2., p.xz, dx.xz, dy.xz, .30, .032, k); h.z = L2.n.z; }
     if (w.w > .01) { L3 = both(3., p.xz, dx.xz, dy.xz, .27, .021, k); h.w = L3.n.z * .7; }
     vec4 q = w * 1.6 + h * .55 * step(.01, w);
@@ -327,6 +329,16 @@ const GROUND_COLOR = /* glsl */ `
       vec3 flat_ = vec3(N.x, N.y, N.z) + vec3(q.y * L1.n.x + q.z * L2.n.x * 1.1 + q.w * L3.n.x * .8, 0., q.y * L1.n.y + q.z * L2.n.y * 1.1 + q.w * L3.n.y * .8) * up;
       gNormal = normalize(mix(flat_, L0.n, q.x));
     #endif
+    // Snow: told by a tint no other ground has.
+    float snow = smoothstep(.90, .99, min(vColor.r, min(vColor.g, vColor.b))) * vLand.z;
+    if (snow > 0.) {
+      snow *= smoothstep(.45, .68, N.y + .12 * (vnoise(p.xz * .35) - .5) + .10 * (vnoise(p.xz * 2.1) - .5));
+      c = mix(c, vec3(.74, .79, .87) * (.93 + .10 * vnoise(p.xz * .13)), snow);
+      gRough = mix(gRough, .72, snow);
+      #ifdef FINE
+        gNormal = normalize(mix(gNormal, N + vec3(vnoise(p.xz * .7) - .5, 0., vnoise(p.zx * .7 + 5.) - .5) * .22, snow));
+      #endif
+    }
     // Ground the sea has just left is dark and shines.
     float wet = smoothstep(1.3, .1, p.y);
     c *= mix(1., .52, wet); gRough = mix(gRough, .38, wet * step(-.5, p.y));
@@ -465,9 +477,14 @@ if (uIndoors > 0. && all(lessThan(abs(vWPos - uHouse[0]), uHouse[1]))) {
     lampS += f * max(nl, 0.) * pow(max(dot(Nw, normalize(L + Vw)), 0.), shine) * (shine + 6.) * .05;
   }
   const vec3 WARM = vec3(1., .66, .34);
+  // Under an open hall by night the lamps are added to the moonlight; within walls they are all there is.
+  float open = step(1.5, uIndoors);
+  vec2 off = smoothstep(.45, 1., abs(vWPos.xz - uHouse[0].xz) / uHouse[1].xz);
+  float reach = mix(1., (1. - off.x) * (1. - off.y) * (uIndoors - 2.), open);
+  lampD *= reach; lampS *= reach;
   vec3 F = mix(vec3(.04), diffuseColor.rgb, metal);
-  reflectedLight.indirectDiffuse *= .10;
-  reflectedLight.indirectSpecular *= mix(.12, .16, metal);
+  reflectedLight.indirectDiffuse *= mix(.10, 1., open);
+  reflectedLight.indirectSpecular *= mix(mix(.12, .16, metal), 1., open);
   reflectedLight.directDiffuse += diffuseColor.rgb * (1. - metal) * WARM * lampD * .40;
   reflectedLight.directSpecular += F * WARM * (lampS + metal * lampD * .30);
 }

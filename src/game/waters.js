@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { Beds, Swimmers, bedList, uOpen } from '../world/waterlife.js';
 import { heightAt } from '../world/terrain.js';
-import { LANKA } from '../world/layout.js';
+import { LANKA, PAMPA } from '../world/layout.js';
 import { WATER } from '../render/post.js';
 import { U } from '../render/look.js';
 import { clamp, damp, rng, angleDelta, smoothstep, makeNoise2, TAU } from '../core/math.js';
@@ -43,6 +43,7 @@ const TIER = {
 const CELL = 46, REEF = 9, POND = 12, POD = 150, AFAR = 330;
 
 const _m = new THREE.Matrix4(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _v = new THREE.Vector3(), _c = new THREE.Vector3();
+const INLAND = -3600; // north of this the water is sweet: Pampā and the Sarayū
 const seedOf = (i, j, k = 0) => (Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791)) >>> 0;
 const hue = (r, list) => list[Math.floor(r() * list.length)];
 
@@ -86,7 +87,7 @@ export class Waters {
   /** The plants of one cell of sea bed. */
   seabed(i, j) {
     const cx = (i + 0.5) * REEF, cz = (j + 0.5) * REEF, h = heightAt(cx, cz);
-    if (h > -1.2 || h < -29) return null;
+    if (h > -1.2 || h < -29 || cz < INLAND) return null;
     const r = rng(seedOf(i, j, 5)), L = bedList();
     // Gardens of coral, with sand and grass between them.
     const lush = patchy(cx * 0.021, cz * 0.021) * 0.5 + 0.5 + 0.35 * patchy(cx * 0.075 + 9, cz * 0.075);
@@ -165,6 +166,12 @@ export class Waters {
       const free = (x, z) => Math.hypot(x - p.x, z - p.z) < p.r - 2.6;
       for (let i = 0; i < 4; i++) { const a = p.r + i * TAU / 4 + R(), d = p.r * 0.5; grow(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, p.y, 2.1 + 0.9 * R(), 2.4, i === 3, free); }
     }
+    // Pampā, "thick with lotuses": great drifts of them out from every bank.
+    const deep = (x, z) => heightAt(x, z) < -0.7;
+    for (let i = 0; i < 46; i++) {
+      const a = (i / 46) * TAU + 0.05 * R(), d = PAMPA.r * (0.42 + 0.46 * R());
+      grow(PAMPA.x + Math.cos(a) * d, PAMPA.z + Math.sin(a) * d, 0.03, 6 + 6 * R(), 1.0, R() < 0.28, deep);
+    }
     const out = new Map();
     for (const [k, l] of cells) out.set(k, l.done());
     return out;
@@ -187,10 +194,10 @@ export class Waters {
   /** What lives in one cell of the sea. */
   settle(i, j) {
     const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, h = heightAt(x, z);
-    if (h > -2.2) return [];
+    if (h > -2.2 || (z < INLAND && h < -9)) return [];
     const r = rng(seedOf(i, j)), out = [], u = r(), v = r();
     const add = (kind, k = 0) => out.push({ key: `${i},${j},${k}`, kind, x: x + (r() - 0.5) * CELL * 0.7, z: z + (r() - 0.5) * CELL * 0.7, seed: seedOf(i, j, k + 1), level: 0, roam: CELL * (0.22 + 0.2 * r()) });
-    if (h > -27) { // over the reef
+    if (z < INLAND) { add('rohu', 0); if (u < 0.55) add('gold', 1); } else if (h > -27) { // over the reef
       add(hue(r, ['tang', 'snapper', 'snapper', 'butterfly', 'parrot']), 0);
       add(hue(r, ['butterfly', 'parrot', 'tang', 'grouper', 'sardine']), 1);
       if (u < 0.18) add('turtle', 2); else if (u < 0.30 && h < -5) add('ray', 2); else if (u < 0.38 && h < -9) add('shark', 2);
@@ -239,7 +246,7 @@ export class Waters {
     uOpen.value = damp(uOpen.value, 1 - smoothstep(0.35, 0.85, night), 0.5, dt);
     const high = cam.y - Math.max(0, heightAt(cam.x, cam.z)), low = high < 70;
     this.reef.update(cam, cam.y < 42);
-    this.lotus.update(cam, high < 95 && Math.hypot(cam.x, cam.z) < 640);
+    this.lotus.update(cam, high < 95 && (Math.hypot(cam.x, cam.z) < 640 || Math.hypot(cam.x - PAMPA.x, cam.z - PAMPA.z) < 330));
     this.stir(dt);
     // Which homes are near enough to be awake.
     if (!this.where || this.where.distanceToSquared(cam) > 64) {

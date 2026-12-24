@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { makeNoise2, fbm, smoothstep, clamp, lerp } from '../core/math.js';
-import { LANKA, ARISTA, MAHENDRA, MAINLAND_Z, TEMPLE_HILL, GROVE, POOLS, POOL_DEPTH, WORLD } from './layout.js';
+import { LANKA, ARISTA, MAHENDRA, MAINLAND_Z, TEMPLE_HILL, GROVE, POOLS, POOL_DEPTH, WORLD, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, SARAYU, HIMALAYA, OSHADHI } from './layout.js';
 import { painted } from '../render/paint.js';
 import LAND from './land.json' with { type: 'json' };
 
@@ -164,9 +164,69 @@ export function shapeAt(x, z) {
     }
     // The terrace itself: level to stand on and leap from.
     land = lerp(MAHENDRA.h + 4, land, smoothstep(27, 80, md0));
-    if (land > h) h = land;
+    land = realms(x, z, land);
+    if (land > h || river(x, z) < SARAYU.w * 2.2) h = land;
   }
   return h;
+}
+
+/** How far (x, z) is from the middle of the Sarayū. */
+export function river(x, z) {
+  if (x < 1400 || x > 2600) return 1e9;
+  let best = 1e9;
+  const W = SARAYU.way;
+  for (let i = 0; i + 1 < W.length; i++) {
+    const [ax, az] = W[i], dx = W[i + 1][0] - ax, dz = W[i + 1][1] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+}
+
+/** The places of the mainland: hills, a lake, two cities' ground, the snows. */
+function realms(x, z, land) {
+  if (x < -1000 && x > -2900 && z < -3700) {
+    // Ṛṣyamūka: a long hill with spurs and a level brow.
+    const rx = x - RISHYAMUKA.x, rz = z - RISHYAMUKA.z, d0 = Math.hypot(rx, rz);
+    if (d0 < RISHYAMUKA.r * 1.5) {
+      const th = Math.atan2(rz, rx), far = smoothstep(30, 200, d0);
+      const d = d0 * (1 - far * (0.18 * Math.cos(3 * th + 1) + 0.12 * Math.cos(5 * th - 0.6) + 0.3 * fbm(n2, x * 0.006, z * 0.006, 3)));
+      land += cone(d, RISHYAMUKA.r, RISHYAMUKA.h, 1.35) + 14 * smoothstep(300, 80, d0) * smoothstep(24, 70, d0) * Math.abs(fbm(n2, x * 0.02, z * 0.02, 3));
+      land = lerp(RISHYAMUKA.h + 48, land, smoothstep(20, 62, d0));
+    }
+    // Kiṣkindhā: a level floor, with crags standing round it but for its gate.
+    const kx = x - KISHKINDHA.x, kz = z - KISHKINDHA.z, k = Math.hypot(kx, kz);
+    if (k < 420) {
+      const off = Math.abs(Math.atan2(Math.sin(Math.atan2(kx, kz) - KISHKINDHA.gate), Math.cos(Math.atan2(kx, kz) - KISHKINDHA.gate)));
+      const crag = (66 + 62 * Math.sqrt(fbm(n2, x * 0.0085, z * 0.0085, 2) ** 2 + 0.004) + 16 * fbm(n2, x * 0.03, z * 0.03, 2)) * smoothstep(118, 165, k) * smoothstep(400, 210, k) * smoothstep(0.35, 0.95, off);
+      land = lerp(KISHKINDHA.y, land + crag, smoothstep(KISHKINDHA.r, KISHKINDHA.r + 70 + 130 * smoothstep(0.75, 0.3, off), k));
+    }
+    // Pampā lies low: the sea's own level, in a wide green bowl.
+    const p = Math.hypot(x - PAMPA.x, z - PAMPA.z) * (1 + 0.16 * n2(x * 0.011, z * 0.011));
+    if (p < PAMPA.r * 2.6) land = p < PAMPA.r ? lerp(-4.6, 0.2, smoothstep(PAMPA.r * 0.45, PAMPA.r, p)) : lerp(0.2, land, smoothstep(PAMPA.r, PAMPA.r * 2.6, p));
+  }
+  if (x > 1400 && z < -2700) {
+    const a = Math.hypot(x - AYODHYA.x, z - AYODHYA.z);
+    if (a < AYODHYA.r + 260) land = lerp(AYODHYA.y, land, smoothstep(AYODHYA.r + 22, AYODHYA.r + 260, a));
+    const w = river(x, z), W = SARAYU.w;
+    if (w < W * 4) land = w < W ? lerp(-5.5, -0.4, smoothstep(W * 0.5, W, w)) : lerp(-0.4, land, smoothstep(W, W * (a < AYODHYA.r + 60 ? 1.7 : 4), w));
+  }
+  if (z < HIMALAYA.z0) {
+    // Range behind range, to the edge of the world.
+    const rise = smoothstep(HIMALAYA.z0, HIMALAYA.z1, z) * smoothstep(-6290, -6060, z) * smoothstep(4800, 4200, Math.abs(x));
+    // Great faces that meet in ridges, the ridges bent and broken by lesser ones.
+    const wx = x + 90 * n2(x * 0.0031, z * 0.0031 + 9), wz = z + 90 * n2(x * 0.0031 - 5, z * 0.0031);
+    const ridge = (f, o) => { const q = n2(wx * f + o, wz * f * 1.15 - o); return 1 - Math.sqrt(q * q + 0.0016); };
+    const main = ridge(0.00125, 4.3), side = ridge(0.0034, 1.7);
+    land = land * (1 - 0.6 * rise) + rise * (95 + 285 * main ** 1.15 + 62 * side * main + 16 * fbm(n2, x * 0.011, z * 0.011, 3));
+    const ox = x - OSHADHI.x, oz = z - OSHADHI.z, o = Math.hypot(ox, oz);
+    if (o < OSHADHI.r * 1.4) {
+      const th = Math.atan2(oz, ox), far = smoothstep(30, 160, o);
+      const d = o * (1 - far * (0.16 * Math.cos(3 * th + 0.3) + 0.10 * Math.cos(7 * th) + 0.22 * fbm(n2, x * 0.008, z * 0.008, 3)));
+      land = Math.max(land * smoothstep(60, OSHADHI.r, o), 70 + (OSHADHI.y - 40) * Math.max(0, 1 - d / OSHADHI.r) ** 1.15);
+      land = lerp(OSHADHI.y, land, smoothstep(26, 66, o));
+    }
+  }
+  return land;
 }
 
 // Tiles built so far, finest first, so heightAt can follow the drawn mesh.
@@ -226,7 +286,8 @@ function cover(x, z, h, grad, col, lay, k) {
   const garden = Math.hypot(x - GROVE.x, z - GROVE.z) < GROVE.r;
   const hill = Math.hypot(x - TEMPLE_HILL.x, z - TEMPLE_HILL.z) < TEMPLE_HILL.r;
   const inside = r < LANKA.wallR + 2;
-  const paved = inside && !garden && !hill ? 1 : 0;
+  const town = z < -4400 && Math.hypot(x - AYODHYA.x, z - AYODHYA.z) < AYODHYA.r - 4 ? 1 : 0;
+  const paved = (inside && !garden && !hill) || town || (z < -4900 && Math.hypot(x - KISHKINDHA.x, z - KISHKINDHA.z) < 40) ? 1 : 0;
   let rock = 0, scree = 0, sand = 0;
   T.r = T.g = T.b = 1;
   if (!inside || hill) {
@@ -246,6 +307,12 @@ function cover(x, z, h, grad, col, lay, k) {
     // The red and dark mineral veins the poem gives the mountain.
     const ore = smoothstep(0.62, 0.78, fbm(n2, x * 0.014 - 2, z * 0.006 + 5, 2) * 0.5 + 0.5);
     if (rock + scree > 0.05) mixT(1.22, 0.86, 0.70, ore * 0.7);
+    // Snow lies on the northern peaks where it is not too steep to hold.
+    if (z < HIMALAYA.z0) {
+      const snow = smoothstep(165, 235, h + (v - 0.5) * 90) * (1 - 0.94 * smoothstep(1.15, 1.7, grad + (v - 0.5) * 0.6)) * smoothstep(34, 70, Math.hypot(x - OSHADHI.x, z - OSHADHI.z));
+      rock *= 1 - snow; scree *= 1 - snow; sand = Math.max(sand, snow);
+      if (snow > 0.02) mixT(1.5, 1.5, 1.5, snow); // the ground shader knows snow by this
+    }
   } else if (garden) {
     if (POOLS.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 0.4)) { sand = 0.8; mixT(0.72, 0.74, 0.62, 1); } else mixT(0.80, 1.04, 0.80, 0.7 * v);
   }
@@ -350,9 +417,16 @@ export function buildTerrain(quality = 1) {
   const group = new THREE.Group();
   const fine = { cx: LANKA.x, cz: LANKA.z, size: 2800 };
   const mah = { cx: MAHENDRA.x, cz: MAHENDRA.z + 100, size: 1800 };
+  // The other lands are laid finer than the wide plain, but no finer than need be.
+  const lands = [
+    { cx: -1880, cz: -4660, size: 1440, step: 6 },
+    { cx: 1960, cz: -4640, size: 900, step: 6 },
+    { cx: OSHADHI.x, cz: OSHADHI.z + 10, size: 780, step: 6 },
+  ];
   const inside = (t, x, z) => Math.abs(x - t.cx) < t.size / 2 - 2 && Math.abs(z - t.cz) < t.size / 2 - 2;
   const q = quality;
-  group.add(buildTile(WORLD.cx, WORLD.cz, WORLD.size, Math.round(420 * q), mat, (x, z) => inside(fine, x, z) || inside(mah, x, z)));
+  group.add(buildTile(WORLD.cx, WORLD.cz, WORLD.size, Math.round(420 * q), mat, (x, z) => inside(fine, x, z) || inside(mah, x, z) || lands.some((t) => inside(t, x, z))));
+  for (const t of lands) group.add(buildTile(t.cx, t.cz, t.size, Math.round((t.size / t.step) * Math.max(q, 0.7)), mat));
   // Each pool has a small tile of its own, fine enough for its dug sides.
   const pools = POOLS.map((p) => ({ cx: p.x, cz: p.z, size: 2 * (p.r + 9) }));
   group.add(buildTile(fine.cx, fine.cz, fine.size, Math.round(560 * q), mat, (x, z) => pools.some((t) => inside(t, x, z))));

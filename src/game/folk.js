@@ -7,9 +7,8 @@
 
 import * as THREE from 'three';
 import { Npc } from './npcs.js';
-import { loadGLB } from '../player/character.js';
 import { heightAt } from '../world/terrain.js';
-import { LANKA } from '../world/layout.js';
+import { LANKA, KISHKINDHA } from '../world/layout.js';
 import { rng, angleDelta, damp } from '../core/math.js';
 import * as SAY from './smalltalk.js';
 
@@ -117,25 +116,45 @@ export class Folk {
     // The hermitage, beside its cattle.
     pair(sx - 18, sz + 15, 'sage', 'sage', { place: 'hill' });
     by(-24, 12, 'sage', { path: [g(-24, 12), g(-15, 20), g(-10, 14), g(-18, 9)] });
+    // Kiṣkindhā: vānaras about the court and the way to the gate.
+    const K = P.kishkindha, kg = KISHKINDHA.gate, K2 = (r, s) => [K.x + Math.sin(kg) * r + Math.cos(kg) * s, K.z + Math.cos(kg) * r - Math.sin(kg) * s], KV = (r, s) => { const [x, z] = K2(r, s); return new THREE.Vector3(x, heightAt(x, z), z); };
+    for (const [r, s] of [[30, 16], [30, -16], [6, 24], [6, -24], [66, 8], [92, -4]]) { const [x, z] = K2(r, s); pair(x, z, 'vanara', 'vanara', { place: 'kishkindha' }); }
+    for (const s of [4, -5]) { const q = KV(20, s); add('vanara', q.x, q.z, { path: [KV(20, s), KV(86, s), KV(86, s * 0.4), KV(20, s * 0.4)], place: 'kishkindha' }); }
+    // The hermits of Pampā.
+    const H = P.hermitage;
+    pair(H.x + 5, H.z + 3, 'sage', 'sage', { place: 'pampa' });
+    add('sage', H.x - 4, H.z + 9, { place: 'pampa', path: [new THREE.Vector3(H.x - 4, 0, H.z + 9), new THREE.Vector3(H.x + 9, 0, H.z + 8)] });
+    // Ayodhyā: its avenues and the square about the hall.
+    const A = P.ayodhya;
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2, at = (r, s) => [A.x + Math.cos(a) * r - Math.sin(a) * s, A.z + Math.sin(a) * r + Math.cos(a) * s], W = (r, s) => { const [x, z] = at(r, s); return new THREE.Vector3(x, A.y, z); };
+      for (const r of [44, 82, 128]) { const [x, z] = at(r, R.sign() * 5.6); pair(x, z, either(), either(), { place: 'ayodhya' }); }
+      for (const [r, b] of [[50, 100], [92, 160]]) { const s = R.range(1.5, 4), q = W((r + b) / 2, s); add(either(), q.x, q.z, { path: [W(b, s), W(b, -s), W(r, -s), W(r, s)], place: 'ayodhya' }); }
+      const [x, z] = at(30, 14); pair(x, z, either(), i % 2 ? 'sage' : either(), { place: 'ayodhya' });
+    }
     return out;
   }
 
   about(o) {
-    const g = this.game, i = g.story?.index ?? 0;
-    if (o.kind === 'vanara') return i <= 1 || i === 7;
+    // Nobody wanders through the middle of a scene.
+    const c = this.game.story?.now?.clearing?.(this.game);
+    return !(c && Math.hypot(o.x - c.x, o.z - c.z) < c.r) && this.present(o);
+  }
+  present(o) {
+    const g = this.game, i = g.story?.id;
+    if (o.place === 'kishkindha') return true;
+    if (o.place === 'hill' && o.kind === 'vanara') return i === 'mahendra' || i === 'leap' || i === 'home';
     // At night most of the city is indoors.
     if (o.place === 'city' && g.hour > 0.75 && o.seed % 5 < 2) return false;
     return true;
   }
 
   /** The city is burning, or the garden is being fought over. */
-  get panic() { const g = this.game; return g.fire?.count > 0 || g.story?.index === 6; }
+  get panic() { const g = this.game; return g.fire?.count > 0 || g.story?.id === 'fire' || g.story?.id === 'gate' || g.story?.id === 'fall'; }
 
   model(kind) {
-    if (this.models[kind] === undefined) {
-      this.models[kind] = null;
-      loadGLB(`${import.meta.env.BASE_URL}characters/${kind}.glb`).then((m) => (this.models[kind] = m), (e) => console.warn(`No ${kind} model:`, e?.message || e));
-    }
+    this.game.fetch([kind]);
+    this.models[kind] = this.game.cast.models[kind] ?? null;
     return this.models[kind];
   }
 
@@ -196,8 +215,8 @@ export class Folk {
 
   /** Something to say, one thing after another. */
   words(n) {
-    const g = this.game, i = g.story.index;
-    const set = n.kind === 'vanara' ? (i === 7 ? SAY.vanaraHome : SAY.vanara) : n.kind === 'sage' ? SAY.sage : g.hour > 0.7 ? SAY.night : n.kind === 'lady' ? SAY.lady : SAY.citizen;
+    const g = this.game, i = g.story.id, p = n.o?.place;
+    const set = p === 'ayodhya' ? SAY.ayodhya : p === 'kishkindha' ? SAY.kishkindha : p === 'pampa' ? SAY.pampa : n.kind === 'vanara' ? (i === 'home' ? SAY.vanaraHome : SAY.vanara) : n.kind === 'sage' ? SAY.sage : g.hour > 0.7 ? SAY.night : n.kind === 'lady' ? SAY.lady : SAY.citizen;
     this.said ??= new Map();
     const k = this.said.get(set) ?? 0;
     this.said.set(set, k + 1);
