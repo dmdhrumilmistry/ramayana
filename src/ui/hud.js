@@ -222,6 +222,7 @@ export class Hud {
         <button data-a="sens">Look speed: 1×</button>
         <button data-a="invert">Look: normal</button>
         <button data-a="blood">Blood: on</button>
+        <button data-a="sweep">Motion blur: on</button>
         <button data-a="restart">Restart chapter</button>
         <button data-a="title">Title screen</button>
       </div>
@@ -288,6 +289,7 @@ export class Hud {
       this.pause.querySelector('[data-a=voice]').textContent = `Voices: ${state.voice ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=music]').textContent = `Music: ${state.music ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=blood]').textContent = `Blood: ${state.blood ? 'on' : 'off'}`;
+      this.pause.querySelector('[data-a=sweep]').textContent = `Motion blur: ${state.sweep ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=quality]').textContent = `Quality: ${state.quality}`;
       if (state.sens != null) this.pause.querySelector('[data-a=sens]').textContent = `Look speed: ${state.sens}×`;
       if (state.invertY != null) this.pause.querySelector('[data-a=invert]').textContent = `Look: ${state.invertY ? 'inverted' : 'normal'}`;

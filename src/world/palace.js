@@ -88,8 +88,12 @@ export function palaceInside(k) {
   };
   const columns = (pts, s = 1) => { for (const [x, z] of pts) { k.part('column', x, FLOOR, z, 10.5 * s, CEIL - FLOOR - 0.02, 10.5 * s); k.box('marble', PAL.none, x, FLOOR + 0.2, z, 1.9 * s, 0.4, 1.9 * s, {}); } };
   const beams = (xs, z0, z1) => { for (const x of xs) k.box('goldrough', PAL.none, x, CEIL - 0.45, (z0 + z1) / 2, 0.9, 0.9, z1 - z0, { solid: false, bay: 1.6, under: true }); };
-  const chandelier = (x, z, s = 1) => { k.part('chandelier', x, CEIL, z, s, s * 1.5, s, { soft: true }); k.glow(x, CEIL - 4.4 * s, z, 34 * s); for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.2832; k.lamp(x + Math.cos(a) * 1.2 * s, CEIL - 3.15 * s, z + Math.sin(a) * 1.2 * s, 0.10 * s); } };
-  const stand = (x, z, s = 0.72, light = 9) => { k.part('lamppost', x, FLOOR, z, s, s, s); k.lamp(x, FLOOR + 3.3 * s, z, 0.2); k.glow(x, FLOOR + 3.6 * s, z, light); };
+  const chandelier = (x, z, s = 1) => {
+    const flames = [];
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.2832, l = [Math.cos(a) * 1.2 * s, -3.15 * s, Math.sin(a) * 1.2 * s]; flames.push({ at: new THREE.Vector3(...l), lamp: k.lamp(x + l[0], CEIL + l[1], z + l[2], 0.10 * s) }); }
+    k.hung.push({ at: spot(x, z, CEIL), s: new THREE.Vector3(s, s * 1.5, s), flames, glow: k.glow(x, CEIL - 4.4 * s, z, 34 * s) });
+  };
+  const stand = (x, z, s = 0.72, light = 9) => k.stand('lamppost', x, FLOOR, z, s, s, s, { flame: 3.3 * s, lamp: k.lamp(x, FLOOR + 3.3 * s, z, 0.2), glow: k.glow(x, FLOOR + 3.6 * s, z, light) });
   const rug = (x, z, w, d, tile = 'red', edge = 'gems') => {
     k.box(edge, PAL.none, x, FLOOR + 0.012, z, w, 0.024, d, { solid: false, bay: 4.6, topTile: 'goldrough' });
     k.floor(x, FLOOR + 0.03, z, w - 0.5, d - 0.5, tile, PAL.none, 2.3);
@@ -123,11 +127,11 @@ export function palaceInside(k) {
   for (const [i, z] of [-20, -10.5, -1, 8].entries()) {
     const x = -32.5 + (i % 2 ? 0.7 : -0.7);
     rug(x, z, 8.6, 6);
-    k.part('feast', x, FLOOR + 0.03, z, 1.25, 1.1, 1.25);
+    k.stand('feast', x, FLOOR + 0.03, z, 1.25, 1.1, 1.25);
     k.part('rugbed', x, FLOOR + 0.03, z + 1.95, 1, 1, 1, { yaw: i % 2 ? 0 : Math.PI });
     if (i < 3) lies(x, z + 1.95, FLOOR + 0.17, i % 2 ? Math.PI / 2 : -Math.PI / 2, { feast: true, side: i % 2 ? 1 : -1 });
   }
-  for (let i = 0; i < 9; i++) k.part('jar', -43.2 + (i % 2) * 1.05, FLOOR, -13 + i * 1.02 + (i > 4 ? 6 : 0), 1, 1 + 0.12 * (i % 3), 1, { yaw: i });
+  for (let i = 0; i < 9; i++) k.stand('jar', -43.2 + (i % 2) * 1.05, FLOOR, -13 + i * 1.02 + (i > 4 ? 6 : 0), 1, 1 + 0.12 * (i % 3), 1, { yaw: i });
   chandelier(-32.5, -14); chandelier(-32.5, 2.5);
   stand(-22, -23.6); stand(-22, 11.6);
   at.banquet = spot(-30, -5);
@@ -142,8 +146,8 @@ export function palaceInside(k) {
     const x = 32.5 + s * 4.4, yaw = s > 0 ? 0 : Math.PI;
     k.part('couch', x, FLOOR, z, 1.05, 1, 1.05, { yaw });
     if (c % 5 !== 4) lies(x, z, FLOOR + 0.50, s > 0 ? Math.PI / 2 : -Math.PI / 2, { side: c % 2 ? 1 : -1, holds: c % 4 === 1 });
-    if (c % 3 === 0) k.part('vina', x - s * 0.1, FLOOR, z + 1.5, 1, 1, 1, { yaw: 0.4 + c });
-    if (c % 3 === 1) k.part('mridanga', x - s * 0.4, FLOOR, z + 1.4, 1, 1, 1, { yaw: c });
+    if (c % 3 === 0) k.stand('vina', x - s * 0.1, FLOOR, z + 1.5, 1, 1, 1, { yaw: 0.4 + c });
+    if (c % 3 === 1) k.stand('mridanga', x - s * 0.4, FLOOR, z + 1.4, 1, 1, 1, { yaw: c });
     c++;
   }
   chandelier(32.5, -14); chandelier(32.5, 2.5);
@@ -155,7 +159,7 @@ export function palaceInside(k) {
   rug(-35.5, -35.5, 12, 12, 'red');
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * 6.2832 + 0.4, x = -35.5 + Math.cos(a) * 4.4, z = -35.5 + Math.sin(a) * 4.4;
-    k.part(i % 2 ? 'mridanga' : 'vina', x, FLOOR + 0.03, z, 1.15, 1.15, 1.15, { yaw: -a + 1.2 });
+    k.stand(i % 2 ? 'mridanga' : 'vina', x, FLOOR + 0.03, z, 1.15, 1.15, 1.15, { yaw: -a + 1.2 });
     if (i % 2 === 0) k.part('rugbed', -35.5 + Math.cos(a) * 6.9, FLOOR, -35.5 + Math.sin(a) * 6.9, 0.9, 1, 0.9, { yaw: -a - Math.PI / 2 });
   }
   chandelier(-35.5, -35.5);
@@ -164,10 +168,10 @@ export function palaceInside(k) {
 
   // The treasury.
   room(26.45, -H, H, -26.45, 'treasury');
-  for (const [x, z, y] of [[42.8, -42.5, -1.57], [42.8, -39.6, -1.57], [42.8, -36.6, -1.57], [42.8, -31, -1.57], [30.5, -43.2, 0], [33.4, -43.2, 0], [36.4, -43.2, 0], [39.3, -43.2, 0], [29.3, -28.2, Math.PI], [40, -28.2, Math.PI]]) k.part('chest', x, FLOOR, z, 1.2, 1.2, 1.2, { yaw: y });
-  for (let i = 0; i < 7; i++) k.part('jar', 28 + (i % 4) * 1.15, FLOOR, -40.5 + (i > 3 ? 1.1 : 0), 0.8, 0.85, 0.8, { yaw: i * 2 });
+  for (const [x, z, y] of [[42.8, -42.5, -1.57], [42.8, -39.6, -1.57], [42.8, -36.6, -1.57], [42.8, -31, -1.57], [30.5, -43.2, 0], [33.4, -43.2, 0], [36.4, -43.2, 0], [39.3, -43.2, 0], [29.3, -28.2, Math.PI], [40, -28.2, Math.PI]]) k.stand('chest', x, FLOOR, z, 1.2, 1.2, 1.2, { yaw: y });
+  for (let i = 0; i < 7; i++) k.stand('jar', 28 + (i % 4) * 1.15, FLOOR, -40.5 + (i > 3 ? 1.1 : 0), 0.8, 0.85, 0.8, { yaw: i * 2 });
   k.box('panel', PAL.none, 35.6, FLOOR + 0.5, -35.6, 4.4, 1, 4.4, { topTile: 'marble', bay: 2.2 });
-  k.part('crownpot', 35.6, FLOOR + 1, -35.6, 1.7, 2.6, 1.7);
+  k.stand('crownpot', 35.6, FLOOR + 1, -35.6, 1.7, 2.6, 1.7);
   chandelier(35.5, -35.5);
   stand(28.2, -31.5);
   at.treasury = spot(35.5, -31);
@@ -191,7 +195,7 @@ export function palaceInside(k) {
   rug(31.5, 29.7, 9, 8);
   k.part('couch', 29, FLOOR + 0.03, 29.7, 1.05, 1, 1.05, { yaw: Math.PI / 2 }); k.part('couch', 34, FLOOR + 0.03, 29.7, 1.05, 1, 1.05, { yaw: Math.PI / 2 });
   lies(29, 29.7, FLOOR + 0.53, Math.PI, { side: 1 });
-  k.part('feast', 31.5, FLOOR + 0.03, 29.7, 0.8, 0.9, 0.8, { yaw: Math.PI / 2 });
+  k.stand('feast', 31.5, FLOOR + 0.03, 29.7, 0.8, 0.9, 0.8, { yaw: Math.PI / 2 });
   chandelier(31.5, 29.7);
   stand(42.8, 42.6); stand(42.8, 17); stand(20.6, 42.6);
 
@@ -202,15 +206,15 @@ export function palaceInside(k) {
   rug(0, 22, 9, 8.4);
   k.part('royalbed', -2.4, FLOOR + 0.4, 35.3, 1.12, 1.12, 1.12, { yaw: Math.PI });
   k.part('couch', 4.9, FLOOR + 0.4, 34.6, 1.25, 1.2, 1.25, { yaw: -Math.PI / 2 });
-  at.king = { at: spot(-2.4, 35.5, FLOOR + 0.4 + 1.12 * 1.06), yaw: 0, side: 0 };
+  at.king = { at: spot(-2.4, 35.94, FLOOR + 0.4 + 1.12 * 1.07), yaw: 0, side: 0 };
   at.queen = { at: spot(4.9, 34.7, FLOOR + 0.4 + 0.50 * 1.2), yaw: 0, side: 1 };
   at.bed = spot(1.4, 31);
   at.doors = [spot(-16.5, -49, 0), spot(16.5, -49, 0)];
   at.watch = [[spot(-14, -30), spot(14, -30)], [spot(-9, -22), spot(-9, 2), spot(9, 2), spot(9, -22)]];
   at.foot = spot(1.6, 28.6, FLOOR + 0.4); // where he stands to look
-  k.part('feast', 9.8, FLOOR, 24, 0.9, 1, 0.9, { yaw: 0.5 });
-  k.part('jar', 11.6, FLOOR, 25.2, 0.9, 0.9, 0.9); k.part('vina', -8.6, FLOOR, 24.4, 1.2, 1.2, 1.2, { yaw: 0.7 });
-  k.part('chest', -15.4, FLOOR, 27, 1.2, 1.2, 1.2, { yaw: Math.PI / 2 });
+  k.stand('feast', 9.8, FLOOR, 24, 0.9, 1, 0.9, { yaw: 0.5 });
+  k.stand('jar', 11.6, FLOOR, 25.2, 0.9, 0.9, 0.9); k.stand('vina', -8.6, FLOOR, 24.4, 1.2, 1.2, 1.2, { yaw: 0.7 });
+  k.stand('chest', -15.4, FLOOR, 27, 1.2, 1.2, 1.2, { yaw: Math.PI / 2 });
   for (const s of [-1, 1]) { stand(s * 7.6, 31, 0.72, 15); stand(s * 16, 42.4); }
   chandelier(0, 23, 1);
   at.floorY = spot(0, 0).y;

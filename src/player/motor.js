@@ -89,7 +89,6 @@ export class Motor {
     this.jumpBuffer = 0;
     this.recast = 0;
     this.skid = 0;
-    this.roll = 0;
     this.canFly = false;
     this.flying = false;
     this.flightBoost = 0;
@@ -312,7 +311,7 @@ export class Motor {
       const W = I.wish, s = Math.sqrt(this.size);
       const x = W.len > 0.1 ? W.x / W.len : -Math.sin(this.heading), z = W.len > 0.1 ? W.z / W.len : -Math.cos(this.heading);
       this.vel.x = x * 14 * s; this.vel.z = z * 14 * s;
-      this.skid = 0.34; this.roll = W.len > 0.1 ? 0.34 : 0;
+      this.skid = 0.34;
       this.dodgeCool = 0.62; this.blow = null; this.stun = 0;
       this.emit('dodge');
     }
@@ -353,8 +352,7 @@ export class Motor {
     if (this.skid > 0) {
       this.skid -= dt;
       const speed = hv.length();
-      const brake = this.roll > 0 ? 26 : 34;
-      const ns = Math.max(0, speed - brake * dt);
+      const ns = Math.max(0, speed - 34 * dt);
       if (speed > 0.01) hv.multiplyScalar(ns / speed);
       // A lean of the stick bends the slide.
       if (W.len > 0.1 && speed > 1) {
@@ -362,7 +360,6 @@ export class Motor {
         const turn = clamp(Math.atan2(Math.sin(ang), Math.cos(ang)), -1.7 * dt, 1.7 * dt);
         hv.applyAxisAngle(UP, turn);
       }
-      this.roll = Math.max(0, this.roll - dt);
     } else {
       // A heavy body: it takes a few strides to reach a sprint, and a few to
       // lose one. Turning back on himself he digs in harder.
@@ -1348,8 +1345,9 @@ export class Motor {
         this.flying = false;
         this.impact = impactV;
         if (hs > 30) { v.x *= 30 / hs; v.z *= 30 / hs; }
-        if (hs > 24) { this.roll = 0.66; this.skid = 0.66; this.emit('roll', clamp(hs / 50, 0, 1)); }
-        else if (hs > 12.5) { this.skid = 0.38; this.emit('skid', clamp(hs / 30, 0, 1)); }
+        // He runs his speed out on his feet, or digs in if the way is not onward.
+        const on = I.wish.len > 0.1 ? (I.wish.x * v.x + I.wish.z * v.z) / (I.wish.len * Math.max(hs, 0.01)) : 0;
+        if (hs > 12.5 && on < 0.5) { this.skid = hs > 24 ? 0.55 : 0.38; this.emit('skid', clamp(hs / 30, 0, 1)); }
         this.emit('land', clamp(impactV / 30, 0, 1));
         this.setMode('ground');
         this.zipCharges = 2;

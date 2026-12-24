@@ -22,6 +22,7 @@ import skin  # noqa: E402
 from core import Atlas, Body, Surface, make_image, to_srgb, unit, vertex_normals  # noqa: E402
 from soft import Soft  # noqa: E402
 from groom import Groom  # noqa: E402
+import mouth  # noqa: E402
 from jewel import Smith  # noqa: E402
 
 T0 = time.time()
@@ -441,7 +442,9 @@ class Figure:
             skin=self.material('Skin', make_image('skin_color', to_srgb(col)), make_image('skin_normal', nrm * 0.5 + 0.5, False),
                        make_image('skin_orm', np.dstack([np.ones_like(rough), rough, np.zeros_like(rough)]), False)))
         zcut = self.J['Neck'][2] + 0.035
-        headF = B.V[F][:, :, 2].min(1) > zcut
+        # The head takes with it whatever the face moves: under the chin, and a little of the throat.
+        moves = np.max([np.linalg.norm(sum(w * B.shapes[t] for t, w in v.items() if t in B.shapes), axis=1) for v in FACE.values()], axis=0) > 1e-5
+        headF = (B.V[F][:, :, 2].min(1) > zcut) | moves[F].any(1)
         meshes = []
         for nm, m in (('Head', headF), ('Body', ~headF)):
             d = self.split(F[m], U[m])
@@ -471,11 +474,30 @@ class Figure:
         self.log('occlusion')
         self.occlude(meshes)
         self.meshes, self.mats = meshes, mats
+        if any(c['kind'] == 'string' for c in self.soft.chains):
+            self.chest()
         self.soft.rig(self.arm)
         for d in meshes:
             self.objs[d['name']] = self.to_blender(d, mats[d['mat']])
         self.log('  '.join(f"{d['name']} {len(d['F'])}" for d in meshes))
         self.far(col)
+
+    def chest(self):
+        """Points over the chest and the clothes on it, for bead strings to lie on."""
+        N, H, s = self.J['Neck'], self.J['Hips'], self.body.s
+        srfs = [self.torso, *[q.surface() for q in self.sheets if q.covers and (getattr(q, 'soft', None) or {}).get('kind') != 'shawl']]
+        P, O = [], []
+        for z in np.linspace(N[2] + 0.02 * s, H[2] + 0.10 * s, 14):
+            for x in np.linspace(-0.13, 0.13, 9) * s:
+                h = [q.ray(np.array([x, N[1] - 0.6, z]), (0, 1, 0), 0.7 + 0.05) for q in srfs]
+                h = [k for k in h if k]
+                if h:
+                    k = min(h, key=lambda k: k[0][1])
+                    n = unit(np.asarray(k[1], float))
+                    if n[1] > 0:
+                        n = -n
+                    P.append(k[0]); O.append(n)
+        self.soft.pad(np.array(P), self.body.weights_at(P), np.array(O))
 
     hair_shapes = None
     loose_hair = ()
@@ -562,30 +584,35 @@ class Figure:
         B = self.body
         n = 512
         sheet = np.zeros((n, n, 3))
-        rough = np.full((n, n), 0.1)
-        out = dict(V=[], UV=[], F=[], W=[], N=[], src=[])
+        out = dict(V=[], UV=[], F=[], W=[], N=[])
+        moved = {k: [] for k in [*FACE, 'tip']}
         o = 0
-        for m, (x, y, w) in dict(Eyes=(0, 0, 320), Teeth=(320, 0, 192), Tongue=(320, 192, 128)).items():
-            if m not in B.tris:
-                continue
-            tex = B.textures[m][..., :3]
-            f = tex.shape[0] / w
-            zz = ndimage.zoom(ndimage.gaussian_filter(tex, (f * 0.4, f * 0.4, 0)), (1 / f, 1 / f, 1), order=1)[:w, :w]
-            if m == 'Eyes':
-                zz = self.iris(np.clip(zz, 0, 1))
-            sheet[y:y + w, x:x + w] = core.to_linear(np.clip(zz, 0, 1))
-            if m != 'Eyes':
-                rough[y:y + w, x:x + w] = 0.35
-            F, U = B.tris[m], B.uvs[m] % 1.0001
-            if m in ('Teeth', 'Tongue'):
-                F, U = self.thin(F, U, 0.05 if m == 'Teeth' else 0.35)
-            d = self.split(F, np.clip(U, 0.002, 0.998) * w / n + np.array([x, y]) / n)
-            N = vertex_normals(B.V, F)
-            out['V'].append(B.V[d['src']]); out['UV'].append(d['UV']); out['F'].append(d['F'] + o)
-            out['W'].append(B.W[d['src']]); out['N'].append(N[d['src']]); out['src'].append(d['src'])
-            o += len(d['src'])
+
+        def lay(V, F, N, UV, W, D):
+            nonlocal o
+            for k, v in (('V', V), ('UV', UV), ('F', np.asarray(F) + o), ('W', W), ('N', N)):
+                out[k].append(v)
+            for k in moved:
+                moved[k].append(D[k])
+            o += len(V)
+        x, y, w = 0, 0, 320
+        tex = B.textures['Eyes'][..., :3]
+        f = tex.shape[0] / w
+        zz = ndimage.zoom(ndimage.gaussian_filter(tex, (f * 0.4, f * 0.4, 0)), (1 / f, 1 / f, 1), order=1)[:w, :w]
+        sheet[:w, :w] = core.to_linear(np.clip(self.iris(np.clip(zz, 0, 1)), 0, 1))
+        F = B.tris['Eyes']
+        d = self.split(F, np.clip(B.uvs['Eyes'] % 1.0001, 0.002, 0.998) * w / n)
+        i = d['src']
+        lay(B.V[i], d['F'], vertex_normals(B.V, F)[i], d['UV'], B.W[i], {k: sum(q * B.shapes[t][i] for t, q in FACE.get(k, {}).items() if t in B.shapes) + np.zeros((len(i), 3)) for k in moved})
+        tiles = dict(Teeth=(320, 0, 192), Tongue=(320, 192, 128))
+        for m, (x, y, w) in tiles.items():
+            im = mouth.sheet_teeth(w) if m == 'Teeth' else mouth.sheet_tongue(w)
+            sheet[y:y + w, x:x + w] = core.to_linear(im)[::-1]           # the sheet's first row is its foot
+        for m, V, F, N, UV, W, D in mouth.parts(B, FACE, self.role.get('fangs', 0.0)):
+            x, y, w = tiles[m]
+            lay(V, F, N, np.clip(UV, 0.01, 0.99) * w / n + np.array([x, y]) / n, W, D)
         d = {k: np.concatenate(v) for k, v in out.items()}
-        d['shapes'] = {k: sum(w * B.shapes[s][d['src']] for s, w in v.items() if s in B.shapes) for k, v in FACE.items()}
+        d['shapes'] = {k: np.concatenate(v) for k, v in moved.items()}
         d.update(mat='eyes', name='Eyes')
         mats['eyes'] = self.material('Eyes', make_image('eyes_color', to_srgb(sheet)), None, None, rough=0.12)
         return d
@@ -607,31 +634,6 @@ class Figure:
         white = smooth_(0.45, 0.75, lum)[..., None]
         im = im * (1 - white) + im * np.array([0.90, 0.83, 0.78]) * self.role['look'].get('sclera', 1.0) * white
         return im * (1 - ringed[..., None] * 0.85) + np.clip(tint, 0, 1) * ringed[..., None] * 0.85
-
-    def thin(self, F, U, ratio):
-        """Cut a dense part down, keeping original vertices so shapes still apply."""
-        B = self.body
-        ids = np.unique(F)
-        me = bpy.data.meshes.new('t')
-        re = -np.ones(len(B.V), int)
-        re[ids] = np.arange(len(ids))
-        me.from_pydata(B.V[ids].tolist(), [], re[F].tolist())
-        ob = bpy.data.objects.new('t', me)
-        bpy.context.scene.collection.objects.link(ob)
-        m = ob.modifiers.new('d', 'DECIMATE')
-        m.ratio = ratio
-        ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
-        V2 = np.array([v.co for v in ev.vertices])
-        F2 = np.array([list(p.vertices) for p in ev.polygons if len(p.vertices) == 3])
-        bpy.data.objects.remove(ob, do_unlink=True)
-        from scipy.spatial import cKDTree
-        _, i = cKDTree(B.V[ids]).query(V2)
-        src = ids[i]
-        uv = np.zeros((len(B.V), 2))
-        uv[F.ravel()] = U.reshape(-1, 2)
-        G = src[F2]
-        ok = (G[:, 0] != G[:, 1]) & (G[:, 1] != G[:, 2]) & (G[:, 0] != G[:, 2])
-        return G[ok], uv[G[ok]]
 
     def cloth_mesh(self):
         out = dict(V=[], UV=[], F=[], N=[], W=[])

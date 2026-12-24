@@ -731,7 +731,9 @@ export function paint(mat, opts = {}) {
       vec3 nonPerturbedNormal = normal;`);
     // The eyeball lies in the shade of its lids.
     if (opts.eyes) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-      reflectedLight.indirectSpecular *= .2 + .8 * vColor.r;`);
+      reflectedLight.indirectSpecular *= .2 + .8 * vColor.r;`)
+      // Teeth and tongue share the eyes' sheet: moist, not mirrors.
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n if (vMapUv.x > .625) roughnessFactor = .42;');
     // Hair cards are lit from the head's own roundness on both sides.
     if (opts.hair) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')
       // Hairs are finer than a pixel: a strand covers part of one. Cut on or

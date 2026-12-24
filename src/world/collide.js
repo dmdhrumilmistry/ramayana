@@ -74,6 +74,13 @@ export class Collider {
     return box;
   }
 
+  /** Take one away again. */
+  remove(box) {
+    for (const [k, cell] of this.grid) { const i = cell.indexOf(box); if (i >= 0) { cell.splice(i, 1); if (!cell.length) this.grid.delete(k); } }
+    const i = this.boxes.indexOf(box);
+    if (i >= 0) { this.boxes[i] = this.boxes[this.boxes.length - 1]; this.boxes[i].id = i; this.boxes.pop(); }
+  }
+
   /** Collect boxes overlapping a horizontal disc. */
   near(x, z, r, out = []) {
     out.length = 0;

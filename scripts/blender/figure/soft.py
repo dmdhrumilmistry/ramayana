@@ -26,12 +26,14 @@ KIND = {
     'beard': dict(pull=(20, 11.0), air=0.9, loose=0.42, back=0.004),
     'braid': dict(pull=(11, 5.4), air=0.6, loose=0.75, back=0.006),
     'drop': dict(pull=(11, 11), air=0.35, loose=0.75, back=0.010),
-    'beads': dict(pull=(16, 9.0), air=0.30, loose=0.14, back=-0.003, free=2.5),
+    'string': dict(pull=(0, 0), air=0.35, loose=0, back=0),
+    'hang': dict(pull=(0, 0), air=0.35, loose=0, back=0),
+    'pad': dict(pull=(0, 0), air=0, loose=0, back=0),
 }
 
 
 class Soft:
-    def __init__(self, body, reserve=120):
+    def __init__(self, body, reserve=190):
         self.B = body
         self.first = len(body.bones)
         body.bones += [f'soft{i:02d}' for i in range(reserve)]
@@ -125,7 +127,7 @@ class Soft:
         return out.reshape(rr * cc, -1)
 
     def fall(self, V, W, kind, m, k, top, centre, low=None, spread=None, front=False):
-        """Chains down a loose mass (hair, a braid, beads) that hangs from
+        """Chains down a loose mass (hair, a braid) that hangs from
         height `top`. Returns a function giving any vertices their weights."""
         z0, z1 = top, V[:, 2].min() if low is None else low
         way = -1 if front else 1     # 0 is behind him, or before him for a beard
@@ -149,15 +151,39 @@ class Soft:
                 prev = p
             P = np.array(P)
             i = [int(np.argmin(np.linalg.norm(V - p, axis=1))) for p in P]
-            # A necklace lies across the whole chest, so it swings as the chest faces.
-            face = np.array([[0, -1.0, 0.12]] * len(P)) if kind == 'beads' else None
-            bones.append(self.chain(P, W[i], kind, out=face, ring=((len(self.chains) - c, False) if m > 1 else None)))
+            bones.append(self.chain(P, W[i], kind, ring=((len(self.chains) - c, False) if m > 1 else None)))
 
         def bind(P, W):
             x = np.clip((z0 - P[:, 2]) / (z0 - z1), 0, 1) * k
             body, links = self.along(x, k)
             return self.give(W, bones, body, links, self.across(ang(P), at))
         return bind
+
+    def string(self, P, W, N, r, hang=None, wh=None):
+        """A thread of beads round the neck: P (n, 3) from the nape round the
+        front and back to it, evenly spaced, which hangs of its own weight
+        from the shoulders and lies on the chest `r` off it. hang: the tip of
+        a pendant at its lowest point, with weights wh. Returns bones of the
+        links and of the pendant."""
+        z = P[:, 2]
+        pin = (z > z.min() + 0.90 * (z.max() - z.min())) | (P[:, 1] > self.B.heads['Neck'][1] + 0.01)
+        # Held from each end as far as the first bead that is free.
+        free = np.nonzero(~pin)[0]
+        pin[free[0]:free[-1] + 1] = False
+        pin[:free[0]] = pin[free[-1] + 1:] = True
+        sid = len(self.chains)
+        b = self.chain(P, W, 'string', out=N)
+        self.chains[-1]['more'] = dict(id=sid, r=round(float(r), 4), pin=[int(x) for x in pin])
+        h = None
+        if hang is not None:
+            m = int(np.argmin(z))
+            h = self.chain(np.stack([P[m], hang]), np.stack([W[m], wh]), 'hang', out=np.stack([N[m], N[m]]))[0]
+            self.chains[-1]['more'] = dict(on=[sid, m], r=round(float(r), 4))
+        return b, h
+
+    def pad(self, P, W, N):
+        """Points of the chest, with their outward ways, for strings to lie on."""
+        self.chains.append(dict(b=np.zeros(0, int), P=P, W=W, kind='pad', out=N, ring=None))
 
     # -- into the file ---------------------------------------------------------------
 
@@ -185,7 +211,7 @@ class Soft:
                 i = i[row[i] > 0.02]
                 s = row[i].sum()
                 w.append([[names[a], round(float(row[a] / s), 3)] for a in i])
-            d = dict(b=[names[b] for b in c['b']], p=up(c['P']), n=up(c['out']), w=w, kind=c['kind'], **KIND[c['kind']])
+            d = dict(b=[names[b] for b in c['b']], p=up(c['P']), n=up(c['out']), w=w, kind=c['kind'], **KIND[c['kind']], **c.get('more', {}))
             if c['ring']:
                 key, closed = c['ring']
                 d['ring'], d['closed'] = rings.setdefault(key, len(rings)), bool(closed)

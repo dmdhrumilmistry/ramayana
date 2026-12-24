@@ -183,9 +183,10 @@ export function sleepPose(char, D, side, t, holds) {
     aim('RightUpLeg', 'RightLeg', 0.42, -0.90, 0.22); aim('RightLeg', 'RightFoot', -0.42, -0.90, -0.24);
     aim('LeftFoot', 'LeftToeBase', -0.35, -0.55, 0.75); aim('RightFoot', 'RightToeBase', 0.6, -0.55, 0.55);
     aim('LeftArm', 'LeftForeArm', -0.55, -0.82, -0.05); aim('LeftForeArm', 'LeftHand', 0.86, -0.18, 0.46 + breath);
-    aim('RightArm', 'RightForeArm', 0.93, 0.34, -0.04); aim('RightForeArm', 'RightHand', -0.05, 1, 0.02);
-    turn('Neck', D(0, 1, 0), 0.30); turn('Head', D(0, 1, 0), 0.38);
-    turn('Neck', D(1, 0, 0), -0.12);
+    aim('RightArm', 'RightForeArm', 0.50, -0.86, -0.06); aim('RightForeArm', 'RightHand', 0.22, -0.97, 0.02 + breath);
+    // Head and shoulders up on the pillow, his face fallen a little to one side.
+    turn('Spine2', D(1, 0, 0), -0.13); turn('Neck', D(1, 0, 0), -0.17); turn('Head', D(1, 0, 0), -0.05);
+    turn('Neck', D(0, 1, 0), 0.12); turn('Head', D(0, 1, 0), 0.22);
     return;
   }
   // On one side: that arm goes under the cheek, the knees are drawn up.

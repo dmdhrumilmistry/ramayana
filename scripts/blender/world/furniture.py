@@ -109,21 +109,35 @@ def royalbed(m):
     y = np.linspace(-1, 1, 9)
     X, Y = np.meshgrid(x, y)
     sag = np.clip((np.abs(X) - 0.90) / 0.10, 0, 1)
-    Z = 1.085 - 0.34 * sag ** 1.5 + 0.012 * np.sin(X * 23 + Y * 4) + 0.010 * np.sin(Y * 17 + X * 5)
-    m.grid(np.stack([X * (W / 2 + 0.02), -1.35 + Y * 0.80, Z], -1), RED, tile='red')
+    # It lies on the bedding wherever that swells, and hangs at the sides.
+    px, py = X * (W / 2 + 0.02), -1.35 + Y * 0.80
+    bx, by = np.clip(px / ((W - 0.16) / 2), -1, 1), np.clip(py / ((D - 0.14) / 2), -1, 1)
+    bed = 0.66 + 0.21 + 0.21 * ((1 - bx ** 4) * (1 - by ** 4)) ** 0.42
+    Z = np.maximum(bed + 0.022, 1.02 - 0.30 * sag ** 1.5) + 0.006 * np.sin(X * 23 + Y * 4) + 0.005 * np.sin(Y * 17 + X * 5)
+    m.grid(np.stack([px, py, Z], -1), RED, tile='red')
+    # The long pillow under his head, and the heaped cushions on either side.
+    cushion(m, 0, D / 2 - 0.78, 1.04, 1.45, 0.66, 0.20, MARBLE, 'white')
     for sx in (-1, 1):
-        cushion(m, sx * 1.15, D / 2 - 0.55, 1.02, 1.5, 0.75, 0.30, RED, 'red', pitch=0.28)
-        cushion(m, sx * 1.15, D / 2 - 0.95, 1.02, 1.1, 0.55, 0.22, PINK, 'pink', pitch=0.2)
+        cushion(m, sx * 1.62, D / 2 - 0.42, 1.06, 1.20, 0.72, 0.30, RED, 'red', pitch=0.62)
+        cushion(m, sx * 1.66, D / 2 - 0.80, 1.05, 0.80, 0.50, 0.22, PINK, 'pink', pitch=0.45, yaw=sx * 0.12)
         bolster(m, sx * (W / 2 - 0.35), -0.1, 1.0, 1.7, 0.16, yaw=PI / 2)
     # The headboard, then four posts and the frame that holds the canopy.
     a = np.linspace(-1, 1, 30)
     top = 1.35 + 0.75 * np.cos(a * PI / 2) ** 0.7 + 0.10 * np.cos(a * PI * 3.5)
     out = np.concatenate([[(-W / 2, 0)], [(W / 2, 0)], np.stack([a[::-1] * W / 2, top[::-1]], 1)])
     with m.at(0, D / 2 + 0.02, 0.6):
-        m.slab(out, -0.07, 0.07, GOLD, tile='goldrough')
+        m.slab(out, -0.07, 0.07, GOLD, tile='gold')
+        # Red quilting let into it, buttoned with stones.
+        cols = 9
+        for i in range(cols):
+            cw, ch = (W - 0.36) / cols, 0.44
+            high = min(np.interp(((i - (cols - 1) / 2) * cw + e * cw / 2) / (W / 2), a, top) for e in (-1, 1))
+            for j in range(int((high - 0.42 - 0.10) / ch)):
+                with m.at((i - (cols - 1) / 2) * cw, -0.075, 0.42 + ch * (j + 0.5), pitch=PI / 2):
+                    cushion(m, 0, 0, 0, cw - 0.03, ch - 0.03, 0.11, RED, 'red')
         for i in range(11):
             t = -0.86 + 1.72 * i / 10
-            m.ball(t * W / 2, -0.10, 1.08 + 0.62 * np.cos(t * PI / 2) ** 0.7, 0.055, GEM, seg=8, rings=5, tile='gem')
+            m.ball(t * W / 2, -0.09, np.interp(t, a, top) - 0.09, 0.045, GEM, seg=8, rings=5, tile='gem')
     for sx in (-1, 1):
         for sy in (-1, 1):
             p = [(.12, 0), (.12, .10), (.075, .18), (.10, .5), (.07, .62), (.062, 2.6), (.10, 2.7), (.07, 2.78), (.11, 2.95), (.11, 3.05)]

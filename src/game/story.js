@@ -787,6 +787,7 @@ export class Story {
     g.cast.clear();
     g.deeds.clear();
     g.household.reset(false);
+    g.loose?.reset();
     g.rings.clear();
     g.hud.clearSay();
     g.hud.setStrip('');

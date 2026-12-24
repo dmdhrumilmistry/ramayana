@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Household } from './game/household.js';
 import { Indoors } from './world/indoors.js';
+import { Loose } from './world/loose.js';
 import { FarShade } from './render/farshade.js';
 import { Clouds } from './render/clouds.js';
 import { U, lighting, setHour, setClock } from './render/look.js';
@@ -194,6 +195,7 @@ async function boot() {
   g.clouds = new Clouds(renderer, qualityName === 'low' ? 640 : 1024, qualityName === 'low' ? 22 : 40);
   g.lights = { hemi, sun };
   g.indoors = new Indoors(world.places, world.glows);
+  g.loose = new Loose(world.loose, world.hung, world, g.mats, scene);
 
   // Image-based light from the painted sky, for gold and water.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -270,6 +272,7 @@ async function boot() {
   g.household = new Household(g);
   g.combat = new Combat(g, new Blood(scene, g.fx, footing, (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z))));
   if (coarse) g.combat.blood.share = 0.5;
+  g.sweep = localStorage.getItem('sundara.sweep') !== '0'; // motion blur
   await beastsReady;
   g.life = new Life(g, qualityName);
   g.contact = new Contact(g);
@@ -515,6 +518,7 @@ hud.onPause = (a, el) => {
     hud.showPause(true, pauseState());
   }
   if (a === 'blood') { const on = !g.combat.blood.on; WOUNDS_ON.on = on; g.combat.blood.set(on); for (const n of [g.hero, ...g.cast.list]) n.char?.bleed?.(1); hud.showPause(true, pauseState()); }
+  if (a === 'sweep') { g.sweep = !g.sweep; localStorage.setItem('sundara.sweep', g.sweep ? '1' : '0'); hud.showPause(true, pauseState()); }
   if (a === 'invert') {
     g.input.invertY = !g.input.invertY;
     localStorage.setItem('sundara.invertY', g.input.invertY ? '1' : '0');
@@ -533,7 +537,7 @@ hud.onPause = (a, el) => {
   if (a === 'hour') { setPaused(false); g.input.lockMouse(); g.story.now.wait?.(g, el.dataset.h); }
   if (a === 'title') location.reload();
 };
-const pauseState = () => ({ index: g.story.index, chapters: CHAPTERS, mayPlay, mayRoam: mayRoam(), blood: g.combat.blood.on, sound: g.audio.on, music: g.audio.musicOn, voice: g.audio.voice.on, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
+const pauseState = () => ({ index: g.story.index, chapters: CHAPTERS, mayPlay, mayRoam: mayRoam(), blood: g.combat.blood.on, sweep: g.sweep, sound: g.audio.on, music: g.audio.musicOn, voice: g.audio.voice.on, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
 function setPaused(v) {
   if (v === paused) return;
   paused = v;
@@ -733,6 +737,7 @@ function tick(dt) {
   g.deeds.update(dt);
   g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active, lens: g.camera.position });
   g.household.update();
+  g.loose.update(dt, g);
   g.folk.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active, time: U.uTime.value });
   g.life.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active });
   g.contact.update(dt);
@@ -892,7 +897,7 @@ function poseHero(dt) {
     set('climb', m.mode === 'climb' ? 1 : m.scaling ? 1 : 0);
     c.reached = m.reached;
     c.climbed = m.tree ? m.swayed * 7 : null;
-    set('crouch', m.charge);
+    set('crouch', smoothstep(0.28, 1, m.charge)); // a mere tap needs no gathering
     set('fall', m.mode === 'air' && m.vel.y < -12 ? 1 : 0);
     P.strike = m.blow ? 1 : damp(P.strike, 0, 12, dt);
     c.blow = m.blow ? { B: BLOWS[m.blow.kind], u: m.slam ? Math.min(0.36, m.blow.t / 1.2) : m.blow.t / m.blow.len, stop: m.blow.stop, pitch: m.foe ? clamp(Math.atan2(m.foe.y - m.pos.y - 1.4 * m.size, Math.max(0.8, Math.hypot(m.foe.x - m.pos.x, m.foe.z - m.pos.z))), -0.8, 0.6) : 0 } : null;
@@ -931,7 +936,6 @@ function poseHero(dt) {
     switch (m.mode) {
       case 'ground':
         if (m.scaling) W[c.actions.hang ? 'hang' : 'air'] = 1;
-        else if (m.roll > 0 && c.actions.roll) W.roll = 1;
         else if (hs < 0.4) W[talk && c.act.speaking && c.actions.talk ? 'talk' : fighting && c.actions.fight ? 'fight' : idling(dt, talk) ? 'look' : 'idle'] = 1;
         else if (hs < 2.8 * m.size) W.walk = 1;
         else W.run = 1;
@@ -952,7 +956,7 @@ function poseHero(dt) {
       const h = c.ragdoll.pt.hips.p;
       g.cam.fallen = (g.cam.fallen ?? new THREE.Vector3()).copy(h);
     } else g.cam.fallen = null;
-    const planted = m.mode === 'ground' && !(m.roll > 0) && !m.scaling ? 1 : 0;
+    const planted = m.mode === 'ground' && !m.scaling ? 1 : 0;
     c.setWeights(W, dt, 10);
     const toAnchor = m.anchor ? _a.set(m.anchor.x - m.pos.x, m.anchor.y - m.pos.y - 1.4 * m.size, m.anchor.z - m.pos.z).normalize() : null;
     soak(c, dt);
@@ -960,7 +964,7 @@ function poseHero(dt) {
     const up = hero.flat > 0.01 ? _lup.set(_f.x * Math.sin(lie), Math.cos(lie), _f.z * Math.sin(lie)) : rolled ? _lup.copy(UP) : null;
     if (rolled) { const b = m.bank * hero.laid, cb = Math.cos(b), sb = Math.sin(b); _lup.multiplyScalar(cb).addScaledVector(_r, -sb); _r.multiplyScalar(cb).addScaledVector(UP, sb); }
     else if (up) { _f.multiplyScalar(Math.cos(lie)); _f.y = -Math.sin(lie); }
-    c.update(dt, { others: beside(), fwd: _f, right: _r, up, cling, toAnchor, time: U.uTime.value, planted, lean: planted, ground: footing, gaze: heroGaze() });
+    c.update(dt, { others: beside(), fwd: _f, right: _r, up, cling, toAnchor, time: U.uTime.value, planted, lean: planted, ground: footing, gaze: heroGaze(), solid: (m.mode === 'ground' || m.mode === 'air') && !m.scaling && !m.tree ? g.world.collider : null });
     const hips = c.bones.Hips;
     root = hips ? hips.getWorldPosition(_t) : _t.copy(m.pos).setY(m.pos.y + 0.95 * m.size);
     root.addScaledVector(_f, -0.12 * m.size).y -= 0.05 * m.size;
@@ -1057,7 +1061,9 @@ function render(dt) {
   const sm = g.renderer.shadowMap;
   sm.autoUpdate = qualityName !== 'low';
   if (!sm.autoUpdate) sm.needsUpdate = (shadowBeat ^= 1) === 1;
-  post.render(scene, camera);
+  post.shutter = playing && !g.cam.cinematic && qualityName !== 'low' && g.sweep;
+  pc.uHero.value.set(m.pos.x, m.pos.y + m.size, m.pos.z, 1.9 * m.size);
+  post.render(scene, camera, dt || 1 / 60);
 
   if (playing) {
     hud.update(dt, { charge: m.charge, flow: m.flow, seen: g.seen, health: g.combat.health / g.combat.max, fight: g.combat.foes().length > 0 && !g.dialogue.active, boss: g.combat.boss?.hp > 0 ? { name: g.combat.boss.name, k: g.combat.boss.hp / g.combat.boss.full } : null });

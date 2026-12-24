@@ -675,6 +675,8 @@ export class Character {
     }
     if (this.blow) this.swing(this.blow, D);
     this.sway(ctx);
+    const seat = ctx.seated ? this.weights.sit ?? 0 : 0;
+    if (seat > 0.01) this.settle(seat, D);
     // Carrying the mace on the shoulder, as Hanumān is shown: the right arm
     // bent with the fist before the shoulder, the haft resting over it and
     // the head behind. (Held straight from the hand it would drag.)
@@ -863,6 +865,25 @@ export class Character {
     this.ragdoll = null;
   }
 
+  /** Sat down: the hands rest in the lap or on the knees, her knees together, and the back is easy. */
+  settle(w, D) {
+    const B = this.bones, she = SHE.has(this.kind);
+    if (!B.LeftUpLeg || !B.LeftForeArm) return;
+    for (const [side, s] of [['Left', -1], ['Right', 1]]) {
+      if (she) {
+        aimBone(B[side + 'UpLeg'], B[side + 'Leg'], D(0.02 * s, -0.10, 1), w);
+        aimBone(B[side + 'Leg'], B[side + 'Foot'], D(0.02 * s, -1, side === 'Left' ? 0.02 : -0.08), w);
+        aimBone(B[side + 'Arm'], B[side + 'ForeArm'], D(0.20 * s, -0.96, 0.16), w);
+        aimBone(B[side + 'ForeArm'], B[side + 'Hand'], D(-0.52 * s, side === 'Left' ? -0.16 : -0.22, 0.80), w);
+        this.act.palm(side, D(-0.80 * s, -0.12, 0.55), D(0, side === 'Left' ? -1 : 1, 0.1), w, { curl: 0.28 });
+      } else if (this.kind !== 'ravana') {
+        aimBone(B[side + 'Arm'], B[side + 'ForeArm'], D(0.30 * s, -0.90, 0.34), w);
+        aimBone(B[side + 'ForeArm'], B[side + 'Hand'], D(-0.08 * s, -0.24, 1), w);
+        this.act.palm(side, D(-0.10 * s, -0.45, 1), D(0, -1, -0.3), w, { curl: 0.35 });
+      }
+    }
+  }
+
   /**
    * ctx: fwd, right, toAnchor, time; planted (0..1) and ground(x, z, y) to
    * stand on it; gaze, a point to look at; lean (0..1) how far weight tells.
@@ -895,6 +916,7 @@ export class Character {
         if (ctx.cling) this.body.cling(this.pose.climb, scale, ctx.cling);
         this.body.look(dt, ctx.gaze ?? null, near);
         this.act.head(dt);
+        if (ctx.solid) this.body.clear(dt, ctx.solid, scale);
       }
       if (this.rising) this.riseOn(dt);
       // What he holds goes through no one, himself included.
@@ -926,7 +948,7 @@ export class Character {
   }
 }
 
-const _up = new THREE.Vector3(0, 1, 0), NONE = [];
+const _up = new THREE.Vector3(0, 1, 0), NONE = [], SHE = new Set(['sita', 'lady', 'mandodari', 'rakshasi']);
 const _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 /** Whether wounds are shown (the pause menu's choice). */
 export const WOUNDS_ON = { on: localStorage.getItem('sundara.blood') !== 'off' };

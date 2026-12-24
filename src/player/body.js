@@ -39,6 +39,7 @@ export function shift(bone, v) {
   bone.updateMatrixWorld(true);
 }
 
+const _k0 = new THREE.Vector3(), _k1 = new THREE.Vector3(), _k2 = new THREE.Vector3(), _k3 = new THREE.Vector3();
 const _fwd = new THREE.Vector3(0, 0, 1), _cl = new THREE.Vector3();
 /** Bend a leg so that the ankle comes to `to`, the foot keeping its turn. */
 function reach(hip, knee, foot, to) {
@@ -118,7 +119,7 @@ export class Body {
   }
 
   /** The body takes a blow from below: 0 a step, 1 a hard landing. */
-  land(k) { this.squatV -= 1.3 * k; }
+  land(k) { this.squatV -= 0.75 * k; }
 
   /** Weight: he leans into what drives him and out of what stops him. */
   weigh(dt, pos, yaw, scale, on) {
@@ -138,7 +139,7 @@ export class Body {
     const h = Math.min(dt, 1 / 30);
     this.pitchV += ((tp - this.pitch) * 90 - this.pitchV * 13) * h; this.pitch += this.pitchV * h;
     this.rollV += ((tr - this.roll) * 90 - this.rollV * 13) * h; this.roll += this.rollV * h;
-    this.squatV += (-this.squat * 130 - this.squatV * 14) * h; this.squat = clamp(this.squat + this.squatV * h, -0.30, 0.06);
+    this.squatV += (-this.squat * 130 - this.squatV * 14) * h; this.squat = clamp(this.squat + this.squatV * h, -0.13, 0.04);
     c.model.rotation.set(this.pitch, 0, this.roll);
   }
 
@@ -186,7 +187,7 @@ export class Body {
     const settle = leant ? 0 : this.air;
     if (settle) for (const l of this.legs) l.at.y -= settle;
     // Gathering for the leap: the hips go down, the feet stay put.
-    const deep = 0.40 * scale * crouch * on;
+    const deep = 0.30 * scale * crouch * on;
     const sink = this.drop + this.squat * scale * on - settle - deep;
     if (Math.abs(sink) > 1e-4) {
       shift(B.Hips, _d.set(-Math.sin(h) * deep * 0.12, sink, -Math.cos(h) * deep * 0.12));
@@ -230,6 +231,49 @@ export class Body {
       const lay = (b, c, dir) => { if (b && c) { b.getWorldQuaternion(_w); _t.copy(c.position).normalize().applyQuaternion(_w); _q.setFromUnitVectors(_t, _d.copy(dir).normalize()).slerp(_f.identity(), 1 - on); setWorld(b, _w.premultiply(_q)); } };
       lay(B[side + 'Foot'], B[side + 'ToeBase'], _k.copy(up).addScaledVector(n, -0.55).addScaledVector(right, k * 0.5));
       lay(B[side + 'Hand'], B[side + 'HandMiddle1'] ?? B[side + 'HandIndex1'], _k.copy(up).addScaledVector(n, -0.12));
+    }
+  }
+
+  /**
+   * Nothing of him goes into what is solid: the head and chest are borne back
+   * from it, and a hand or a foot that would pass into it is laid against it.
+   */
+  clear(dt, C, scale) {
+    const B = this.char.bones, k = 1 - Math.exp(-20 * dt), off = (this.off ??= new THREE.Vector3());
+    const want = _k0.set(0, 0, 0);
+    for (const [bone, r, up] of [[B.Head, 0.125, 0.07], [B.Spine2, 0.165, 0]]) {
+      if (!bone) continue;
+      _o.setFromMatrixPosition(bone.matrixWorld); _o.y += up * scale; _o.add(off);
+      const x = _o.x, z = _o.z;
+      if (!C.resolveSphere(_o, r * scale, this._cs ??= []).length) continue;
+      const dx = _o.x - x + off.x, dz = _o.z - z + off.z;
+      if (dx * dx + dz * dz > want.lengthSq()) want.set(dx, 0, dz);
+    }
+    if (want.length() > 0.45 * scale) want.setLength(0.45 * scale);
+    // (What he already gives way by is kept while it is still needed.)
+    if (want.lengthSq() === 0 && off.lengthSq() > 1e-6) want.copy(off).multiplyScalar(Math.exp(-5 * dt));
+    off.lerp(want, want.lengthSq() > off.lengthSq() ? k : 1);
+    if (off.lengthSq() > 1e-6) shift(B.Hips, off);
+    const L = (this.ends ??= ['Left', 'Right'].flatMap((s) => [[B[s + 'Arm'], B[s + 'ForeArm'], B[s + 'Hand'], B[s + 'HandMiddle1']], [B[s + 'UpLeg'], B[s + 'Leg'], B[s + 'Foot'], B[s + 'ToeBase']]].map((b, i) => ({ b, leg: !!i, by: new THREE.Vector3() }))).filter((l) => l.b.every(Boolean)));
+    for (const l of L) {
+      const [a, e, h, t] = l.b, from = _k1.setFromMatrixPosition(a.matrixWorld), end = _k2.setFromMatrixPosition(h.matrixWorld), tip = _k3.setFromMatrixPosition(t.matrixWorld);
+      const wish = _k0.set(0, 0, 0), pad = (l.leg ? 0.05 : 0.045) * scale;
+      _o.subVectors(tip, from); const D = _o.length(); _o.divideScalar(D);
+      const hit = C.raycast(from.x, from.y, from.z, _o.x, _o.y, _o.z, D + pad);
+      if (hit && hit.t > 0.05 * scale && Math.abs(hit.ny) < 0.6) {
+        // The place it meets, and from there back to the wrist or ankle.
+        const over = D + pad - hit.t, into = Math.abs(_o.x * hit.nx + _o.z * hit.nz);
+        wish.set(hit.nx, 0, hit.nz).normalize().multiplyScalar(over * into + pad * 0.5);
+      } else {
+        _o.copy(tip); const x = _o.x, y = _o.y, z = _o.z;
+        for (const c of C.resolveSphere(_o, pad, this._cs)) if (Math.abs(c.ny) < 0.6 || !l.leg) { wish.set(_o.x - x, l.leg ? 0 : _o.y - y, _o.z - z); break; }
+      }
+      l.by.lerp(wish, 1 - Math.exp(-(wish.lengthSq() > l.by.lengthSq() ? 24 : 9) * dt));
+      if (l.by.lengthSq() < 1e-5) continue;
+      const keep = _fwd.clone();
+      if (!l.leg) _fwd.set(-l.by.x, -0.8 * l.by.length(), -l.by.z).normalize().negate().setY(-0.6).normalize();
+      reach(a, e, h, end.add(l.by));
+      _fwd.copy(keep);
     }
   }
 

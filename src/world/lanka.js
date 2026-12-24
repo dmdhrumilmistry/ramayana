@@ -229,7 +229,7 @@ export function buildWorld(mats) {
   // The low stone seat under the simshapa where Sītā waits.
   kit.site(places.sita.x, places.sita.z);
   kit.push(places.sita.x, places.sita.y, places.sita.z, places.sitaYaw);
-  kit.box('plinth', PAL.none, -0.34, 0.12, -0.70, 1.5, 0.56, 0.72, { topTile: 'marble', bay: 0.75 });
+  kit.box('plinth', PAL.none, -0.04, 0.12, -0.70, 1.5, 0.56, 0.72, { topTile: 'marble', bay: 0.75 });
   kit.pop();
 
   // ---- Trees ----
@@ -391,7 +391,7 @@ export function buildWorld(mats) {
   for (const l of kit.lamps) { const key = `${Math.floor(l.x / 160)},${Math.floor(l.z / 160)}`; if (!lampCells.has(key)) lampCells.set(key, []); lampCells.get(key).push(l); }
   for (const its of lampCells.values()) {
     const lamps = new THREE.InstancedMesh(lampGeo, mats.lamp, its.length);
-    its.forEach((l, i) => { m.makeScale(l.s, l.s * 1.3, l.s); m.setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, m); });
+    its.forEach((l, i) => { m.makeScale(l.s, l.s * 1.3, l.s); m.setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, m); l.mesh = lamps; l.i = i; });
     lamps.computeBoundingSphere();
     lampMeshes.push(lamps);
     group.add(lamps);
@@ -402,7 +402,7 @@ export function buildWorld(mats) {
     for (const l of lampMeshes) l.visible = l.boundingSphere.distanceToPoint(cam) < 900;
     boulders.update(cam);
   } };
-  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, moats, pools, forest, bare, setu };
+  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, loose: kit.loose, hung: kit.hung, moats, pools, forest, bare, setu };
 }
 
 /** Still water: rings for the moats, discs for the grove pools. */

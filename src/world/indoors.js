@@ -10,7 +10,7 @@ const _p = new THREE.Vector3();
 
 export class Indoors {
   constructor(places, glows) {
-    this.house = this.glows = glows.map((g) => ({ ...g, d: 0 }));
+    this.house = this.glows = [...glows]; // the lamps themselves: some can be knocked over
     // Open halls, lit by night.
     this.halls = (places.halls ?? []).map((h) => ({ ...h, glows: h.glows.map((g) => ({ ...g, d: 0 })) }));
     const y = places.inside.floorY, H = HALF - WALL / 2;
@@ -36,7 +36,7 @@ export class Indoors {
     if (hall) { U.uHouse.value[0].copy(hall.at); U.uHouse.value[1].copy(hall.half); this.glows = hall.glows; } else { U.uHouse.value[0].copy(this.box[0]); U.uHouse.value[1].copy(this.box[1]); this.glows = this.house; }
     this.eye = damp(this.eye, this.has(lens) ? 1 : 0, 2.6, dt);
     if (!near && !hall) return;
-    for (const g of this.glows) g.d = Math.hypot(g.x - about.x, (g.y - about.y) * 0.5, g.z - about.z) - g.power * 0.12;
+    for (const g of this.glows) g.d = g.dim === 0 ? 1e3 : Math.hypot(g.x - about.x, (g.y - about.y) * 0.5, g.z - about.z) - g.power * 0.12;
     this.glows.sort((a, b) => a.d - b.d);
     const L = U.uLamps.value, edge = Math.max(4, this.glows[L.length]?.d ?? 1e3), t = U.uTime.value;
     for (let i = 0; i < L.length; i++) {
@@ -45,7 +45,7 @@ export class Indoors {
       // The furthest fade out before another takes their place.
       const k = 1 - smoothstep(edge * 0.72, edge, g.d);
       const gutter = 0.93 + 0.05 * Math.sin(t * 9 + g.ph) * Math.sin(t * 5.3 + g.ph * 2) + 0.03 * Math.sin(t * 23 + g.ph);
-      L[i].set(g.x, g.y, g.z, clamp(g.power * k * gutter, 0, 80));
+      L[i].set(g.x, g.y, g.z, clamp(g.power * k * gutter * (g.dim ?? 1), 0, 80));
     }
   }
 }

@@ -19,6 +19,9 @@
 import * as THREE from 'three';
 import { headOf, shoot } from './film.js';
 
+const HELD = new Set(['sit', 'cry', 'kneel']);
+/** Sitting, kneeling or carried: he turns his head to the talk, not his seat. */
+const seated = (f) => !!f.seat || f.behave === 'ride' || HELD.has(f.restClip ?? f.clip);
 const CPS = 55; // letters written per second
 
 export class Dialogue {
@@ -117,9 +120,9 @@ export class Dialogue {
     for (const [name, f] of Object.entries(this.npcs)) {
       if (!f) continue;
       if (f.restClip === undefined) f.restClip = f.clip;
-      f.clip = name === who ? (clip || 'talk') : (f.restClip ?? null);
+      // One who sits, kneels or weeps speaks as he is: nobody gets up for a sentence.
+      f.clip = name === who && !seated(f) ? (clip || 'talk') : (f.restClip ?? null);
     }
-    if (n && clip) n.clip = clip;
     // The speaker acts it; the others take it in.
     const hero = this.g.hero.char, all = Object.values(this.npcs).filter(Boolean);
     const teller = n ?? (who === 'Hanumān' ? { char: hero } : null);
@@ -192,7 +195,14 @@ export class Dialogue {
     const g = this.g;
     if (this.shot) return;
     const npc = Object.values(this.npcs).find((f) => f);
-    if (!npc) return;
+    if (!npc) {
+      // He speaks with himself: the lens comes round before him.
+      const m = g.m, s = m.size, head = headOf(g.hero.char, m.pos, s), f = new THREE.Vector3(Math.sin(m.heading), 0, Math.cos(m.heading));
+      if (m.mode !== 'ground' || !g.hero.char) return;
+      g.cam.cinematic = shoot(g, { head, size: s }, { head: head.clone().addScaledVector(f, 4 * s), size: s }, { n: 1 + this.shots++ % 4, how: this.how ?? '', alone: true, side: this.shots % 4 < 2 ? 1 : -1 });
+      g.cam.cinematic.follow = { char: g.hero.char, pos: m.pos, k: s, was: head.clone() };
+      return;
+    }
     const hero = g.m.pos;
     const other = who && who !== 'Hanumān' && this.npcs[who] ? this.npcs[who] : npc;
     const a = other.pos;
@@ -201,7 +211,7 @@ export class Dialogue {
     for (const f of Object.values(this.npcs)) if (f) f.watch = f !== this.npcs[who] && this.npcs[who] ? this.npcs[who] : null;
     // Turn them to each other.
     g.m.heading = Math.atan2(a.x - hero.x, a.z - hero.z);
-    if (!this.overheard) for (const f of Object.values(this.npcs)) if (f && f.behave !== 'flung' && !f.seat && f.behave !== 'ride' && f.behave !== 'down') f.turnTo = Math.atan2(hero.x - f.pos.x, hero.z - f.pos.z);
+    if (!this.overheard) for (const f of Object.values(this.npcs)) if (f && f.behave !== 'flung' && !seated(f) && f.behave !== 'down') f.turnTo = Math.atan2(hero.x - f.pos.x, hero.z - f.pos.z);
     if (this.overheard) {
       // Hanumān is hidden: watch the speaker from among the listeners,
       // on the side toward his hiding place.
@@ -209,7 +219,7 @@ export class Dialogue {
       // The speaker turns to whom she addresses; the lens stands before her.
       const listener = Object.entries(this.npcs).find(([k, f]) => f && f !== sp && (k === 'Sītā' || who === 'Sītā'))?.[1];
       if (listener) sp.watch = listener;
-      if (listener) sp.yaw = Math.atan2(listener.pos.x - sp.pos.x, listener.pos.z - sp.pos.z);
+      if (listener && !seated(sp)) sp.yaw = Math.atan2(listener.pos.x - sp.pos.x, listener.pos.z - sp.pos.z);
       const toward = new THREE.Vector3(Math.sin(sp.yaw), 0, Math.cos(sp.yaw));
       const across = new THREE.Vector3(-toward.z, 0, toward.x);
       const sc = sp.scale ?? 1;

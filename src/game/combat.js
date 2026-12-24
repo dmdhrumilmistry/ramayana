@@ -185,6 +185,11 @@ export class Combat {
         }
       }
     }
+    // What stands about flies, or breaks.
+    if (!b.swept && g.loose && sweep(B, (u0 + u1) / 2, LAG) > 0.12 && sweep(B, u1, LAG) < 0.98) {
+      this.weapon(b, B, u0, pitch, _neck, _last); const r = this.weapon(b, B, u1, pitch, _neck, _tip);
+      _d.subVectors(_tip, _last); if (_d.lengthSq() > 1e-6) { _d.normalize(); if (g.loose.struck(_tip, r * 1.6, _d, B.heavy ? 15 : 11, 26 * m.size ** 2)) { b.swept = true; this.slow = Math.max(this.slow, 0.04); g.cam.shake = Math.max(g.cam.shake ?? 0, 0.2); } }
+    }
     // A wall in the way rings and throws dust.
     const now = sweep(B, u1, LAG);
     if (!b.rang && now > 0.4 && now < 1) {
@@ -265,6 +270,7 @@ export class Combat {
   shock(p, k) {
     const g = this.g, r = (2.6 + 2.4 * k) * g.m.size;
     let any = false;
+    g.loose?.shock(p, Math.min(1, k), r);
     for (const n of g.cast.list) {
       if (!this.mayHit(n)) continue;
       _d.subVectors(n.pos, p).setY(0);

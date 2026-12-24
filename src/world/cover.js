@@ -11,8 +11,10 @@ import { groundRing, heightAt, landAt } from './terrain.js';
 const CELL = 9;
 // kind: how many are tried in a cell, how big, how wide its foot is.
 const KINDS = {
-  tuft: { n: 72, s: [0.5, 1.15], foot: 0.15 },
-  sedge: { n: 4, s: [0.4, 0.85], foot: 0.2 },
+  tuft: { n: 54, s: [0.55, 1.25], foot: 0.15 },
+  sedge: { n: 4, s: [0.5, 1.0], foot: 0.2 },
+  flowers: { n: 7, s: [0.45, 0.95], foot: 0.15 },
+  herb: { n: 6, s: [0.4, 1.0], foot: 0.15 },
   fern: { n: 3, s: [0.7, 1.4], foot: 0.25 },
   bush: { n: 1, s: [0.8, 1.7], foot: 0.5 },
   stone: { n: 5, s: [0.07, 0.3], foot: 0.2 },
@@ -71,6 +73,8 @@ export class Cover {
         // Each likes its own ground; and grass grows in drifts, not evenly.
         const want = kind === 'tuft' ? smoothstep(0.35, 0.8, grass) * (0.45 + 0.75 * L.drift)
           : kind === 'sedge' ? smoothstep(0.2, 0.6, grass + L.scree * 0.5) * (1 - L.damp) * 0.9
+          : kind === 'flowers' ? smoothstep(0.6, 0.95, grass) * smoothstep(0.45, 0.9, L.drift) * (L.garden ? 1 : 0.7) // in drifts of their own
+          : kind === 'herb' ? smoothstep(0.4, 0.8, grass) * (0.25 + 0.5 * L.damp)
           : kind === 'fern' ? grass * smoothstep(0.2, 0.5, L.damp + (0.95 - L.sky))
           : kind === 'bush' ? grass * 0.35 * (L.garden ? 0.4 : 1)
           : (L.scree + L.rock * 0.5) * 0.9 + 0.12;
