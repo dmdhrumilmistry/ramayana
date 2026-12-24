@@ -13,7 +13,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { paint, WOUNDS } from '../render/paint.js';
-import { Reel, sweep } from '../game/combat.js';
+import { Reel, sweep, course } from '../game/combat.js';
+import { fend } from './shape.js';
 import { assets } from '../world/assets.js';
 import { clamp, damp, smoothstep, lerp } from '../core/math.js';
 import { lendFigure } from '../render/lean.js';
@@ -414,7 +415,7 @@ export class Character {
     let chains = null;
     model.traverse((o) => { if (o.userData.soft) chains = JSON.parse(o.userData.soft); });
     // Normalise to a target height so every export lines up.
-    const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9, rama: 2.0, lakshmana: 1.96, sugriva: 1.94, vibhishana: 2.2, mandodari: 1.76, sage: 1.78, citizen: 1.84, lady: 1.68, vanara: 1.7 }[kind] ?? 1.7);
+    const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9, rama: 2.0, lakshmana: 1.96, sugriva: 1.94, vibhishana: 2.2, mandodari: 1.76, sage: 1.78, child: 1.95, citizen: 1.84, lady: 1.68, vanara: 1.7 }[kind] ?? 1.7);
     this.unit = target / this.baseHeight;
     this.soft = chains ? new Soft(chains, this.bones, model) : null; // measured before the figure is scaled
     model.scale.setScalar(this.unit);
@@ -482,6 +483,7 @@ export class Character {
     }
     if (kind === 'sugriva') this.tail = new Tail((this.tailMat = furMaterial(0xe0a860)), 20);
     if (kind === 'rama' || kind === 'lakshmana') this.dressPrince();
+    if (kind === 'child') this.tail = new Tail((this.tailMat = furMaterial(0xdc9a62)), 18);
     if (kind === 'vanara') this.tail = new Tail((this.tailMat = furMaterial(0xc09058)), 20);
     if (kind === 'ravana') this.dressRavana();
     if (kind === 'guard' || kind === 'rakshasi') this.dressGuard(kind);
@@ -628,7 +630,7 @@ export class Character {
     }
     // Climb: hands reaching up the wall in turn.
     if (P.climb > 0.01) {
-      const ph = this.climbed ?? ctx.time * 6;
+      const ph = this.climbed ?? (this.reached ?? 0) * 3.1;
       const s = Math.sin(ph), hug = this.climbed != null;
       if (hug) {
         // Round a stem: the arms go about it, the knees grip it from the sides.
@@ -706,6 +708,7 @@ export class Character {
       if (this.stowed) return;
       if (this.blow) return this.hold(mace, this.point, this.pointW);
       mace.quaternion.identity();
+      if (mace.home) mace.position.copy(mace.home.p);
       if (carry > 0.01) {
         _q1.setFromUnitVectors(_v0.set(0, 1, 0), D(0.08, 0.5, -0.86));
         mace.parent.getWorldQuaternion(_q2).invert();
@@ -726,15 +729,13 @@ export class Character {
   }
 
   /** A blow: hips and chest turn into it, the arm follows, the weapon whips after. */
-  swing({ B: S, u, pitch = 0 }, D) {
+  swing({ B: S, u, pitch = 0, stop = null }, D) {
     const B = this.bones, w = smoothstep(0, 0.16, u) * (1 - smoothstep(0.80, 1, u));
     const dir = (lag, out = 0) => {
-      const k = sweep(S, u, lag), wind = smoothstep(0, S.hit[0], u);
-      let a = S.from[0] + (S.to[0] - S.from[0]) * k, e = (S.from[1] + (S.to[1] - S.from[1]) * k) * (S.stab ? 1 : wind) + pitch * smoothstep(0.2, 0.8, k);
-      a += out;
-      return D(-Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
+      const [a, e] = course(S, u, lag, pitch, stop), q = a + out;
+      return D(-Math.sin(q) * Math.cos(e), Math.sin(e), Math.cos(q) * Math.cos(e));
     };
-    const k = sweep(S, u), turn = (S.from[0] + (S.to[0] - S.from[0]) * k) * 0.30;
+    const k = sweep(S, u, 0, stop), turn = (S.from[0] + (S.to[0] - S.from[0]) * k) * 0.30;
     const bend = S.from[1] > 1 ? (k - 0.35) * 0.65 : 0.12 * Math.sin(Math.PI * k);
     // The trunk.
     for (const [n, q] of [['Spine', 0.35], ['Spine1', 0.35], ['Spine2', 0.30]]) if (B[n]) {
@@ -777,6 +778,7 @@ export class Character {
   hold(prop, dir, w) {
     prop.home ??= { p: prop.position.clone(), s: prop.scale.x, q: prop.quaternion.clone() };
     prop.quaternion.copy(prop.home.q ?? _q1.identity());
+    prop.position.copy(prop.home.p);
     if (!dir || !(w > 0.01)) return;
     prop.parent.getWorldQuaternion(_q2).invert();
     prop.quaternion.slerp(_q2.multiply(_q1.setFromUnitVectors(_v0.set(0, 1, 0), dir)), Math.min(1, w));
@@ -890,10 +892,17 @@ export class Character {
       this.applyPoses(ctx);
       if (this.lodLevel < 2 && !ctx.asleep) {
         this.body.stand(dt, scale, ctx.planted ?? 0, ctx.ground, ctx.seated, Math.max(this.pose.crouch, this.pain.knees));
+        if (ctx.cling) this.body.cling(this.pose.climb, scale, ctx.cling);
         this.body.look(dt, ctx.gaze ?? null, near);
         this.act.head(dt);
       }
       if (this.rising) this.riseOn(dt);
+      // What he holds goes through no one, himself included.
+      const held = this.mace && !this.stowed ? this.mace : this.mace ? null : this.arm;
+      if (held && near && !ctx.asleep) {
+        const own = (this.itself ??= { char: this, skip: (l) => l.side === 'Right' && l.part === 'arm' }), all = ctx.others ?? NONE;
+        fend(held, !!this.mace, this.mace && !this.blow ? [own, ...all] : all, !!this.blow?.B.stab);
+      }
       if (near && this.faces.length) this.act.show(dt, this.faces);
     }
     this.soft?.update(dt, this.unit * scale, this.lodLevel < 2, ctx.asleep ? ctx.floor : ctx.planted || this.ragdoll ? this.root.position.y - (ctx.sink ?? 0) : -Infinity);
@@ -917,7 +926,7 @@ export class Character {
   }
 }
 
-const _up = new THREE.Vector3(0, 1, 0);
+const _up = new THREE.Vector3(0, 1, 0), NONE = [];
 const _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 /** Whether wounds are shown (the pause menu's choice). */
 export const WOUNDS_ON = { on: localStorage.getItem('sundara.blood') !== 'off' };

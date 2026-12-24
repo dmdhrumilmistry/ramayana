@@ -18,7 +18,7 @@ export function solidOf(name, g, keep) {
       }
       idx = some;
     }
-    kept.set(name, (S = meshSolid(g.attributes.position.array, idx)));
+    kept.set(name, (S = meshSolid(g.attributes.position.array, idx))); S.name = name;
   }
   return S;
 }
@@ -102,7 +102,7 @@ export function nearest(S, x, y, z, r, sx, sy, sz) {
   return out.t < 0 ? null : out;
 }
 
-const ray = { t: 0, nx: 0, ny: 0, nz: 0, tri: 0 };
+const ray = { t: 0, nx: 0, ny: 0, nz: 0, tri: 0, back: false }; // back: met from behind
 /** Where a ray from o along d (unit, at true size) first meets it, before maxT. */
 export function cast(S, ox, oy, oz, dx, dy, dz, maxT, sx, sy, sz) {
   const { N, T, lo, cell, lists, seen } = S, st = ++S.stamp;
@@ -150,6 +150,6 @@ export function cast(S, ox, oy, oz, dx, dy, dz, maxT, sx, sy, sz) {
   }
   if (hit < 0) return null;
   const l = Math.hypot(ray.nx, ray.ny, ray.nz) || 1, s = ray.nx * dx + ray.ny * dy + ray.nz * dz > 0 ? -1 / l : 1 / l;
-  ray.t = best; ray.nx *= s; ray.ny *= s; ray.nz *= s; ray.tri = hit;
+  ray.t = best; ray.nx *= s; ray.ny *= s; ray.nz *= s; ray.tri = hit; ray.back = s < 0;
   return ray;
 }

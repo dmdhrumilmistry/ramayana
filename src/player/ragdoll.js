@@ -20,6 +20,7 @@ const APART = [['lSh', 'lHa', 0.4], ['rSh', 'rHa', 0.4], ['lHi', 'lFo', 0.45], [
 const STEP = 1 / 90;
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
+const _w0 = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _r = new THREE.Quaternion(), _w = new THREE.Quaternion();
 
 /** The turn of a frame whose up and right are given (right-handed). */
@@ -115,6 +116,8 @@ export class Ragdoll {
     if (!W || W.t <= 0 || !this.touched) return;
     W.t -= STEP;
     this.still = 0;
+    const all = Object.values(this.pt), sum = _w0.set(0, 0, 0);
+    for (const q of all) sum.sub(q.p);
     const P = this.pt, s = this.scale, k = Math.min(1, W.t / 0.8) * 0.02, sway = Math.sin(this.time * 5.5) * 0.35;
     const at = { head: P.head, chest: P.chest, back: P.chest, belly: P.hips, arm: W.side === 'Left' ? P.lEl : P.rEl, leg: W.side === 'Left' ? P.lKn : P.rKn }[W.part] ?? P.hips;
     _a.copy(at.p).addScaledVector(face, 0.16 * s);
@@ -124,6 +127,10 @@ export class Ragdoll {
     _z.copy(P.hips.p).lerp(P.chest.p, 0.5).addScaledVector(face, 0.38 * s);
     P.lKn.p.addScaledVector(_b.subVectors(_z, P.lKn.p), k * (0.75 + sway)); P.rKn.p.addScaledVector(_b.subVectors(_z, P.rKn.p), k * (0.75 - sway));
     P.head.p.addScaledVector(_b.subVectors(_z, P.head.p), k * 0.35);
+    // All this is his own doing: it cannot carry him along the ground.
+    for (const q of all) sum.add(q.p);
+    sum.multiplyScalar(1 / all.length);
+    for (const q of all) { q.p.x -= sum.x; q.p.z -= sum.z; }
   }
 
   /** Pushed by something round at c, moving at v: feet, or a mace. */
