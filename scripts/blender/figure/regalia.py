@@ -92,14 +92,21 @@ def wheel(f, c, d, up, r=0.074, petals=16):
     """The śiraścakra: a wheel of gold standing behind the crown, with a round
     of red petals inside its beaded rim."""
     S, s = f.smith, f.body.s
-    n = unit(np.array([0, 1.0, 0.10]))
-    m = c + d[len(d) // 2] * 1.10 + up * 0.082 * s
+    # It leans with the crown, which narrows upward, and sits on a boss.
+    back = d[len(d) // 2]
+    hs, ks = np.array([h for _, h in CROWN]), np.array([k for k, _ in CROWN])
+    at_h = lambda h: c + back * np.interp(h, hs, ks) + up * h * s  # noqa: E731
+    lie = unit(at_h(0.140) - at_h(0.020))
+    n = unit(np.cross(np.array([1.0, 0, 0]), lie))
+    n = n if n[1] > 0 else -n
+    m = at_h(0.082) + n * 0.013 * s
     X = frame_of(n, up)
     at = lambda a, q, h=0.0: m + (np.array([np.sin(a) * q, np.cos(a) * q, h]) * s) @ X  # noqa: E731
     a = np.arange(40) / 40 * 2 * np.pi
     S.lathe([(0.0, -0.004 * s), (r * 0.97 * s, -0.004 * s), (r * s, 0.0), (r * 0.97 * s, 0.004 * s), (r * 0.80 * s, 0.0045 * s), (r * 0.76 * s, 0.001 * s), (0.0, 0.001 * s)], m, 'Head', axis=n, up=up, seg=40)
     S.tube(np.array([at(x, r) for x in a]), 0.0030 * s, 'Head', seg=6, closed=True)
     S.tube(np.array([at(x, r * 0.78, 0.003) for x in a]), 0.0018 * s, 'Head', seg=5, closed=True)
+    S.tube(np.array([m - n * 0.030 * s, m]), 0.020 * s, 'Head', seg=14)
     red = matte('#b0141c')
     for i in range(petals):
         b = i / petals * 2 * np.pi

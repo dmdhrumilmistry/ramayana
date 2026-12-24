@@ -170,6 +170,15 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
       ${NOISE_GLSL}
       ${WAVES}
       float far(vec2 uv){ ivec2 s = textureSize(uBehind, 0); return texelFetch(uBehind, clamp(ivec2(uv * vec2(s)), ivec2(0), s - 1), 0).a; }
+      // The same between its pixels (it is half the size of the screen), but
+      // never across an edge.
+      float farOn(vec2 uv){
+        ivec2 s = textureSize(uBehind, 0) - 1; vec2 p = uv * vec2(s + 1) - .5, f = fract(p); ivec2 i = ivec2(floor(p)), o = ivec2(1, 0);
+        #define AT(q) texelFetch(uBehind, clamp(q, ivec2(0), s), 0).a
+        vec4 d = vec4(AT(i), AT(i + o), AT(i + o.yx), AT(i + 1));
+        float lo = min(min(d.x, d.y), min(d.z, d.w)), hi = max(max(d.x, d.y), max(d.z, d.w));
+        return hi - lo > .04 * lo ? far(uv) : mix(mix(d.x, d.y, f.x), mix(d.z, d.w, f.x), f.y);
+      }
       vec3 shot(vec3 v){ vec4 c = uProj * vec4(v, 1.); return vec3(c.xy / c.w * .5 + .5, -v.z); }
       /**
        * What the water mirrors: a ray from it, walked over the picture of the
@@ -188,25 +197,29 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
           vec3 q = p + d * t;
           if (q.z > -.2) return vec4(0.);
           vec3 s = shot(q);
-          if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1.) return vec4(0.);
+          // Past the side of the picture, what stands at its edge goes on.
+          s.x = clamp(s.x, .002, .998);
+          if (s.y < 0. || s.y > 1.) return vec4(0.);
           float z = far(s.xy);
           if (s.z > z && z > near) {
             // Went behind something: close in on where it was met.
             float a = last, b = t;
-            for (int k = 0; k < 5; k++) { float m = (a + b) * .5; vec3 h = shot(p + d * m); if (h.z > far(h.xy)) b = m; else a = m; }
+            for (int k = 0; k < 5; k++) { float m = (a + b) * .5; vec3 h = shot(p + d * m); h.x = clamp(h.x, .002, .998); if (h.z > far(h.xy)) b = m; else a = m; }
             vec3 h = shot(p + d * b);
+            h.x = clamp(h.x, .002, .998);
             float over = h.z - far(h.xy);
             if (over < 1.5 + b * .35) {
-              vec2 e = smoothstep(vec2(0.), vec2(.10, .04), h.xy) * smoothstep(vec2(0.), vec2(.10, .04), 1. - h.xy);
-              return vec4(textureLod(uBehind, h.xy, 1.2 + min(b * .02, 1.6)).rgb, e.x * e.y);
+              float e = smoothstep(0., .04, h.y) * smoothstep(0., .04, 1. - h.y);
+              return vec4(textureLod(uBehind, h.xy, 1.2 + min(b * .02, 1.6)).rgb, e);
             }
           }
           last = t; t *= grow;
         }
         vec3 s = shot(p + d * 4000.);
-        if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1. || far(s.xy) < 2500.) return vec4(0.);
-        vec2 e = smoothstep(vec2(0.), vec2(.10, .06), s.xy) * smoothstep(vec2(0.), vec2(.10, .06), 1. - s.xy);
-        return vec4(textureLod(uBehind, s.xy, 2.).rgb, e.x * e.y);
+        s.x = clamp(s.x, .002, .998);
+        if (s.y < 0. || s.y > 1. || far(s.xy) < 2500.) return vec4(0.);
+        float e = smoothstep(0., .06, s.y) * smoothstep(0., .06, 1. - s.y);
+        return vec4(textureLod(uBehind, s.xy, 2.).rgb, e);
       }
       void main(){
         if (uWhirl.z > 0. && distance(vW.xz, uWhirl.xy) < uWhirl.z) discard;
@@ -287,9 +300,13 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         vec3 v0 = (viewMatrix * vec4(vW, 1.)).xyz;
         vec2 uv = shot(v0).xy;
         vec3 Nv = mat3(viewMatrix) * (N - Nw * .6);
-        float under = max(far(uv) + v0.z, 0.);
+        // The picture's distances are kept in half precision: far off they go
+        // by steps, which would draw stripes along a beach. A grain as large
+        // as the step hides them.
+        float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) * exp2(floor(log2(max(-v0.z, 1.))) - 10.) * 1.5;
+        float under = max(farOn(uv) + v0.z + grain, 0.);
         vec2 bent = clamp(uv + Nv.xy * vec2(.16, .22) * min(1., under * .35) / (1. + dist * .06), vec2(.002), vec2(.998));
-        float gap = far(bent) + v0.z;
+        float gap = farOn(bent) + v0.z + grain;
         if (gap <= 0.) { bent = uv; gap = under; }        // something stands before the water there
         gap *= dist / max(-v0.z, .01);                    // along the ray, not the lens axis
         float depth = min(gap * max(V.y, .06), 400.);     // straight down
