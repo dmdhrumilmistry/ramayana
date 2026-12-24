@@ -5,6 +5,7 @@ const VOICE = {
   '': 'teller', 'Hanumān': 'hanuman', 'Rāma': 'rama', 'Lakṣmaṇa': 'lakshmana', 'Sītā': 'sita', 'Sugrīva': 'sugriva', 'Vālī': 'vali', 'Jāmbavān': 'jambavan', 'Aṅgada': 'angada',
   'Rāvaṇa': 'ravana', 'Vibhīṣaṇa': 'vibhishana', 'Mandodarī': 'queen', 'Tārā': 'queen', 'Añjanā': 'mother', 'Trijaṭā': 'crone', 'Laṅkā': 'fury', 'Surasā': 'fury', 'Siṃhikā': 'fury', 'Rākṣasī': 'fury', 'Rākṣasīs': 'fury',
   'Maināka': 'mountain', 'Kumbhakarṇa': 'mountain', 'Indrajit': 'warrior', 'Prahasta': 'warrior', 'Guard': 'warrior', 'Guards': 'warrior', 'Rākṣasa': 'warrior', 'Bharata': 'lakshmana', 'Suṣeṇa': 'sage', 'Nala': 'vanara', 'Nīla': 'vanara',
+  'Brahmā': 'sage', 'Indra': 'rama', 'The Sun': 'mountain', 'Vāyu': 'mountain', 'The Cāraṇas': 'queen', 'The Ocean': 'mountain',
   Sage: 'sage', 'Vānara': 'vanara', 'Vānaras': 'vanara', Townsman: 'townsman', Townswoman: 'townswoman',
 };
 

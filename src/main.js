@@ -53,6 +53,7 @@ const QUALITY = {
   low: { ratio: 1, shadow: 1024, wide: 1024, terrain: 0.5, samples: 0, mirror: 0, minScale: 0.5, trees: 64, detail: 70, cover: null },
 };
 const TIERS = ['low', 'medium', 'high'];
+const FLAMES = { low: 0.4, medium: 0.7, high: 1 };
 
 // 'auto' (the default) guesses a tier from what the device says about
 // itself, then moves it up or down from the measured frame time in play.
@@ -276,6 +277,7 @@ async function boot() {
   await swimmersReady;
   g.waters = new Waters(g, qualityName);
   g.fire = new Fire(g);
+  g.fire.share = FLAMES[qualityName] * (coarse ? 0.75 : 1);
   g.rings = new Rings(scene);
   g.mainaka = new Mainaka(scene);
   g.surasa = new Surasa(scene);
@@ -438,6 +440,7 @@ function setTier(name) {
   if (g.meadow) { g.meadow.on = !!Qs.meadow; if (Qs.meadow) g.meadow.uReach.value = Math.min(Qs.meadow.reach, g.meadow.R * 3); }
   g.far.setSize(Qs.wide);
   g.life?.setTier(name);
+  if (g.fire) g.fire.share = FLAMES[name] * (coarse ? 0.75 : 1);
   g.waters?.setTier(name);
   g.folk?.setTier(name);
   post.setSamples(Qs.samples);
@@ -1016,7 +1019,7 @@ function render(dt) {
   // Film: bars above and below, and a long lens on whoever speaks.
   const C = playing ? g.cam.cinematic : null, P_ = g.post.composite.uniforms;
   hud.layer.classList.toggle('film', !!C);
-  P_.uBlur.value = C?.blur && qualityName !== 'low' ? C.blur : 0;
+  P_.uBlur.value = C?.blur && (qualityName === 'high' || qualityName === 'medium' && !coarse) ? C.blur : 0;
   P_.uFocus.value = Math.max(0.6, g.cam.focus ?? 3);
   // Flecks and post moods.
   const u = g.flecks.material.uniforms;

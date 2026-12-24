@@ -824,7 +824,7 @@ export class Story {
       if (fromPrev) g.audio.sting('win');
     }
     if (c.music) g.audio.music(c.music);
-    g.opening.begin();
+    if (c.id === 'leap' && fromPrev && g.m.mode === 'fly') g.opening.launch(); else g.opening.begin();
   }
 
   update(dt) {

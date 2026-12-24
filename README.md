@@ -54,10 +54,12 @@ keys there, the minimap sits under the Map and pause buttons, and the action
 buttons step aside while a conversation is on screen. Look speed and inverted
 look are in the pause menu.
 
-In flight the view steers: left alone, the view settles back to level and he
-holds his height, pulling up over hills, rooftops and the sea. To come down,
-dive (`Q`) or look steeply down, and he lands with a roll; `E` lets go of the
-wind and drops him into a fall.
+In flight the view steers, and he banks into his turns. Climbing costs speed and
+a dive earns it; `Shift` drives him faster, pulling the stick back brakes, and too
+slow he begins to sink. Left alone the view settles back to level and he pulls up
+over hills, rooftops and the sea. To come down, dive (`Q`) or look steeply down, and
+he lands with a roll; `E` lets go of the wind and drops him into a fall. Flying
+hard into a wall throws him back.
 
 Where his feet reach the bottom he wades, slower the deeper it is; out of his
 depth he swims. `Q` dives, `Space` brings him up, and near the shore he stands
@@ -208,6 +210,20 @@ missing cast is left out rather than replaced with stand-ins.
 gesture (`'sad heart'`, `'joy sweep'`): brows, eyes and mouth take the feeling,
 the hands say it, and whoever listens answers with a nod or a look.
 
+### Meeting
+
+`src/game/contact.js` gives everybody weight: people, cattle, fighters and the
+fallen jostle, stagger or are knocked over by how heavy each is and how fast they
+meet. The mace and the spears have a shape too (`src/player/shape.js`): they stop at
+a body instead of passing through it, their bearer's own included.
+
+## Film
+
+`src/game/film.js` is the camera of a film: over the shoulder, close, low or from the
+side in conversations, by who speaks and what he feels, with the ground behind out
+of focus; a high view that comes down to him as a chapter opens; and the great leap
+seen from the air ahead of him.
+
 ## People and animals
 
 - **People** (`src/game/folk.js`): the townsfolk of Laṅkā stroll its avenues,
@@ -235,13 +251,22 @@ sharks, coral and weed; the lotuses open by day and close at night
 
 ## Music and sound
 
-`src/audio/score.js` plays the score live with Web Audio; there are no recorded
-files. Eight original pieces follow the chapters, each in a rāga (dawn in
-Bhūpālī, the leap in Haṃsadhvani, the grove in Śivarañjanī, the fire in Bhairav,
-and so on). The drums build with speed and pursuit, and the music drops back
-while someone speaks. Footsteps on stone, grass and water, the surf, birds by day
-and crickets by night are worked out the same way (`src/audio/synth.js`). Pause
-has separate switches for music and sound.
+Every line of the story is spoken (`public/voice`, about forty minutes). The
+recordings are made by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a speech
+model that runs offline, with a voice mixed for each part (`scripts/voices`); the
+Sanskrit names are spelled for it by sound. The speaker's mouth follows the
+loudness, the text keeps time with the voice, and the music falls back beneath it.
+After changing what somebody says, make the missing recordings with
+`node scripts/voices/lines.mjs > lines.json` and `scripts/voices/speak.py`.
+
+Eight original pieces follow the chapters, each in a rāga (dawn in Bhūpālī, the
+leap in Haṃsadhvani, the grove in Śivarañjanī, the fire in Bhairav, and so on).
+They are written and played by `scripts/music/compose.py`: a sampled orchestra
+(FluidR3), and tabla, tanpura and the hall worked out from their physics. Each is two
+recordings that run in step, a calm one and one that drives, and the second comes up
+with speed, pursuit and battle (`src/audio/score.js`). Footsteps on stone, grass and
+water, the surf, blows, birds by day and crickets by night are made in the browser
+(`src/audio/synth.js`). Pause has separate switches for music, voices and sound.
 
 ## World models
 
@@ -290,8 +315,7 @@ the blending of the ground and weathering are drawn by shaders.
   (`roam.js`), the fighting (`combat.js`), the conversations (`dialogue.js` runs them,
   `scripts.js` holds what is said), the cast, the people and animals, the fire,
   and the sea trials.
-- `src/audio`: everything synthesised with WebAudio: a tanpura drone, tabla
-  in teental, a bansuri in Bhūpālī, wind, bells and conch, mixed live from
+- `src/audio`: the score, the voices and the sounds of the world, mixed live from
   the state of play.
 
 ## Licence
@@ -299,4 +323,5 @@ the blending of the ground and weathering are drawn by shaders.
 Code: MIT. Narration: quoted from Krishna Dharma's *Rāmāyaṇa*. Characters:
 bodies from MakeHuman's CC0 base mesh via ara3d (MIT), sculpted, dressed and
 painted in this repository; animation from the CMU Graphics Lab Motion Capture Database.
-Ground, rock and bark photographs: Poly Haven, CC0.
+Ground, rock and bark photographs: Poly Haven, CC0. Voices: made with Kokoro-82M
+(Apache 2.0). Orchestral samples: FluidR3 GM (MIT).

@@ -35,18 +35,22 @@ for (const file of FILES) {
   };
   const walk = (n, f, up) => { if (!n || typeof n.type !== 'string') return; f(n, up); for (const k in n) { const v = n[k]; if (Array.isArray(v)) v.forEach((c) => c && walk(c, f, [n, ...up])); else if (v && typeof v === 'object') walk(v, f, [n, ...up]); } };
   walk(ast, first, []);
+  // Q.boon, or Q.boon.replace(/[“”]/g, ''): a line kept in a table.
+  const kept = (n) => { if (n?.type === 'CallExpression' && n.callee.property?.name === 'replace') n = n.callee.object; return n?.type === 'MemberExpression' && sets[n.object.name]?.[n.property.name] || n; };
   // In small talk the speaker is whoever was met: named by the list he is in.
   const CHILD = ['morning', 'boons'], young = (w, up) => (w === 'Hanumān' && file === 'before' && up.some((u) => u.type === 'VariableDeclarator' && CHILD.includes(u.id.name)) ? '~' + w : w);
   const met = (up) => { for (const u of up) if (u.type === 'VariableDeclarator' && u.id.name) return '@' + u.id.name; return '@'; };
   const who = (n, up) => str(n) ?? (n?.type === 'Identifier' ? names[n.name] ?? met(up) : null);
   walk(ast, (n, up) => {
     if (n.type === 'ArrayExpression' && n.elements.length >= 2 && n.elements.length <= 3 && n.elements[0]) {
-      const w = who(n.elements[0], up), T = texts(n.elements[1]);
+      const w = who(n.elements[0], up), T = texts(kept(n.elements[1]));
       const how = n.elements[2] ? str(n.elements[2]) : undefined;
       if (w !== null && T.length && how !== null && (/^[A-ZĀĪŪṚŚṢ]/.test(w) || w === '' || w[0] === '@') && T.every((t) => t.length > 7 || /[.!?]/.test(t))) T.forEach((t) => add(young(w, up), t, file, how));
     }
     if (n.type === 'CallExpression') {
       const c = n.callee;
+      // say('Indra')('My thunderbolt ...')
+      if (c.type === 'CallExpression' && sayers[c.callee.name]) texts(n.arguments[0]).forEach((t) => add(young(str(c.arguments[0]) ?? '', up), t, file, str(n.arguments[1]) ?? ''));
       if (c.type === 'Identifier' && makers[c.name]) { const w = who(makers[c.name], up), T = texts(n.arguments[0]); if (!T.length) odd.push([file, src.slice(n.start, n.start + 90)]); T.forEach((t) => add(young(w, up), t, file, str(n.arguments[1]) ?? '')); }
       if (c.type === 'MemberExpression' && c.property.name === 'say' && !(c.object.type === 'ThisExpression')) { const a = n.arguments[0], T = texts(a?.type === 'MemberExpression' && sets[a.object.name]?.[a.property.name] || a); if (!T.length) odd.push([file, src.slice(n.start, n.start + 90)]); T.forEach((t) => add(n.arguments[1] ? who(n.arguments[1], up) ?? '' : '', t, file)); }
     }

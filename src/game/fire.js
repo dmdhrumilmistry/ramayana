@@ -24,6 +24,7 @@ export class Fire {
     }
     this.spreadT = 0;
     this.active = false;
+    this.share = 1; // how much of the flame and smoke this machine draws
     this.wind = new THREE.Vector3(0.4, 0, -1).normalize(); // toward the northern gate
   }
 
@@ -113,7 +114,7 @@ export class Fire {
     // Flames along the eaves, over the roof and out of the walls below it;
     // smoke above; and what the wind carries off. So many a second, however
     // fast the frames come; fewer and larger far away.
-    const crowd = Math.min(1, 26 / this.burning.length), few = this.game.coarse ? 0.55 : 1;
+    const crowd = Math.min(1, 26 / this.burning.length), few = this.share;
     const some = (rate) => { const n = rate * dt; return Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); };
     const W = this.wind, R = Math.random;
     for (const r of this.burning) {

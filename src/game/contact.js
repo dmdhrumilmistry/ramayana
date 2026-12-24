@@ -43,7 +43,10 @@ export class Contact {
       const s = n.scale, R = n.char.ragdoll;
       if (R) { this.body(n, 'fallen', R.pt.hips.p, 0.2 * s, 0.4 * s, 75 * s ** 3, { R }); continue; }
       const still = n.behave === 'sleep' || n.seat || n.clip === 'sit' || n.clip === 'cry' || n.clip === 'kneel' || talking.includes(n);
-      this.body(n, 'man', n.pos, 0.27 * s, 1.75 * s, 75 * s ** 3, { fixed: !!still, n });
+      // One with a part to play stands his ground: he gives a step, and takes it back.
+      const steady = n.talk && !n.o || !n.o && n.hp === undefined;
+      if (steady && n.behave === 'idle') { n.post ??= n.pos.clone(); const off = n.pos.distanceTo(n.post); if (off > 0.05 && (!m.pos || m.pos.distanceTo(n.post) > 0.6 * (m.size + s))) n.pos.lerp(n.post, Math.min(1, dt * 1.6)); } else n.post = null;
+      this.body(n, 'man', n.pos, 0.27 * s, 1.75 * s, 75 * s ** 3 * (steady ? 14 : 1), { fixed: !!still, n });
     }
     for (const list of g.life.live.values()) for (const a of list) if (about(a.pos)) {
       const s = a.scale, K = a.K;

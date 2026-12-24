@@ -225,9 +225,18 @@ export class Dialogue {
     const text = this.line?.text ?? '';
     // The camera stays on one side of the two (the mace rides on his right).
     g.cam.cinematic = shoot(g, his ? him : them, his ? them : him, { n: this.shots++, how: who ? this.how ?? '' : 'teller', long: text.length > 90, side: his ? 1 : -1 });
+    // Whoever rises, sits or steps as he speaks stays in the picture.
+    const w = his ? { char: g.hero.char, pos: hero, k: g.m.size } : { char: other.char, pos: a, k: other.scale ?? 1 };
+    g.cam.cinematic.follow = { ...w, was: (his ? him : them).head.clone() };
   }
 
   update(dt, I) {
+    const shot = this.active && this.g.cam.cinematic, F = shot?.follow;
+    if (F) {
+      const now = headOf(F.char, F.pos, F.k), k = 1 - Math.exp(-dt * 5);
+      now.sub(F.was).multiplyScalar(k);
+      if (now.lengthSq() > 1e-8) { F.was.add(now); shot.look.add(now); shot.pos.add(now); }
+    }
     if (!this.stack) return;
     if (this.line) {
       const before = Math.floor(this.shown);

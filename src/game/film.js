@@ -63,7 +63,20 @@ export function shoot(g, A, B, { n, how = '', long = false, side = 1 }) {
 export class Opening {
   constructor(g) { this.g = g; this.t = -1; }
 
-  begin() { this.t = -0.05; this.mine = null; }
+  begin() { this.stop(); this.t = -0.05; this.mine = null; this.pass = null; }
+
+  /** The take-off: the lens waits out in the air and he comes flying past it. */
+  launch() {
+    const g = this.g, m = g.m, f = new THREE.Vector3(-Math.sin(g.cam.yaw), 0, -Math.cos(g.cam.yaw)), chest = new THREE.Vector3(m.pos.x, m.pos.y + 1.2 * m.size, m.pos.z);
+    for (const [on, up, side] of [[95, 7, 5], [95, 7, -5], [95, 14, 6], [70, 20, 8]]) {
+      const p = chest.clone().addScaledVector(f, on).add(new THREE.Vector3(-f.z * side, up, f.x * side));
+      p.y = Math.max(p.y, m.groundAt(p.x, p.z, p.y + 40) + 4);
+      if (open(g, chest, p) < 1) continue;
+      this.t = 0; this.pass = { f, p };
+      this.mine = g.cam.cinematic = { pos: p, look: chest, rate: 9999, fov: 15, cut: true, blur: 0.4 };
+      return;
+    }
+  }
 
   stop() { if (this.t === -1) return; this.t = -1; if (this.mine && this.g.cam.cinematic === this.mine) { this.g.cam.cinematic = null; this.g.cam.cut = false; } this.mine = null; }
 
@@ -72,6 +85,15 @@ export class Opening {
   update(dt, I) {
     const g = this.g, m = g.m;
     if (this.t === -1) return;
+    if (this.pass) {
+      // Followed until he is by, then back behind him.
+      const c = this.mine, d = _d.subVectors(m.pos, this.pass.p), by = d.dot(this.pass.f) > 14;
+      this.t += dt;
+      if (this.t > 3.4 || by || m.mode !== 'fly' || g.dialogue.active || g.cam.cinematic !== c) { this.pass = null; const mine = g.cam.cinematic === c; this.t = -1; this.mine = null; if (mine) { g.cam.cinematic = null; g.cam.cut = true; } return; }
+      c.look.lerp(_d.set(m.pos.x, m.pos.y + 0.6 * m.size, m.pos.z), 1 - Math.exp(-dt * 18));
+      c.fov = 15 + 40 * smoothstep(80, 10, m.pos.distanceTo(this.pass.p));
+      return;
+    }
     const moved = Math.abs(I.move.x) + Math.abs(I.move.y) > 0.3 || I.pressed.jump || I.pressed.act || I.pressed.swing || I.pressed.next;
     if (g.dialogue.active || moved || m.mode === 'fly' || (g.cam.cinematic && g.cam.cinematic !== this.mine)) { this.stop(); return; }
     const LONG = 6.2;

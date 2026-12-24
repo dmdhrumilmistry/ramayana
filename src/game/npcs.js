@@ -59,6 +59,7 @@ export class Npc {
   }
 
   place(p, yaw = 0) {
+    this.post = null;
     this.pos.copy(p);
     this.pos.y = this.groundY(p.x, p.z, p.y + 2);
     this.yaw = yaw;
