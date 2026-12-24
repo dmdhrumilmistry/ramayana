@@ -158,6 +158,25 @@ const CAST = {
     },
     detail: 'low',
   },
+  // The people of the land: townsfolk of Lanka, forest sages and the vānaras
+  // of the search party. Their cloth is pale, for the game to dye.
+  citizen: {
+    gender: 1, age: 0.42, muscle: 0.6, weight: 0.5, height: 0.6, proportions: 0.8, attractiveness: 0.7,
+    african: 0.4, asian: 0.15, caucasian: 0.45, skin: 'young_caucasian_male', eyes: 'darkbrown', expression: 'neutral',
+  },
+  lady: {
+    gender: 0, age: 0.44, muscle: 0.4, weight: 0.5, height: 0.5, proportions: 0.85, attractiveness: 0.85,
+    african: 0.45, asian: 0.15, caucasian: 0.4, breastSize: 0.5, skin: 'young_caucasian_female', eyes: 'darkbrown', expression: 'neutral',
+    modifiers: { 'head/head-round': 0.4, 'chin/chin-width': -0.35, 'chin/chin-bones': -0.3, 'eyes/eye-scale': 0.25, 'eyes/eye-scale:decr|incr': 0.25, 'mouth/mouth-lowerlip-volume': 0.35, 'neck/neck-scale-horiz': -0.25 },
+  },
+  sage: {
+    gender: 1, age: 0.85, muscle: 0.4, weight: 0.36, height: 0.55, proportions: 0.65, attractiveness: 0.6,
+    african: 0.3, asian: 0.15, caucasian: 0.55, skin: 'old_caucasian_male', eyes: 'darkbrown', expression: 'neutral',
+  },
+  vanara: {
+    gender: 1, age: 0.4, muscle: 0.75, weight: 0.55, height: 0.5, proportions: 0.7, attractiveness: 0.6,
+    african: 0.35, asian: 0.2, caucasian: 0.45, skin: 'young_caucasian_male', eyes: 'darkbrown', expression: 'neutral',
+  },
 };
 
 const npx = (args) => execFileSync('npx', ['--yes', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

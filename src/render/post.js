@@ -226,13 +226,15 @@ export class Post {
     U.uBehind.value = this.behind.texture;
     U.uProj.value.copy(camera.projectionMatrix);
     camera.layers.set(WATER);
-    const clear = r.autoClear, moved = scene.matrixWorldAutoUpdate;
+    const clear = r.autoClear, moved = scene.matrixWorldAutoUpdate, back = scene.background;
     r.autoClear = false;
     scene.matrixWorldAutoUpdate = false;
+    scene.background = null; // a plain colour would wipe the first pass
     r.setRenderTarget(this.main);
     r.render(scene, camera);
     r.autoClear = clear;
     scene.matrixWorldAutoUpdate = moved;
+    scene.background = back;
     camera.layers.set(0);
 
     // Bloom pyramid.

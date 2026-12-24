@@ -129,7 +129,29 @@ export class Audio {
       }
     }), 0, 0.1);
     // One-shots.
+    // A throat: a buzz at f(t), shaped by a few resonances that may move.
+    const throat = (dur, f, forms, env, breath = 0.05, gain = 0.4) => buffer(ctx, dur, (L, R, n) => {
+      let ph = 0;
+      const z = forms.map(() => [0, 0]);
+      for (let i = 0; i < n; i++) {
+        const t = i / SR, u = t / dur;
+        ph += f(t, u) / SR;
+        const x = ((ph % 1) * 2 - 1) * 0.6 + rnd() * breath;
+        let v = 0;
+        forms.forEach(([c, bw, a], k) => {
+          const w = (2 * Math.PI * (typeof c === 'function' ? c(u) : c)) / SR, r = Math.exp((-Math.PI * bw) / SR), y = x * (1 - r) + 2 * r * Math.cos(w) * z[k][0] - r * r * z[k][1];
+          z[k][1] = z[k][0]; z[k][0] = y; v += y * a;
+        });
+        v = Math.tanh(v * env(t, u)) * gain;
+        L[i] = v; R[i] = v;
+      }
+    });
+    const swell = (t, u) => Math.min(1, u * 7) * Math.min(1, (1 - u) * 3.5);
     this.shots = {
+      moo: throat(1.9, (t, u) => 112 + 46 * Math.sin(Math.min(1, u * 1.5) * Math.PI * 0.8) - 14 * u + 2 * Math.sin(t * 34), [[(u) => 260 + 330 * Math.sin(Math.min(1, u * 1.3) * Math.PI), 90, 3], [(u) => 780 + 260 * u, 140, 1.2], [2300, 300, 0.35]], swell),
+      bleat: throat(0.75, (t) => 390 + 34 * Math.sin(t * 62), [[820, 130, 2.4], [1750, 200, 1.6], [2900, 300, 0.7]], (t, u) => swell(t, u) * (0.65 + 0.35 * Math.sin(t * 62)), 0.12),
+      trumpet: throat(1.5, (t, u) => 340 + 330 * Math.min(1, u * 4) - 170 * u * u + 26 * Math.sin(t * 52), [[720, 200, 2], [1500, 260, 1.8], [2700, 420, 1.2]], swell, 0.35, 0.34),
+      peacock: throat(1.15, (t, u) => (u < 0.35 ? 620 + 900 * u : 935 - 420 * (u - 0.35)), [[1150, 160, 2.2], [2350, 240, 1.6]], (t, u) => Math.min(1, u * 14) * Math.min(1, (1 - u) * 4) * (Math.abs(u - 0.36) < 0.04 ? 0.35 : 1), 0.06, 0.3),
       bell: buffer(ctx, 3.2, (L, R) => bell(L, R, 0, 520, 0.25)),
       bellLow: buffer(ctx, 4, (L, R) => bell(L, R, 0, 260, 0.3, 4)),
       conch: buffer(ctx, 2.6, (L, R, n) => {

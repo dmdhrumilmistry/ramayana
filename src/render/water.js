@@ -180,6 +180,9 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         float t = .25 + length(p) * .012, last = 0.;
         float grow = pow(900. / t, 1. / uMirror);
         t *= 1. + (grow - 1.) * jitter * .15;
+        // A ray that leads away cannot meet what stands nearer than the water:
+        // that only hides the view of it, like leaves before the camera.
+        float near = d.z < 0. ? shot(p).z * .97 : 0.;
         for (float i = 0.; i < 32.; i++) {
           if (i >= uMirror) break;
           vec3 q = p + d * t;
@@ -187,7 +190,7 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
           vec3 s = shot(q);
           if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1.) return vec4(0.);
           float z = far(s.xy);
-          if (s.z > z) {
+          if (s.z > z && z > near) {
             // Went behind something: close in on where it was met.
             float a = last, b = t;
             for (int k = 0; k < 5; k++) { float m = (a + b) * .5; vec3 h = shot(p + d * m); if (h.z > far(h.xy)) b = m; else a = m; }

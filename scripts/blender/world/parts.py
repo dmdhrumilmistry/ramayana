@@ -652,7 +652,7 @@ def plain_material(name='Sheet'):
 def export(path):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_animations=False,
-                              export_yup=True, export_texcoords=True, export_normals=True, export_materials='EXPORT')
+                              export_yup=True, export_texcoords=True, export_normals=True, export_materials='EXPORT', export_extras=True)
 
 
 def main(out, only=None):

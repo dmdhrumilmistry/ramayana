@@ -28,7 +28,7 @@ export const MOODS = {
 const ANSWER = { warm: 'warm', joy: 'joy', tender: 'tender', proud: 'warm', wonder: 'wonder', plead: 'tender', sad: 'sad', fear: 'plead', stern: 'resolve', angry: 'resolve', scorn: 'stern', resolve: 'proud' };
 
 // What each is like when nothing moves him.
-const NATURE = { hanuman: 'warm', sita: 'plead', ravana: 'stern', guard: 'stern', rakshasi: 'scorn', angada: 'warm', jambavan: 'calm' };
+const NATURE = { hanuman: 'warm', sita: 'plead', ravana: 'stern', guard: 'stern', rakshasi: 'scorn', angada: 'warm', jambavan: 'calm', citizen: 'warm', lady: 'warm', sage: 'calm', vanara: 'warm' };
 
 // Which hands are free: the guards carry a spear and a lantern, Rāvaṇa a sword.
 const FREE = { guard: '', ravana: 'L' };

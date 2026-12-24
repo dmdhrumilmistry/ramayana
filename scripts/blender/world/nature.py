@@ -401,7 +401,8 @@ class Tree:
                 v0 = max(0, v1 - 0.12)
             V = np.concatenate([G[i], G[i + 1]])
             N = np.concatenate([ring[i], ring[i + 1]])
-            u = np.abs(((np.arange(seg + 1) / seg) * 2) % 2 - 1)       # there and back: no seam
+            h = seg // 2                               # there and back, turning at a corner: no seam
+            u = np.where(np.arange(seg + 1) <= h, 1 - np.arange(seg + 1) / h, (np.arange(seg + 1) - h) / (seg - h))
             UV = np.concatenate([np.stack([u, u * 0 + v0], 1), np.stack([u, u * 0 + v1], 1)])
             k = np.arange(seg)
             F = np.concatenate([np.stack([k, k + 1, k + seg + 2], 1), np.stack([k, k + seg + 2, k + seg + 1], 1)])

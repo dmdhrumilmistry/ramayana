@@ -1,7 +1,7 @@
 // Builds the world's models and textures in Blender and packs them for the web.
 //
 //   npm run world                 everything
-//   npm run world -- parts        only: sheet | parts | nature | beasts | ground
+//   npm run world -- parts        only: sheet | parts | nature | beasts | animals | ground
 //   npm run world -- --pack       repack what is already in .cache/world
 //
 // nature and ground use photographed surfaces: run `npm run photos` first.
@@ -36,6 +36,7 @@ if (!argv.includes('--pack')) {
     parts: [join(src, 'parts.py'), join(tmp, 'parts.glb')],
     nature: [join(src, 'nature.py'), tmp],
     beasts: [join(src, 'beasts.py'), join(tmp, 'beasts.glb')],
+    animals: [join(src, 'animals.py'), join(tmp, 'animals.glb')],
     ground: [join(src, 'ground.py'), join(tmp, 'photo'), tmp],
   };
   await Promise.all(Object.entries(jobs).filter(([k]) => want(k)).map(async ([k, args]) => {
@@ -61,4 +62,5 @@ if (want('nature')) work.push(webp('nature_color', 86), webp('nature_normal', 86
 if (want('parts')) work.push(glb('parts'));
 if (want('ground')) work.push(webp('ground_color', 72), webp('ground_normal', 74));
 if (want('beasts')) work.push(glb('beasts'));
+if (want('animals')) work.push(glb('animals'));
 await Promise.all(work);

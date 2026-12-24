@@ -24,6 +24,9 @@ import { Fire } from './game/fire.js';
 import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
 import { Story, CHAPTERS } from './game/story.js';
 import { Dialogue } from './game/dialogue.js';
+import { Life } from './game/life.js';
+import { Folk } from './game/folk.js';
+import { loadCreatures } from './world/creatures.js';
 
 const canvas = document.getElementById('game');
 const hud = new Hud(document.getElementById('ui'));
@@ -98,6 +101,7 @@ async function boot() {
 
   // So do the city's pieces and textures; the world waits for those.
   const landReady = loadLandFile(import.meta.env.BASE_URL);
+  const beastsReady = loadCreatures(import.meta.env.BASE_URL + 'world/animals.glb');
   const worldReady = loadAssets(import.meta.env.BASE_URL, { half: qualityName === 'low' });
   treeRange.near = Qs.trees;
   U.uMirror.value = Qs.mirror;
@@ -199,6 +203,9 @@ async function boot() {
   g.flecks = flecks;
   g.audio = new Audio();
   g.cast = new Cast(g, models);
+  await beastsReady;
+  g.life = new Life(g, qualityName);
+  g.folk = new Folk(g, qualityName);
   g.fire = new Fire(g);
   g.rings = new Rings(scene);
   g.mainaka = new Mainaka(scene);
@@ -336,6 +343,8 @@ function setTier(name) {
     sh.mapSize.set(Qs.shadow, Qs.shadow);
     sh.map?.dispose(); sh.map = null;
   }
+  g.life?.setTier(name);
+  g.folk?.setTier(name);
   post.setSamples(Qs.samples);
   post.scale = 1;
   resize();
@@ -453,16 +462,22 @@ function tick(dt) {
   // Someone to talk to: walk up to them and press F.
   if (!g.dialogue.active && (m.mode === 'ground' || m.mode === 'swim') && !m.locked) {
     let near = null, nd = 1e9;
-    for (const n of g.cast.list) {
+    for (const n of [...g.cast.list, ...g.folk.talkers]) {
       if (!n.talk || n.behave === 'flung' || n.behave === 'down') continue;
       const d = n.pos.distanceTo(m.pos);
       if (d < 3.6 * Math.max(1, n.scale, m.size) && d < nd) { nd = d; near = n; }
     }
     if (near) {
-      hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.name || 'them'}`);
+      hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.o ? 'the ' + (near.o.kind === 'vanara' ? near.name : near.name.toLowerCase()) : near.name || 'them'}`);
       if (I.pressed.act) {
         const script = near.talk(g);
         if (script) { I.pressed.act = false; g.talk(script, { [near.name]: near }); }
+      }
+    } else if (m.mode === 'ground' && m.speed < 3) {
+      const a = g.life.beside(m);
+      if (a) {
+        hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} ${a.kind === 'elephant' ? 'Greet the elephant' : a.young ? 'Stroke the calf' : a.kind === 'goat' ? 'Stroke the goat' : 'Stroke the cow'}`);
+        if (I.pressed.act) { I.pressed.act = false; g.life.greet(a); }
       }
     }
   }
@@ -560,6 +575,8 @@ function tick(dt) {
   if (g.fire.count > 0) g.fire.update(dt);
 
   g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active });
+  g.folk.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active, time: U.uTime.value });
+  g.life.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active });
 
   // Camera.
   cam.update(dt, I.takeLook(), I.zoom, m);

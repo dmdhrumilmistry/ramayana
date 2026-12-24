@@ -136,6 +136,35 @@ function finish(root) {
   });
 }
 
+const DYED = new Map(); // material or geometry, and colour -> the dyed copy
+
+/** Cloth is woven pale for the people of the land; each has their own dye. */
+function dyeCloth(m, color) {
+  const key = m.uuid + color;
+  if (!DYED.has(key)) {
+    const nm = m.clone();
+    nm.color.set(color);
+    DYED.set(key, paint(nm, { figure: true, ...FINISH[m.name] }));
+  }
+  return DYED.get(key);
+}
+
+/** The same for the one plain mesh of the distance: its pale corners only. */
+function dyeFar(geo, color) {
+  const key = geo.uuid + color;
+  if (!DYED.has(key)) {
+    const g = geo.clone(), a = g.attributes.color, c = new THREE.Color(color), out = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) {
+      const v = [a.getX(i), a.getY(i), a.getZ(i)], hi = Math.max(...v), pale = smoothstep(0.62, 0.72, Math.min(...v) / Math.max(hi, 1e-4)) * smoothstep(0.06, 0.14, hi);
+      const k = [c.r, c.g, c.b];
+      for (let j = 0; j < a.itemSize; j++) out[i * a.itemSize + j] = j < 3 ? v[j] * (1 + (k[j] - 1) * pale) : a.getComponent(i, j);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(out, a.itemSize));
+    DYED.set(key, g);
+  }
+  return DYED.get(key);
+}
+
 // --------------------------------------------------------------------------
 // The tail: a verlet chain rooted at the hips. Swinging, the far end is
 // pinned to the anchor and the chain becomes the line.
@@ -397,8 +426,15 @@ export class Character {
       this.tailMat = furMaterial(0xf0c890);
       this.tail = new Tail(this.tailMat, 20);
     }
+    if (kind === 'vanara') this.tail = new Tail((this.tailMat = furMaterial(0xc09058)), 20);
     if (kind === 'ravana') this.dressRavana();
     if (kind === 'guard' || kind === 'rakshasi') this.dressGuard(kind);
+  }
+
+  /** Give the clothes a colour. */
+  dye(color) {
+    for (const o of this.near) if (o.material.name === 'Cloth') o.material = dyeCloth((o.userData.undyed ??= o.material), color);
+    if (this.far) this.far.geometry = dyeFar((this.far.userData.undyed ??= this.far.geometry), color);
   }
 
   attach(boneKey, mesh, pos = [0, 0, 0], rot = [0, 0, 0], worldScale = 1) {

@@ -693,10 +693,9 @@ def dress_hanuman(f):
 
 # -- Sītā -----------------------------------------------------------------------------------
 
-def dress_sita(f):
+def dress_sita(f, yellow='#d99a1c', maroon='#8c1a22', plain=False):
     J, B = f.J, f.body
     top, hem = J['Hips'][2] + 0.075, 0.018
-    yellow, maroon = '#d99a1c', '#8c1a22'
     silk = dict(base=yellow, gold=GOLDTHREAD, second=(maroon, 0.075), bottom=[(0.006, 0.008, 'solid'), (0.022, 0.036, 'paisley'), (0.066, 0.006, 'solid')], butti='flower', butti_gap=0.075, butti_size=0.016, dirt=0.5)
     f.log('blouse')
     N = J['Neck']
@@ -731,6 +730,8 @@ def dress_sita(f):
                 bottom=[(0.006, 0.010, 'solid'), (0.026, 0.050, 'paisley'), (0.086, 0.030, 'temple'), (0.13, 0.008, 'solid')], sides=[(0.0, 0.004, 'solid'), (0.007, 0.018, 'vine'), (0.028, 0.003, 'solid')], dirt=0.25)
     s.px = (192, 960)
     s.soft = dict(kind='shawl', cols=2, links=4, spans=[(0.62, 1)])
+    if plain:
+        return
     f.log('jewels')
     rg.tikka(f)
     rg.nath(f)
@@ -1085,7 +1086,146 @@ def rakshasa_ears(B):
         B.V = B.V + w[:, None] * np.array([d * 0.008, 0.014, 0.022]) * B.s
 
 
+# -- the people of the land -----------------------------------------------------------------
+
+PALE = '#e9e0cf'        # undyed: the game gives each their colour
+
+
+def turban(f):
+    """A length of cloth wound about the head, crosswise at the brow."""
+    B = f.body
+    ear = B.rel(B.ear[1])
+
+    def phi(P):
+        r = B.rel(P)
+        x = np.abs(r[:, 0])
+        clear = (ear[2] + 0.040) * smooth(0.050, 0.064, x) * smooth(0.044, 0.024, np.abs(r[:, 1] - ear[1] - 0.006))     # above the ears
+        return (r[:, 2] - np.maximum(0.036 - 0.42 * np.clip(r[:, 1] + 0.02, 0, 1) - 1.2 * x ** 1.5, np.where(clear > 0, clear, -1))) * B.s
+    s = f.shell('Turban', phi, off=0.006, px=(384, 256), relax=14, collide=False,
+                base=PALE, gold=GOLDTHREAD, stripes=('#c9a04a', 0.055, 0.004), rough=0.8)
+    r = B.rel(s.V)
+    c = np.array([0, 0.055, 0.020])
+    d = r - c
+    a = np.arctan2(d[:, 0], -d[:, 1])
+    e = np.arctan2(d[:, 2], np.hypot(d[:, 0], d[:, 1]))
+    edge = smooth(0.0, 0.020, phi(s.V) / B.s)
+    # Each turn lies over the last, and rises a little higher on one side.
+    k = (e * 5.4 + 0.42 * np.sin(a) * np.sign(np.cos(a * 0.5))) % 1.0
+    roll = np.sin(np.pi * k) ** 0.55
+    fat = 0.013 + 0.016 * smooth(1.35, 0.35, e) * edge
+    s.V = s.V + unit(d * [1, 1, 0.8]) * ((fat * (0.55 + 0.62 * roll)) * (0.35 + 0.65 * edge) * B.s)[:, None]
+    return s
+
+
+def dress_citizen(f):
+    J = f.J
+    ankle = J['LeftFoot'][2]
+    f.log('cloth')
+    linen = dict(base=PALE, gold='#c8953a', bottom=[(0.0, 0.010, 'solid'), (0.016, 0.026, 'temple'), (0.046, 0.005, 'solid')], rough=0.8, dirt=0.15)
+    dhoti(f, linen, '#c8953a', '#a89a80', ankle + 0.13, fan=0.05, flare=0.060, belt=False)
+    shawl(f, dict(base='#f0e8d8', gold='#c8953a', bottom=[(0.004, 0.010, 'solid'), (0.020, 0.030, 'diamond')], top=[(0.004, 0.010, 'solid'), (0.020, 0.030, 'diamond')], sides=[(0.0, 0.006, 'solid')], rough=0.8), back=0.60, front=0.62, width=0.24)
+    turban(f)
+    rg.earrings(f, 'kundala', RUBY, r=0.013)
+    rg.garland(f, 0.10, r=0.0040, half=0.080, pendant=RUBY, every=7, alt=RUBY, pend_h=0.03, surf=f.surfaces())
+    rg.cuffs(f, width=0.026)
+    rg.armlet(f, plate=False, width=0.018)
+    f.log('hair')
+    sheets(f, '#0a0706', '#2a1c14', '#0a0706', '#2a1c14')
+    moustache(f, reach=0.040, curl=60, count=120, thick=0.0034, droop=-20, turn=(0.018, 0.036))
+    brows(f, thick=0.0036, count=170, length=0.0095)
+
+
+def dress_lady(f):
+    dress_sita(f, yellow='#eadfce', maroon='#a8483a', plain=True)
+    B = f.body
+    f.log('jewels')
+    rg.earrings(f, 'jhumka')
+    rg.nath(f)
+    rg.garland(f, 0.040, r=0.0030, half=0.064, pendant=RUBY, surf=f.surfaces(), pend_h=0.016)
+    rg.garland(f, 0.100, r=0.0030, half=0.070, pendant=EMERALD, color=PEARL, every=5, alt=GOLD, surf=f.surfaces(), pend_h=0.024)
+    rg.bangles(f, 4, colors=(GOLD, matte('#1a7a4a', 0.25), GOLD, matte('#1a7a4a', 0.25)))
+    rg.anklets(f, t=0.93, r=0.0026)
+    f.log('hair')
+    sheets(f, '#0b0705', '#2a1a12', '#0b0705', '#2a1a12')
+    combed(f, count=800, fine=900, front=0.0600, arch=True, layer=0.009)
+    nape = B.h(0, 0.172, -0.052)
+    f.smith.ball(nape + [0, 0.012, 0.010], 0.040 * B.s, 'Head', matte('#100a08'), rings=12, segs=20, scale=(1.05, 0.85, 1.0))
+    brows(f, thick=0.0028, count=180, length=0.0078)
+    jasmine(f, nape + [0, 0.012, 0.012], (0, 0.75, -0.35), r=0.044, n=24)
+
+
+def dress_sage(f):
+    J, B = f.J, f.body
+    ankle = J['LeftFoot'][2]
+    f.log('cloth')
+    bark = dict(base='#d8731c', gold='#a8481a', bottom=[(0.0, 0.008, 'solid')], rough=0.85, dirt=0.4)
+    dhoti(f, bark, '#a8481a', '#b85a18', ankle + 0.10, fan=0.03, flare=0.05, belt=False, ends=False)
+    shawl(f, dict(base='#e08a2c', gold='#a8481a', bottom=[(0.004, 0.008, 'solid')], top=[(0.004, 0.008, 'solid')], rough=0.85, dirt=0.3), back=0.70, front=0.66, width=0.26)
+    seed_ = matte('#5a2410', 0.05)
+    srf = f.surfaces()
+    rg.garland(f, 0.12, r=0.0062, half=0.082, color=seed_, surf=srf, gap=0.012)
+    rg.garland(f, 0.24, r=0.0070, half=0.094, color=seed_, surf=srf, gap=0.012)
+    P, W, c, r = rg.thread(f)
+    f.smith.tube(P, r, 'Spine2', seg=5, closed=True, color=c, W=W)
+    f.log('hair')
+    sheets(f, '#b8b0a2', '#f2ede2', '#b8b0a2', '#f2ede2')
+    top = B.h(0, 0.075, 0.118)
+    combed(f, count=700, fine=600, front=0.0560, gather=(0, 0.075, 0.125), length=0.16)
+    from jewel import frame_of
+    for k, (rr, h) in enumerate(((0.034, 0.0), (0.030, 0.020), (0.022, 0.038))):     # the wound knot of an ascetic
+        a = np.linspace(0, 2 * np.pi, 30, endpoint=False)
+        ring = top + np.stack([np.cos(a) * rr, np.sin(a) * rr, h + 0.004 * np.sin(a + k * 2)], 1) * B.s
+        f.smith.tube(ring, 0.0125 * B.s, 'Head', seg=9, closed=True, color=matte('#c4bcae'))
+    f.smith.ball(top + np.array([0, 0, 0.044]) * B.s, 0.020 * B.s, 'Head', matte('#cfc8ba'), rings=8, segs=14)
+    beard(f, count=1700, length=0.020, chin=620, long=0.150, point=0.6)
+    moustache(f, reach=0.046, curl=-70, count=150, thick=0.0040, droop=-40, turn=(0.018, 0.036))
+    brows(f, thick=0.0046, count=200, length=0.0125, wild=0.06)
+
+
+def dress_vanara(f):
+    J = f.J
+    knee = J['LeftLeg'][2]
+    f.log('dhoti')
+    dhoti(f, dict(base=PALE, gold='#a87a3a', bottom=[(0.0, 0.010, 'solid'), (0.014, 0.022, 'diamond')], dirt=0.35, rough=0.8), '#a87a3a', '#b8a888', knee - 0.02, fan=0.07, belt=False)
+    seed_ = matte('#6a3010', 0.05)
+    srf = f.surfaces()
+    rg.garland(f, 0.10, r=0.0060, half=0.080, color=seed_, surf=srf, every=6, alt=GOLD, gap=0.010)
+    rg.earrings(f, 'kundala', RUBY, r=0.011)
+    rg.armlet(f, plate=False, width=0.020)
+    rg.cuffs(f, width=0.028, style='rolled')
+    f.log('hair')
+    sheets(f, '#2e1a0c', '#7a5228', '#7a5a34', '#c8a878', down=('#6a4a24', '#b08a50'))
+    mane(f, count=800, length=0.15, wave=(0.007, 0.08))
+    combed(f, count=520, fine=520, front=0.060, length=0.14, gather=(0, 0.20, 0.0))
+    coat(f, face=520, body=700)
+    brows(f, thick=0.0038, count=170, length=0.0100)
+
+
 ROLES = {
+    'citizen': dict(
+        expression={'browInnerUp': 0.1, 'mouthSmile': 0.25},
+        shape=both(sculpt(0.55, 0.0), noble, MANLY, lambda B: rakshasa_ears(B)), dress=dress_citizen, skin_size=1024,
+        look=dict(skin='#94694c', reds=0.7, lips='#6e4038', lips_w=0.5, warm='#a0503a', blush=0.5, kohl=0.5, iris='#6a3c16', brow='#0c0806', lash='#0c0806', brow_w=1.2,
+                  marks=[brow_shade('#0c0806', 0.0032, 0.7), stubble(w=0.30), tilak('#c81a1a')], cap=('#0c0908', long_cap(0.060)), rough=0.5),
+    ),
+    'lady': dict(
+        expression={'browInnerUp': 0.15, 'mouthSmile': 0.32},
+        shape=both(graceful(0.7, 0.9), FAIR), dress=dress_lady, skin_size=1024,
+        look=dict(skin='#a8745a', contrast=0.6, reds=0.7, lips='#983642', lips_w=0.55, warm='#b85048', blush=0.8, kohl=0.7, shadow=0.3, iris='#6a3c18', brow='#0c0705', lash='#080504', lash_w=0.8,
+                  marks=[makeup(lid='#6a3040', lip='#94303c', wing=0.5), brow_shade('#0c0705', 0.0026, 0.65), sita_marks], cap=('#0c0806', long_cap(0.0600, parted=True, arch=True)), rough=0.5),
+    ),
+    'sage': dict(
+        expression={'browInnerUp': 0.3, 'mouthSmile': 0.2},
+        shape=both(sculpt(0.3, 0.0)), dress=dress_sage, skin_size=1024,
+        look=dict(skin='#b07a56', reds=0.7, lips='#8a5448', lips_w=0.4, warm='#b0604a', blush=0.4, kohl=0.2, iris='#5a3818', brow='#cfc8ba', lash='#3a2a20', brow_w=0.7,
+                  marks=[tripundra()], cap=('#c4bcae', long_cap(0.056)), rough=0.55),
+    ),
+    'vanara': dict(
+        expression={'browInnerUp': 0.2, 'mouthSmile': 0.3},
+        shape=both(sculpt(0.7, 0.0), vanara(1.0, 1.35), outline((-0.020, -0.0400, 0.010, 0.012), (-0.044, -0.0520, 0.011, 0.009), (-0.057, -0.0425, 0.014, 0.006), (-0.069, -0.0470, 0.020, 0.007), (-0.082, -0.0430, 0.022, 0.006), (-0.091, -0.0355, 0.024, 0.008), (-0.106, -0.0400, 0.024, 0.014))), dress=dress_vanara, skin_size=1024,
+        look=dict(skin='#b98a62', face='#b87a5c', face_w=0.8, lips='#94564a', lips_w=0.5, warm='#b05840', blush=0.5, kohl=0.4, iris='#a8762a', brow='#4a2c12', lash='#1a0e06',
+                  fur=dict(color='#8a6236', light='#a87c4e', bare=bare_vanara, depth=0.10), marks=[brow_shade('#3a200c', 0.0030)], cap=('#4a2c12', long_cap(0.058)), rough=0.52),
+    ),
     # "His body was like a mountain... his face was red like the rising sun."
     'hanuman': dict(
         expression={'browInnerUp': 0.32, 'browOuterUpLeft': 0.30, 'browOuterUpRight': 0.30, 'eyeWideLeft': 0.35, 'eyeWideRight': 0.35, 'mouthSmile': 0.45},
