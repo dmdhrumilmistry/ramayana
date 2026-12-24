@@ -22,7 +22,8 @@ const DYES = {
   sage: ['#ffffff', '#ffe0c0'],
   vanara: ['#b86a3a', '#6a7a3a', '#a83a2a', '#c89a4a', '#5a6a7a'],
 };
-const CROWD = { high: { r: 78, max: 14 }, medium: { r: 62, max: 9 }, low: { r: 44, max: 5 } };
+// How far off people are there, how many, and how soon they are drawn plainly.
+const CROWD = { high: { r: 78, max: 14, plain: 2.2 }, medium: { r: 62, max: 9, plain: 2.4 }, low: { r: 44, max: 5, plain: 3.6 } };
 
 const _v = new THREE.Vector3();
 
@@ -42,6 +43,7 @@ class Resident extends Npc {
     this.turnTo = undefined;
     this.pause = 4 + (o.seed % 11);
     this.fright = 0;
+    this.owed = 0;
     this.char.act.rest();
     this.place(o.at, o.yaw);
     this.char.tail && (this.char.tail.init = false);
@@ -251,7 +253,7 @@ export class Folk {
   }
 
   update(dt, ctx) {
-    const cam = this.game.camera.position, { r, max } = this.crowd;
+    const cam = this.game.camera.position, { r, max, plain } = this.crowd;
     if ((this.tick -= dt) <= 0) {
       this.tick = 0.25;
       const talking = this.game.dialogue.active ? Object.values(this.game.dialogue.npcs ?? {}) : [];
@@ -266,12 +268,17 @@ export class Folk {
         if (best) this.enter(best);
       }
     }
+    this.beat = (this.beat ?? 0) + 1;
     for (const n of this.list) {
       this.live(n, dt, ctx);
       const d = n.pos.distanceTo(cam);
-      n.char.lod(d * (this.game.talkingTo === n ? 1 : 1.7));
-      n.root.visible = d < r * 1.4;
-      n.update(dt, { ...ctx, talking: ctx.talking });
+      n.char.lod(d * (this.game.talkingTo === n ? 1 : plain));
+      // Those farther off move at half or a third of the frames, by turns.
+      n.owed = (n.owed ?? 0) + dt;
+      const every = d < 24 ? 1 : d < 45 ? 2 : 3;
+      if (every > 1 && (this.beat + n.o.seed) % every) continue;
+      n.update(n.owed, ctx);
+      n.owed = 0;
     }
   }
 }

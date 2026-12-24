@@ -79,6 +79,9 @@ vānaras on Mahendra hear what you told Sītā). They are kept between visits.
   life, and the tail is set alight.
 - **Home.** "I have seen Sītā!"
 
+Townsfolk, sages and vānaras have a few words for him too: stand beside one
+and press `F` (`src/game/smalltalk.js`).
+
 ## Movement
 
 Besides the swing, dash, climb and wall run: a running jump goes higher the
@@ -155,6 +158,33 @@ missing cast is left out rather than replaced with stand-ins.
 - **Blows** (`src/player/ragdoll.js`): a struck guard is thrown as a loose
   body, falls where the ground is, and gets up again unless he is beaten.
 
+### Faces and hands
+
+`src/player/acting.js` gives each line of the conversations a mood and a
+gesture (`'sad heart'`, `'joy sweep'`): brows, eyes and mouth take the feeling,
+the hands say it, and whoever listens answers with a nod or a look.
+
+## People and animals
+
+- **People** (`src/game/folk.js`): the townsfolk of Laṅkā stroll its avenues,
+  talk in pairs in the squares, look round at Hanumān, and run from a giant or
+  a fire; sages keep a hermitage on Mahendra, and the search party rests beside
+  it. Their cloth is woven pale and dyed in the game, so that few models make a
+  crowd. Five to fourteen are about at a time, by graphics tier.
+- **Animals** (`src/game/life.js`, `src/world/creatures.js`): zebu cattle, spotted
+  deer, goats, elephants, peacocks, swans and flocks of birds, modelled in
+  Blender (`npm run world -- animals`). They graze, walk, lie down, call, and
+  start away from whoever comes too fast; cows and elephants can be stroked.
+  Each kind is drawn in one call and posed on the graphics card.
+
+## Water
+
+The solid world is drawn first and copied; the water, drawn over it
+(`src/render/water.js`), bends that picture by its depth and mirrors it by
+walking a ray across it. Deep water swallows red first, light gathers in threads
+on a shallow bed, and foam forms where the swell meets the shore. The *low* tier
+leaves the mirror out.
+
 ## Music
 
 `src/audio/score.js` plays the score live with Web Audio; there are no recorded
@@ -207,7 +237,8 @@ the blending of the ground and weathering are drawn by shaders.
 - `src/player`: the motor (every movement mode), the chase camera, and the
   character dressing, pose layers and tail.
 - `src/game`: the chapters, the conversations (`dialogue.js` runs them,
-  `scripts.js` holds what is said), the cast, the fire, and the sea trials.
+  `scripts.js` holds what is said), the cast, the people and animals, the fire,
+  and the sea trials.
 - `src/audio`: everything synthesised with WebAudio: a tanpura drone, tabla
   in teental, a bansuri in Bhūpālī, wind, bells and conch, mixed live from
   the state of play.

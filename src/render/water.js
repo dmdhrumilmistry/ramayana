@@ -329,7 +329,10 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
 
         // Sun or moon on the ripples.
         vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.), 420.) * 5. + pow(max(dot(N, H), 0.), 60.) * .16;
+        // Near by, the light breaks up on ripples finer than those that bend the view.
+        vec2 fine2 = (texture2D(tRipple, vW.xz * .47 + uTime * vec2(-.05, .04)).xy - .5) + (texture2D(tRipple, vW.zx * 1.31 + uTime * vec2(.07, .05)).xy - .5) * .8;
+        vec3 Ns = normalize(N + vec3(fine2.x, 0., fine2.y) * .42 * smoothstep(90., 6., dist));
+        float spec = pow(max(dot(Ns, H), 0.), 620.) * 6. + pow(max(dot(N, H), 0.), 60.) * .14;
         vec3 shine = mix(uSunColor, vec3(.9, .95, 1.15), uNight) * spec * (.25 + .75 * fres / (.02 + fres));
         col += min(shine, vec3(2.2));
 
@@ -345,10 +348,15 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
           // White horses: only where a crest pinches, torn into lace.
           foam += smoothstep(.30, .52, pinch + lace * .16 - .09) * smoothstep(.35, .75, lace) * .55 * smoothstep(700., 150., dist);
         #else
-          float foam = smoothstep(.10, .0, depth) * .16;
+          float foam = 0.;
         #endif
-        // A bright rim where it laps against rock, wall or leg.
-        foam += smoothstep(.12, .0, depth) * smoothstep(.45, .85, lace) * .4;
+        // A bright rim where it laps against rock, wall or leg; still water
+        // has next to none.
+        #ifdef STILL
+          foam += smoothstep(.05, .0, depth) * smoothstep(.55, .95, lace) * .22;
+        #else
+          foam += smoothstep(.12, .0, depth) * smoothstep(.45, .85, lace) * .4;
+        #endif
         foam = clamp(foam + froth, 0., .92);
         vec3 foamC = mix(vec3(.72, .73, .71), vec3(.13, .16, .23), uNight) * (.75 + .25 * lace);
         col = mix(col, foamC, foam);
