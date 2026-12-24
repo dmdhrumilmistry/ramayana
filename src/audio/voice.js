@@ -58,7 +58,7 @@ export class Voice {
     if (!this.on || !this.ctx || this.ctx.state !== 'running') return null;
     const id = this.id(who, text, child);
     if (!id) { if (this.index) (this.missed ??= new Set()).add(`${who}|${text}`); return null; }
-    const h = (this.now = { len: this.index[id], at: 0, level: 0, over: false, began: null, asked: this.ctx.currentTime });
+    const h = (this.now = { len: this.index[id], at: 0, level: 0, over: false, began: null, waited: 0 });
     Promise.resolve(this.get(id)).then((b) => {
       if (this.now !== h || h.over) return;
       const s = (h.src = this.ctx.createBufferSource()), g = (h.gain = this.ctx.createGain());
@@ -94,10 +94,11 @@ export class Voice {
   get speaking() { return !!this.now; }
 
   update() {
-    const h = this.now;
+    const h = this.now, t = this.ctx.currentTime, dt = Math.min(0.1, t - (this.last ?? t));
+    this.last = t;
     if (!h) return;
-    const t = this.ctx.currentTime;
-    if (h.began === null) { if (t - h.asked > 4) { h.over = h.lost = true; this.now = null; } return; } // it does not come
+    // It does not come. A long halt while a chapter is made ready does not count.
+    if (h.began === null) { if ((h.waited += dt) > 5) { h.over = h.lost = true; this.now = null; } return; }
     h.at = Math.max(0, t - h.began);
     this.ear.getFloatTimeDomainData(this.wave);
     let e = 0;

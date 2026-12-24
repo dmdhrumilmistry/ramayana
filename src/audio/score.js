@@ -16,6 +16,16 @@ export async function record(url, rate = RATE, channels = 2) {
   return new Promise((ok, no) => { const p = c.decodeAudioData(data, ok, no); p?.catch?.(no); });
 }
 
+/** Let the end of a piece run into what comes just before its beginning, so that it goes round without a seam. */
+export function join(b, pre, length) {
+  const end = Math.round(Math.min(b.duration, pre + length) * b.sampleRate), start = Math.round(pre * b.sampleRate), n = Math.floor(start * 0.9);
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const x = b.getChannelData(c);
+    for (let i = 1; i <= n; i++) { const k = ((n - i + 1) / n) * Math.PI / 2; x[end - i] = x[end - i] * Math.cos(k) + x[start - i] * Math.sin(k); }
+  }
+  return [start / b.sampleRate, end / b.sampleRate];
+}
+
 export class Score {
   constructor(ctx, out) {
     this.ctx = ctx;
@@ -66,8 +76,7 @@ export class Score {
       const s = ctx.createBufferSource();
       s.buffer = b;
       s.loop = true;
-      s.loopStart = pre;
-      s.loopEnd = Math.min(b.duration, pre + length);
+      [s.loopStart, s.loopEnd] = join(b, pre, length);
       s.connect(g).connect(piece.all);
       s.start(t, pre);
       piece.srcs.push(s);
