@@ -14,13 +14,23 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { paint } from '../render/paint.js';
 import { assets } from '../world/assets.js';
 import { clamp, damp, smoothstep, lerp } from '../core/math.js';
+import { Acting } from './acting.js';
+import { Soft } from './soft.js';
+import { Body, gait, shift } from './body.js';
+import { Ragdoll, restPose } from './ragdoll.js';
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map();
 
 export function loadGLB(url) {
-  if (!cache.has(url)) cache.set(url, loader.loadAsync(url));
+  if (!cache.has(url)) {
+    cache.set(url, loader.loadAsync(url).then((g) => {
+      // The bones of cloth and hair are the game's to move, not the clips'.
+      for (const c of g.animations) c.tracks = c.tracks.filter((t) => !t.name.startsWith('soft'));
+      return g;
+    }));
+  }
   return cache.get(url);
 }
 
@@ -102,8 +112,10 @@ function bindHeight(bones) {
 
 const FINISH = {
   Skin: { skin: true },
-  Eyes: { eyes: true },
+  Eyes: { eyes: true }, // shaded by the lids
   Hair: { hair: true },
+  Cloth: { weave: true },
+  Gold: { jewels: true },
 };
 const PAINTED = new WeakMap(); // source material -> painted clone
 
@@ -114,7 +126,7 @@ function finish(root) {
     const m = o.material;
     if (!PAINTED.has(m)) {
       const nm = m.clone();
-      if (m.name === 'Hair') { nm.alphaTest = 0.4; nm.transparent = false; nm.side = THREE.DoubleSide; nm.depthWrite = true; nm.alphaToCoverage = true; }
+      if (m.name === 'Hair') { nm.roughness = 0.85; nm.alphaTest = 0.4; nm.transparent = false; nm.side = THREE.DoubleSide; nm.depthWrite = true; nm.alphaToCoverage = true; }
       if (m.name === 'Eyes') { nm.roughness = 0.08; nm.envMapIntensity = 2.2; }
       if (m.name === 'Gold') nm.envMapIntensity = 2.4;
       for (const t of [nm.map, nm.normalMap]) if (t) t.anisotropy = 4;
@@ -122,6 +134,35 @@ function finish(root) {
     }
     o.material = PAINTED.get(m);
   });
+}
+
+const DYED = new Map(); // material or geometry, and colour -> the dyed copy
+
+/** Cloth is woven pale for the people of the land; each has their own dye. */
+function dyeCloth(m, color) {
+  const key = m.uuid + color;
+  if (!DYED.has(key)) {
+    const nm = m.clone();
+    nm.color.set(color);
+    DYED.set(key, paint(nm, { figure: true, ...FINISH[m.name] }));
+  }
+  return DYED.get(key);
+}
+
+/** The same for the one plain mesh of the distance: its pale corners only. */
+function dyeFar(geo, color) {
+  const key = geo.uuid + color;
+  if (!DYED.has(key)) {
+    const g = geo.clone(), a = g.attributes.color, c = new THREE.Color(color), out = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) {
+      const v = [a.getX(i), a.getY(i), a.getZ(i)], hi = Math.max(...v), pale = smoothstep(0.62, 0.72, Math.min(...v) / Math.max(hi, 1e-4)) * smoothstep(0.06, 0.14, hi);
+      const k = [c.r, c.g, c.b];
+      for (let j = 0; j < a.itemSize; j++) out[i * a.itemSize + j] = j < 3 ? v[j] * (1 + (k[j] - 1) * pale) : a.getComponent(i, j);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(out, a.itemSize));
+    DYED.set(key, g);
+  }
+  return DYED.get(key);
 }
 
 // --------------------------------------------------------------------------
@@ -319,10 +360,16 @@ export class Character {
     this.bones = boneMap(model);
     model.updateMatrixWorld(true);
     this.baseHeight = bindHeight(this.bones);
+    let chains = null;
+    model.traverse((o) => { if (o.userData.soft) chains = JSON.parse(o.userData.soft); });
     // Normalise to a target height so every export lines up.
     const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9 }[kind] ?? 1.7);
     this.unit = target / this.baseHeight;
+    this.soft = chains ? new Soft(chains, this.bones, model) : null; // measured before the figure is scaled
     model.scale.setScalar(this.unit);
+    this.restPose = restPose(this);
+    this.body = new Body(this);
+    this.clipPose = Object.entries(this.bones).filter(([n]) => !n.startsWith('soft')).map(([, b]) => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
     finish(model);
     // Level of detail: the full figure near by, one plain mesh far off.
     this.near = [];
@@ -334,9 +381,7 @@ export class Character {
       if (o.name === 'Far') { this.far = o; o.visible = false; } else this.near.push(o);
       if (o.morphTargetDictionary) this.faces.push(o);
     });
-    this.face = { blink: 0, aa: 0, ou: 0, ee: 0, smile: 0, brow: 0 };
-    this.blinkT = 1 + Math.random() * 3;
-    this.speaking = 0;
+    this.act = new Acting(this);
     this.lodLevel = -1;
     this.mixer = new THREE.AnimationMixer(model);
     this.clips = gltf.animations || [];
@@ -371,18 +416,25 @@ export class Character {
         this.actions[k] = a;
       }
     }
+    this.gait = gait(this); // metres a second of its walk and run
     this.weights = {};
     this.ornaments = [];
-    this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0 };
-    this.talking = false;
+    this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0, tread: 0 };
     if (kind === 'hanuman') this.dressHanuman();
     if (kind === 'angada') {
       // A vānara: the same living tail as Hanumān's, in a golden coat.
       this.tailMat = furMaterial(0xf0c890);
       this.tail = new Tail(this.tailMat, 20);
     }
+    if (kind === 'vanara') this.tail = new Tail((this.tailMat = furMaterial(0xc09058)), 20);
     if (kind === 'ravana') this.dressRavana();
     if (kind === 'guard' || kind === 'rakshasi') this.dressGuard(kind);
+  }
+
+  /** Give the clothes a colour. */
+  dye(color) {
+    for (const o of this.near) if (o.material.name === 'Cloth') o.material = dyeCloth((o.userData.undyed ??= o.material), color);
+    if (this.far) this.far.geometry = dyeFar((this.far.userData.undyed ??= this.far.geometry), color);
   }
 
   attach(boneKey, mesh, pos = [0, 0, 0], rot = [0, 0, 0], worldScale = 1) {
@@ -411,6 +463,31 @@ export class Character {
     this.tail = new Tail(this.tailMat);
   }
 
+  /** Sling the mace across his back, or take it in hand again. */
+  stow(on) {
+    const m = this.mace, hand = this.bones.RightHand, back = this.bones.Spine2 ?? this.bones.Spine1;
+    if (!back || (m.parent === back) === on) return;
+    (m.home ??= { p: m.position.clone(), s: m.scale.x });
+    if (on) {
+      back.add(m);
+      // Along the spine from the left hip to over the right shoulder.
+      m.position.set(0, 0, 0);
+      back.updateWorldMatrix(true, false);
+      const inv = _q2.setFromRotationMatrix(_m0.extractRotation(back.matrixWorld)).invert();
+      const up = _v0.setFromMatrixPosition(this.bones.Neck.matrixWorld).sub(_v1.setFromMatrixPosition(this.bones.Hips.matrixWorld)).normalize();
+      const right = _v1.setFromMatrixPosition(this.bones.RightArm.matrixWorld).sub(_v2.setFromMatrixPosition(this.bones.LeftArm.matrixWorld)).normalize();
+      const rear = _v2.crossVectors(up, right).normalize().negate();
+      const s = this.root.scale.x, ws = back.getWorldScale(_v3).x || 1;
+      const dir = up.clone().multiplyScalar(0.9).addScaledVector(right, 0.42).normalize();
+      m.quaternion.copy(_q1.setFromUnitVectors(_v3.set(0, 1, 0), dir)).premultiply(inv);
+      m.position.copy(rear).multiplyScalar(0.19).addScaledVector(dir, -0.18).multiplyScalar(s / ws).applyQuaternion(inv);
+    } else {
+      hand.add(m);
+      m.position.copy(m.home.p);
+      m.quaternion.identity();
+    }
+  }
+
   dressRavana() {
     // His sword "shining like the blue sky".
     this.attach('RightHand', prop('sword'), [0, 0.07, 0.03], [0, 0, 0], 1.15);
@@ -421,6 +498,17 @@ export class Character {
     this.attach('RightHand', prop('spear'), [0, 0.07, 0.03], [Math.PI, 0, 0], 1.1);
     this.lantern = prop('lantern');
     this.attach('LeftHand', this.lantern, [0, 0.09, 0.03], [Math.PI, 0, 0], 1);
+  }
+
+  /** Where the head of the mace is, or would be were it in his hand. */
+  maceHead(out) {
+    this.bones.RightHand.getWorldPosition(out);
+    const s = this.root.scale.x, h = this.root.rotation.y;
+    // Carried aslant: up, and back over the shoulder.
+    out.x += (-Math.sin(h) * 0.86 - Math.cos(h) * 0.08) * 0.85 * s;
+    out.y += 0.5 * 0.85 * s;
+    out.z += (-Math.cos(h) * 0.86 + Math.sin(h) * 0.08) * 0.85 * s;
+    return out;
   }
 
   /** Blend clip weights toward targets. */
@@ -473,11 +561,9 @@ export class Character {
       aimBone(B.RightArm, B.RightForeArm, D(1, 0.4, 0.2), P.fall * 0.6);
     }
     if (P.crouch > 0.01) {
-      aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.1, -0.3, 1), P.crouch);
-      aimBone(B.RightUpLeg, B.RightLeg, D(0.1, -0.3, 1), P.crouch);
-      aimBone(B.LeftLeg, B.LeftFoot, D(0, -1, -0.5), P.crouch);
-      aimBone(B.RightLeg, B.RightFoot, D(0, -1, -0.5), P.crouch);
+      // The legs are bent by body.stand: the hips go down, the feet stay.
       aimBone(B.Spine, B.Spine1, D(0, 0.7, 0.7), P.crouch * 0.6);
+      aimBone(B.LeftArm, B.LeftForeArm, D(-0.35, -0.75, -0.65), P.crouch * 0.7);
     }
     if (P.strike > 0.01) {
       const t = 1 - P.strike;
@@ -493,8 +579,23 @@ export class Character {
       aimBone(B.RightArm, B.RightForeArm, D(0.3, -0.85, 0.28), carry);
       aimBone(B.RightForeArm, B.RightHand, D(-0.12, 0.8, 0.55), carry);
     }
+    this.act.hands(aimBone, D);
+    // Treading water: the hands scull flat before him, the legs circle.
+    if (P.tread > 0.01) {
+      const t = ctx.time * 3.4, a = Math.sin(t), b = Math.cos(t), L = Math.sin(t * 1.25), M = Math.cos(t * 1.25);
+      aimBone(B.LeftArm, B.LeftForeArm, D(-0.75, -0.35 + 0.08 * b, 0.45 + 0.25 * a), P.tread);
+      aimBone(B.RightArm, B.RightForeArm, D(0.75, -0.35 + 0.08 * b, 0.45 + 0.25 * a), P.tread);
+      aimBone(B.LeftForeArm, B.LeftHand, D(-0.35 - 0.45 * a, 0.12 * b, 0.9), P.tread);
+      aimBone(B.RightForeArm, B.RightHand, D(0.35 + 0.45 * a, 0.12 * b, 0.9), P.tread);
+      aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.22, -0.85, 0.30 + 0.38 * L), P.tread);
+      aimBone(B.RightUpLeg, B.RightLeg, D(0.22, -0.85, 0.30 - 0.38 * L), P.tread);
+      aimBone(B.LeftLeg, B.LeftFoot, D(-0.1, -1, -0.30 + 0.45 * M), P.tread);
+      aimBone(B.RightLeg, B.RightFoot, D(0.1, -1, -0.30 - 0.45 * M), P.tread);
+    }
     if (this.mace) {
       const mace = this.mace;
+      this.stow(!!this.stowed);
+      if (this.stowed) return;
       mace.quaternion.identity();
       if (carry > 0.01) {
         _q1.setFromUnitVectors(_v0.set(0, 1, 0), D(0.08, 0.5, -0.86));
@@ -528,34 +629,72 @@ export class Character {
     for (const o of this.ornaments) o.castShadow = level < 1;
   }
 
-  /** Blinks, and the mouth while speaking. `talking` is true for a speaker. */
-  animateFace(dt, talking) {
-    if (!this.faces.length || this.lodLevel > 0) return;
-    const f = this.face;
-    this.blinkT -= dt;
-    if (this.blinkT < -0.16) this.blinkT = 1.6 + Math.random() * 3.6;
-    f.blink = this.blinkT < 0 ? Math.sin((-this.blinkT / 0.16) * Math.PI) : 0;
-    this.speaking = damp(this.speaking, talking ? 1 : 0, 8, dt);
-    this.voice = (this.voice ?? Math.random() * 9) + dt;
-    const v = this.voice, on = this.speaking;
-    // Syllables: overlapping waves stand in for open, round and spread vowels.
-    const beat = Math.max(0, Math.sin(v * 11.3) * 0.6 + Math.sin(v * 7.1 + 1) * 0.5);
-    f.aa = on * beat * (0.35 + 0.3 * Math.sin(v * 2.3) ** 2);
-    f.ou = on * Math.max(0, Math.sin(v * 5.3 + 2)) * 0.4;
-    f.ee = on * Math.max(0, Math.sin(v * 6.7 + 4)) * 0.4;
-    f.brow = damp(f.brow, on * (Math.sin(v * 1.3) > 0.5 ? 0.6 : 0.05), 5, dt);
-    for (const o of this.faces) {
-      for (const k in f) { const i = o.morphTargetDictionary[k]; if (i !== undefined) o.morphTargetInfluences[i] = f[k]; }
-    }
+  /** Lose his footing: thrown at `vel`, he falls as a body falls. */
+  fall(vel) {
+    this.root.updateMatrixWorld(true);
+    this.ragdoll = new Ragdoll(this, vel, this.root.scale.x);
+    return this.ragdoll;
   }
 
+  /** Get up from where he lies: the clips take over from the fallen pose. */
+  rise(time = 0.8) {
+    const from = new Map();
+    for (const [n, b] of Object.entries(this.bones)) if (!n.startsWith('soft')) from.set(b, b.quaternion.clone());
+    this.rising = { from, hips: this.bones.Hips.getWorldPosition(new THREE.Vector3()), t: 0, time };
+    this.ragdoll = null;
+  }
+
+  /**
+   * ctx: fwd, right, toAnchor, time; planted (0..1) and ground(x, z, y) to
+   * stand on it; gaze, a point to look at; lean (0..1) how far weight tells.
+   */
   update(dt, ctx) {
-    this.mixer.update(dt);
-    this.model.updateMatrixWorld(true);
-    this.applyPoses(ctx);
-    this.animateFace(dt, (ctx.talking ?? this.talking) || (this.weights.talk ?? 0) > 0.4);
+    const scale = this.root.scale.x, near = this.lodLevel <= 0;
+    if (this.ragdoll) {
+      this.model.rotation.set(0, 0, 0);
+      this.root.updateMatrixWorld(true);
+      this.ragdoll.pose(ctx.sink ?? 0);
+      const f = this.act.face;
+      f.blink = damp(f.blink, 1, 6, dt); f.wide = damp(f.wide, 0, 6, dt);
+      this.act.write(this.faces);
+    } else {
+      this.body.weigh(dt, this.root.position, this.root.rotation.y, scale, ctx.lean ?? ctx.planted ?? 0);
+      // The mixer writes a bone only when its clip moves it, so what was
+      // laid over the last frame has to be taken off first.
+      for (const k of this.clipPose) { k.b.quaternion.copy(k.q); k.b.position.copy(k.p); }
+      this.mixer.update(dt);
+      for (const k of this.clipPose) { k.q.copy(k.b.quaternion); k.p.copy(k.b.position); }
+      this.root.updateMatrixWorld(true);
+      this.act.update(dt);
+      this.applyPoses(ctx);
+      if (this.lodLevel < 2) {
+        this.body.stand(dt, scale, ctx.planted ?? 0, ctx.ground, ctx.seated, this.pose.crouch);
+        this.body.look(dt, ctx.gaze ?? null, near);
+        this.act.head(dt);
+      }
+      if (this.rising) this.riseOn(dt);
+      if (near && this.faces.length) this.act.show(dt, this.faces);
+    }
+    this.soft?.update(dt, this.unit * scale, this.lodLevel < 2, ctx.planted || this.ragdoll ? this.root.position.y - (ctx.sink ?? 0) : -Infinity);
+  }
+
+  riseOn(dt) {
+    const r = this.rising;
+    r.t += dt / r.time;
+    const k = smoothstep(0, 1, r.t);
+    for (const [b, q] of r.from) b.quaternion.copy(_q0.copy(q).slerp(b.quaternion, k));
+    const H = this.bones.Hips;
+    _v0.setFromMatrixPosition(H.matrixWorld).lerp(r.hips, 1 - k);
+    H.position.copy(H.parent.worldToLocal(_v0));
+    this.root.updateMatrixWorld(true);
+    // He pushes himself up off the ground, not out of it.
+    let low = 0;
+    const y0 = this.root.position.y + 0.07 * this.root.scale.y;
+    for (const n of ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase']) if (this.bones[n]) low = Math.max(low, y0 - (n.endsWith('Base') ? 0.05 * this.root.scale.y : 0) - _v0.setFromMatrixPosition(this.bones[n].matrixWorld).y);
+    if (low > 0) shift(H, _v0.set(0, low, 0));
+    if (r.t >= 1) this.rising = null;
   }
 }
 
 const _up = new THREE.Vector3(0, 1, 0);
-const _v2 = new THREE.Vector3();
+const _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m0 = new THREE.Matrix4();

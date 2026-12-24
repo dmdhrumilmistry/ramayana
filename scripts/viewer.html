@@ -28,7 +28,7 @@ scene.background = new THREE.Color(0.45, 0.42, 0.4);
 const pm = new THREE.PMREMGenerator(r), es = new THREE.Scene(); es.add(makeSky()); let envHour = -1;
 scene.environmentIntensity = 0.3;
 let subject = null;
-const V = window.V = { THREE, scene, cam, r, post, loadGLB, Character, U };
+const V = window.V = { THREE, scene, cam, r, post, floor, loadGLB, Character, U };
 V.size = (w, h) => { r.setPixelRatio(1); r.setSize(w, h, false); post.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); };
 V.clear = () => { if (subject) scene.remove(subject); subject = null; };
 V.show = (o) => { V.clear(); subject = o; scene.add(o); };
@@ -51,6 +51,7 @@ V.char = async (kind, clip = 'idle', t = 1, dir = '/characters') => {
   for (const [k, a] of Object.entries(c.actions)) a.setEffectiveWeight(k === clip ? 1 : 0);
   c.mixer.update(t);
   V.show(c.root); c.root.updateMatrixWorld(true);
+  if (clip !== 'tpose') for (let i = 0; i < 40; i++) c.soft?.update(1 / 60, c.unit);
   return (V.c = c);
 };
 V.size(innerWidth, innerHeight);

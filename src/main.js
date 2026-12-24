@@ -2,13 +2,14 @@
 
 import * as THREE from 'three';
 import { U, lighting, setHour } from './render/look.js';
-import { makeSky } from './render/sky.js';
-import { makeMaterials } from './render/paint.js';
+import { makeSky, makeSurround } from './render/sky.js';
+import { pores, makeMaterials } from './render/paint.js';
 import { Post } from './render/post.js';
-import { makeWater, bakeHeightTexture } from './render/water.js';
+import { Cover } from './world/cover.js';
+import { makeWater, bakeHeightTexture, waveHeight } from './render/water.js';
 import { buildTerrain, heightAt } from './world/terrain.js';
 import { buildWorld, buildMoatWater, lotuses } from './world/lanka.js';
-import { loadAssets, assets } from './world/assets.js';
+import { loadAssets, loadLandFile, assets } from './world/assets.js';
 import { treeRange } from './world/nature.js';
 import { Input } from './core/input.js';
 import { clamp, damp, smoothstep } from './core/math.js';
@@ -23,6 +24,9 @@ import { Fire } from './game/fire.js';
 import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
 import { Story, CHAPTERS } from './game/story.js';
 import { Dialogue } from './game/dialogue.js';
+import { Life } from './game/life.js';
+import { Folk } from './game/folk.js';
+import { loadCreatures } from './world/creatures.js';
 
 const canvas = document.getElementById('game');
 const hud = new Hud(document.getElementById('ui'));
@@ -31,9 +35,9 @@ const coarse = matchMedia('(pointer: coarse)').matches;
 // `ratio` caps the device pixel ratio; `minScale` is how far the automatic
 // resolution may drop below it to hold the frame rate.
 const QUALITY = {
-  high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4, minScale: 0.6, trees: 240, detail: 170 },
-  medium: { ratio: 1.25, shadow: 1536, terrain: 0.75, samples: 2, minScale: 0.55, trees: 130, detail: 95 },
-  low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, minScale: 0.5, trees: 80, detail: 70 },
+  high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4, mirror: 20, minScale: 0.6, trees: 240, detail: 170, cover: { reach: 54, density: 1 } },
+  medium: { ratio: 1.25, shadow: 1536, terrain: 0.75, samples: 2, mirror: 14, minScale: 0.55, trees: 130, detail: 95, cover: { reach: 36, density: 0.7 } },
+  low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, mirror: 0, minScale: 0.5, trees: 80, detail: 70, cover: null },
 };
 const TIERS = ['low', 'medium', 'high'];
 
@@ -96,8 +100,11 @@ async function boot() {
   const modelsReady = Promise.all(kinds.map((k) => loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; })));
 
   // So do the city's pieces and textures; the world waits for those.
+  const landReady = loadLandFile(import.meta.env.BASE_URL);
+  const beastsReady = loadCreatures(import.meta.env.BASE_URL + 'world/animals.glb');
   const worldReady = loadAssets(import.meta.env.BASE_URL, { half: qualityName === 'low' });
   treeRange.near = Qs.trees;
+  U.uMirror.value = Qs.mirror;
 
   hud.progress(0.05, 'Painting the sky…');
   await nextFrame();
@@ -106,15 +113,19 @@ async function boot() {
 
   hud.progress(0.12, 'Raising Trikuta and Mahendra…');
   await nextFrame();
+  await landReady;
+  pores.on = qualityName !== 'low';
   scene.add((g.terrain = buildTerrain(Qs.terrain)));
 
   hud.progress(0.3, 'Building Lanka…');
   await nextFrame();
   await worldReady;
-  const mats = makeMaterials(assets);
+  const mats = (g.mats = makeMaterials(assets));
   const world = (g.world = buildWorld(mats));
   scene.add(world.group);
   g.P = world.places;
+
+  if (Qs.cover) scene.add((g.cover = new Cover(mats, world.bare, Qs.cover)).group);
 
   hud.progress(0.62, 'Filling the ocean…');
   await nextFrame();
@@ -122,16 +133,17 @@ async function boot() {
   const ocean = makeWater({ seg: qualityName === 'low' ? 130 : 190, level: 0, heightTex });
   scene.add(ocean);
   // A calm far sea out to the horizon, under the near waves.
-  const farSea = makeWater({ level: -1.2, size: 40000, seg: 80, amp: 0, heightTex });
+  const farSea = makeWater({ level: -1.2, size: 40000, seg: 80, amp: 0, heightTex, hole: 1720 });
   farSea.renderOrder = -1;
   scene.add(farSea);
   scene.add(buildMoatWater(world.moats, world.pools, (geo, y) => {
-    const m = makeWater({ level: y, size: 1, seg: 1, amp: 0.015, heightTex, still: true });
+    const m = makeWater({ level: y, size: 1, seg: 1, heightTex, still: true });
     m.geometry.dispose();
     m.geometry = geo;
     return m;
   }));
   scene.add(lotuses(world.moats, world.pools, mats));
+  world.swell = (x, z) => waveHeight(x, z, U.uTime.value);
 
   hud.progress(0.72, 'Mapping the city…');
   await nextFrame();
@@ -154,7 +166,7 @@ async function boot() {
   const envScene = new THREE.Scene();
   const envSky = makeSky();
   envSky.material = sky.material;
-  envScene.add(envSky);
+  envScene.add(envSky, makeSurround());
   g.refreshEnv = () => {
     g.env?.dispose();
     g.env = pmrem.fromScene(envScene, 0, 0.1, 20000);
@@ -191,6 +203,9 @@ async function boot() {
   g.flecks = flecks;
   g.audio = new Audio();
   g.cast = new Cast(g, models);
+  await beastsReady;
+  g.life = new Life(g, qualityName);
+  g.folk = new Folk(g, qualityName);
   g.fire = new Fire(g);
   g.rings = new Rings(scene);
   g.mainaka = new Mainaka(scene);
@@ -222,6 +237,7 @@ async function boot() {
   g.fail = (msg) => {
     if (g.failing) return;
     g.failing = true;
+    g.audio.sting('lose');
     hud.fadeTo(true);
     hud.setStrip(msg);
     setTimeout(() => { g.story.retry(); g.failing = false; hud.fadeTo(false); }, 900);
@@ -317,6 +333,8 @@ function setTier(name) {
   qualityName = name;
   Qs = QUALITY[name];
   treeRange.near = Qs.trees;
+  U.uMirror.value = Qs.mirror;
+  g.cover?.setOptions(Qs.cover ?? { reach: 0, density: 0 });
   adapt.slow = adapt.fast = adapt.good = 0; adapt.hold = 6;
   const { renderer, post, lights } = g;
   renderer.setPixelRatio(Math.min(devicePixelRatio, Qs.ratio));
@@ -325,6 +343,8 @@ function setTier(name) {
     sh.mapSize.set(Qs.shadow, Qs.shadow);
     sh.map?.dispose(); sh.map = null;
   }
+  g.life?.setTier(name);
+  g.folk?.setTier(name);
   post.setSamples(Qs.samples);
   post.scale = 1;
   resize();
@@ -332,6 +352,8 @@ function setTier(name) {
 }
 
 let playing = false, paused = false;
+// A browser gives no sound before the first touch: the music waits for it, not for the game.
+for (const e of ['click', 'keydown', 'touchend']) addEventListener(e, () => { if (!playing && g.audio && !g.audio.ctx) { g.audio.music('dawn'); g.audio.start(); } });
 function tryStart() {
   if (!ready || startChapter == null) return;
   const i = clamp(startChapter, 0, CHAPTERS.length - 1);
@@ -359,6 +381,7 @@ hud.onMap = () => setMap(!mapOpen);
 hud.onPause = (a) => {
   if (a === 'resume') { setPaused(false); g.input.lockMouse(); }
   if (a === 'map') setMap(true);
+  if (a === 'music') { g.audio.setMusic(!g.audio.musicOn); hud.showPause(true, pauseState()); }
   if (a === 'sound') { g.audio.setOn(!g.audio.on); hud.showPause(true, pauseState()); }
   if (a === 'sens') {
     const steps = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -379,7 +402,7 @@ hud.onPause = (a) => {
   if (a === 'restart') { setPaused(false); g.story.begin(g.story.index); }
   if (a === 'title') { localStorage.setItem('sundara.unlocked', String(unlocked())); location.reload(); }
 };
-const pauseState = () => ({ sound: g.audio.on, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
+const pauseState = () => ({ sound: g.audio.on, music: g.audio.musicOn, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
 function setPaused(v) {
   if (v === paused) return;
   paused = v;
@@ -439,16 +462,22 @@ function tick(dt) {
   // Someone to talk to: walk up to them and press F.
   if (!g.dialogue.active && (m.mode === 'ground' || m.mode === 'swim') && !m.locked) {
     let near = null, nd = 1e9;
-    for (const n of g.cast.list) {
+    for (const n of [...g.cast.list, ...g.folk.talkers]) {
       if (!n.talk || n.behave === 'flung' || n.behave === 'down') continue;
       const d = n.pos.distanceTo(m.pos);
       if (d < 3.6 * Math.max(1, n.scale, m.size) && d < nd) { nd = d; near = n; }
     }
     if (near) {
-      hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.name || 'them'}`);
+      hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.o ? 'the ' + (near.o.kind === 'vanara' ? near.name : near.name.toLowerCase()) : near.name || 'them'}`);
       if (I.pressed.act) {
         const script = near.talk(g);
         if (script) { I.pressed.act = false; g.talk(script, { [near.name]: near }); }
+      }
+    } else if (m.mode === 'ground' && m.speed < 3) {
+      const a = g.life.beside(m);
+      if (a) {
+        hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} ${a.kind === 'elephant' ? 'Greet the elephant' : a.young ? 'Stroke the calf' : a.kind === 'goat' ? 'Stroke the goat' : 'Stroke the cow'}`);
+        if (I.pressed.act) { I.pressed.act = false; g.life.greet(a); }
       }
     }
   }
@@ -511,12 +540,23 @@ function tick(dt) {
   if (ev.catch) { A.play('whip', 0.35 + 0.4 * ev.catch, 0.9 + ev.catch * 0.3); I.rumble(0.3, 50); }
   if (ev.release) A.play('whip', 0.25, 1.4 + ev.release * 0.4);
   if (ev.land) { A.play('thud', 0.3 + ev.land * 0.7, 1.1 - ev.land * 0.3); if (ev.land > 0.5) { cam.shake = ev.land * 0.6; I.rumble(ev.land, 120); } }
-  if (ev.splash) { A.play('splash', 0.5 + ev.splash * 0.5); g.fx.burst('splash', m.pos, 40, 8 * ev.splash + 3, 1.6, 2, 1); }
+  if (ev.splash) {
+    A.play('splash', 0.35 + ev.splash * 0.65, 1.15 - ev.splash * 0.3);
+    const y = Math.max(m.waterY, m.pos.y);
+    for (let i = 0; i < 26 + 90 * ev.splash; i++) {
+      const a = Math.random() * 6.28, r = (0.3 + Math.random() * 0.5) * m.size, v = (1 + 5 * ev.splash) * (0.4 + Math.random());
+      g.fx.spawn('splash', m.pos.x + Math.cos(a) * r, y, m.pos.z + Math.sin(a) * r, Math.cos(a) * v * 0.5, v * 1.15 + 1, Math.sin(a) * v * 0.5, 0.5 + 0.5 * ev.splash + Math.random() * 0.3, (0.05 + 0.12 * Math.random()) * m.size * (1 + ev.splash), 0.5);
+    }
+  }
+  wake(dt);
   if (ev.strike) A.play('whip', 0.5, 0.7);
   if (ev.leap) { A.play('thud', 0.9, 0.6); cam.shake = 0.5 * ev.leap; }
   if (ev.flight) A.play('conch', 0.5, 1);
   if (ev.zip || ev.spring) A.play('whip', 0.3, 1.8);
-  A.mix({ speed: m.speed, flow: m.flow, fire: U.uFire.value, music: 1, calm: g.stealth || g.story.index === 4 });
+  A.mix({ speed: m.speed, flow: m.flow, fire: U.uFire.value,
+    // Stillness, then the run, the swing and the fight: the drums follow him.
+    drive: clamp(Math.max(m.speed / 42, m.flow * 1.1, g.cast.list.some((n) => n.behave === 'chase' && !n.dead) ? 0.85 : 0, g.seen ?? 0), 0, 1) * (g.stealth ? 0.35 : 1),
+    quiet: g.talkingTo || m.locked ? 1 : 0 });
 
   // The burning tail.
   const tail = g.hero.tail;
@@ -534,7 +574,9 @@ function tick(dt) {
   }
   if (g.fire.count > 0) g.fire.update(dt);
 
-  g.cast.update(dt, { player: m.pos, playerSize: m.size });
+  g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active });
+  g.folk.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active, time: U.uTime.value });
+  g.life.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active });
 
   // Camera.
   cam.update(dt, I.takeLook(), I.zoom, m);
@@ -542,6 +584,49 @@ function tick(dt) {
   g.flash = Math.max(0, g.flash - dt * 1.5);
 }
 
+/** What he does to the water he is in: rings, wake, drops, and the sound. */
+let kick = 0;
+function wake(dt) {
+  const m = g.m, hs = Math.hypot(m.vel.x, m.vel.z), rt = Math.sqrt(m.size);
+  const inIt = m.wade > 0.03 && m.under < 0.8 * m.size;
+  const w = U.uWake.value, d = U.uWakeDir.value;
+  w.set(m.pos.x, m.pos.z, m.size, damp(w.w, inIt ? clamp(0.3 + hs / (4 * rt), 0, 1) : 0, 5, dt));
+  const go = clamp(hs / (5 * rt), 0, 1);
+  if (hs > 0.3) { d.x = m.vel.x / hs; d.y = m.vel.z / hs; }
+  d.z = damp(d.z, go, 5, dt);
+  kick += dt * (0.6 + go * 1.9);
+  if (!inIt || go < 0.12) return;
+  const y = m.waterY + 0.03;
+  const swim = m.mode === 'swim';
+  if (Math.random() < dt * 34 * go) {
+    const s = Math.random() < 0.5 ? -1 : 1, b = swim ? (Math.random() < 0.6 ? -0.85 : 0.75) * m.size : 0.1 * m.size;
+    g.fx.spawn('splash', m.pos.x + d.x * b - d.y * s * 0.3 * m.size, y, m.pos.z + d.y * b + d.x * s * 0.3 * m.size,
+      m.vel.x * 0.5 + (Math.random() - 0.5) * 1.6, 1.2 + Math.random() * 1.8, m.vel.z * 0.5 + (Math.random() - 0.5) * 1.6, 0.45 + Math.random() * 0.2, (0.04 + 0.06 * Math.random()) * m.size, 0.4);
+  }
+  if (kick > 1) { kick = 0; g.audio.play('splash', 0.10 + 0.12 * go, 1.5 + Math.random() * 0.4); }
+}
+
+const footing = (x, z, y) => Math.max(heightAt(x, z), g.world.collider.floorAt(x, z, y));
+const _eye = new THREE.Vector3();
+/** Whom Hanumān looks at: the one he talks with, or someone close before him. */
+function heroGaze() {
+  const m = g.m;
+  if (m.mode !== 'ground' || m.speed > 3) return null;
+  let best = g.talkingTo ?? null, d = 6;
+  if (!best) for (const n of g.cast.list) { const e = n.pos.distanceTo(m.pos); if (e < d && n.behave !== 'down') { d = e; best = n; } }
+  const head = best?.char.bones.Head;
+  return head ? head.getWorldPosition(_eye) : null;
+}
+
+/** Left standing a while, he looks about him. */
+let still = 0;
+function idling(dt, talk) {
+  const m = g.m;
+  still = talk || m.speed > 0.1 || m.charge || m.strike > 0 || !g.hero.char.actions.look ? 0 : still + dt;
+  return still > 9 && still % 16 > 10.5;
+}
+
+const hs0 = (m) => Math.hypot(m.vel.x, m.vel.z);
 function poseHero(dt) {
   const m = g.m, hero = g.hero;
   const h = m.heading;
@@ -568,25 +653,56 @@ function poseHero(dt) {
     set('crouch', m.charge);
     set('fall', m.mode === 'air' && m.vel.y < -12 ? 1 : 0);
     set('strike', m.strike / 0.35);
-    set('carry', m.mode === 'ground' || m.mode === 'air' || m.mode === 'swim' ? 1 : 0);
+    // In talk the mace goes on his back, so that both hands can speak.
+    const talk = g.dialogue.active && m.mode === 'ground';
+    set('carry', (m.mode === 'ground' && !talk) || m.mode === 'air' ? 1 : 0);
+    // What he is doing shows on his face.
+    c.act.flash = m.strike > 0 ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.mode === 'wallrun' ? 'effort' : null;
+    // Out of his depth: the crawl when he has somewhere to go, else he treads
+    // water. Either way the mace is slung on his back and both arms work.
+    const swim = m.mode === 'swim', prone = swim ? m.prone : 0;
+    set('tread', swim ? 1 - prone : 0);
+    // So is it when he stands so close to a wall that it would pass through.
+    if (c.mace && !swim) {
+      const head = c.maceHead(_t), r = 0.16 * m.size;
+      g.maceClear = g.world.collider.resolveSphere(head, r).length ? 0 : (g.maceClear ?? 1) + dt;
+    }
+    c.stowed = swim || talk || (g.maceClear < 0.5 && m.strike <= 0);
+    hero.lift = damp(hero.lift ?? 0, 0, swim ? 0 : 9, dt);
+    if (swim) {
+      // Laid out, his back rides just under the surface: the clip moves the
+      // hips, so the body is raised to where they should be.
+      const hips = c.bones.Hips.getWorldPosition(_t).y - m.pos.y;
+      const want = (m.under > 0.5 * m.size ? m.pos.y + 1.1 * m.size : m.waterY - 0.05 * m.size) - m.pos.y - hips;
+      hero.lift = damp(hero.lift, prone * want, 9, dt);
+      const tilt = clamp(Math.atan2(-m.vel.y, Math.max(hs0(m), 1.5)), -1.1, 1.2);
+      hero.tilt = damp(hero.tilt ?? 0, prone * tilt, 5, dt);
+      c.root.rotation.x = hero.tilt;
+    } else hero.tilt = 0;
+    c.root.position.y += hero.lift;
     switch (m.mode) {
       case 'ground':
         if (m.roll > 0 && c.actions.roll) W.roll = 1;
-        else if (hs < 0.4) W.idle = 1;
-        else if (hs < 4.5) W.walk = 1;
+        else if (hs < 0.4) W[talk && c.act.speaking && c.actions.talk ? 'talk' : idling(dt, talk) ? 'look' : 'idle'] = 1;
+        else if (hs < 2.8 * m.size) W.walk = 1;
         else W.run = 1;
         break;
       case 'air': W[m.vel.y > 2 && c.actions.jump ? 'jump' : c.actions.air ? 'air' : 'fall'] = 1; break;
       case 'swing': case 'zip': case 'climb': W[c.actions.hang ? 'hang' : 'air'] = 1; break;
       case 'wallrun': W.run = 1; break;
-      case 'swim': W[c.actions.swim ? 'swim' : 'idle'] = 1; break;
+      case 'swim': W[c.actions.swim ? 'swim' : 'idle'] = m.prone; W.idle = (W.idle || 0) + 1 - m.prone; break;
       case 'fly': W[c.actions.air ? 'air' : 'idle'] = 0.6; break;
     }
-    if (W.run && c.actions.run) c.actions.run.timeScale = clamp(hs / 7, 0.7, 1.6);
-    if (W.walk && c.actions.walk) c.actions.walk.timeScale = clamp(hs / 2.2, 0.6, 1.5);
+    // Steps as long as the ground they cover, so that no foot skates.
+    if (c.actions.run) c.actions.run.timeScale = m.mode === 'wallrun' ? 1.6 : clamp(hs / (c.gait.run * m.size), 0.7, 1.9);
+    if (c.actions.swim) c.actions.swim.timeScale = clamp(0.75 + hs / (7 * Math.sqrt(m.size)), 0.75, 1.7);
+    if (c.actions.walk) c.actions.walk.timeScale = clamp(hs / (c.gait.walk * m.size), 0.6, 1.9);
+    if (g.ev.land) c.body.land(g.ev.land);
+    const planted = m.mode === 'ground' && !(m.roll > 0) ? 1 : 0;
     c.setWeights(W, dt, 10);
     const toAnchor = m.anchor ? _a.set(m.anchor.x - m.pos.x, m.anchor.y - m.pos.y - 1.4 * m.size, m.anchor.z - m.pos.z).normalize() : null;
-    c.update(dt, { fwd: _f, right: _r, toAnchor, time: U.uTime.value });
+    soak(c, dt);
+    c.update(dt, { fwd: _f, right: _r, toAnchor, time: U.uTime.value, planted, lean: planted, ground: footing, gaze: heroGaze() });
     const hips = c.bones.Hips;
     root = hips ? hips.getWorldPosition(_t) : _t.copy(m.pos).setY(m.pos.y + 0.95 * m.size);
     root.addScaledVector(_f, -0.12 * m.size).y -= 0.05 * m.size;
@@ -599,6 +715,22 @@ function poseHero(dt) {
   const dirBack = _r.copy(_f).negate();
   g.hero.tail.update(dt, root, dirBack, m.size, anchor, m.anchor || zipTo ? 1 : 0);
 }
+
+/** Water leaves its mark: wet as high as it reached, and slow to dry. */
+const soaked = { amount: 0, line: 0 };
+function soak(c, dt) {
+  const m = g.m, deep = m.waterY - m.pos.y;
+  if (deep > 0.05 * m.size) {
+    soaked.line = Math.max(soaked.amount > 0.03 ? soaked.line : 0, m.mode === 'swim' ? 4 * m.size : deep);
+    soaked.amount = 1;
+  } else soaked.amount = Math.max(0, soaked.amount - dt / (m.mode === 'fly' ? 12 : 30)); // the wind dries him sooner
+  if (c.soft) { c.soft.water = m.waterY; c.soft.wet = soaked.line > 0.9 * m.size ? soaked.amount : 0; }
+  for (const u of (soaked.mats ??= wearables(c))) { u.uWet.value = smoothstep(0, 0.7, soaked.amount); u.uWetTop.value = m.pos.y + soaked.line; }
+}
+const wearables = (c) => [...new Set(c.near.map((o) => o.material.userData.wet).filter(Boolean))];
+
+/** The eye's opening: narrow in the sun, wide after dark. */
+const exposure = () => 0.60 + 0.17 * smoothstep(0.25, 0.6, g.hour) + 0.55 * U.uNight.value;
 
 function render(dt) {
   if (!ready) return;
@@ -617,7 +749,7 @@ function render(dt) {
   U.uSeeThrough.value = playing && !g.cam.cinematic ? 1 : 0;
   // Ocean follows the camera on its own grid.
   for (const o of scene.children) {
-    if (o.userData.follow) { const st = o.geometry.parameters.width / o.geometry.parameters.widthSegments; o.position.x = Math.round(camera.position.x / st) * st; o.position.z = Math.round(camera.position.z / st) * st; }
+    if (o.userData.follow) { const st = o.userData.follow; o.position.x = Math.round(camera.position.x / st) * st; o.position.z = Math.round(camera.position.z / st) * st; }
   }
   // Flecks and post moods.
   const u = g.flecks.material.uniforms;
@@ -627,7 +759,10 @@ function render(dt) {
   const pc = post.composite.uniforms;
   pc.uSpeed.value = playing ? smoothstep(40, 110, m.speed) : 0;
   pc.uFlash.value = g.flash;
-  pc.uExposure.value = 1 + 0.25 * U.uNight.value;
+  pc.uExposure.value = exposure();
+  // Under water: how far the lens is below the surface it is in.
+  const wy = playing ? m.waterAt(camera.position.x, camera.position.z) : -1e9;
+  pc.uUnder.value = wy > camera.position.y && wy > heightAt(camera.position.x, camera.position.z) ? 1 : 0;
   g.fx.update();
   if (!playing) {
     // The title view: a slow orbit of Mahendra's summit.
@@ -637,6 +772,7 @@ function render(dt) {
     camera.lookAt(P.x, P.y + 10, P.z - 200);
   }
   g.world.forest?.update(camera.position);
+  g.cover?.update(camera.position);
   g.world.detail.update(camera.position, Qs.detail, qualityName !== 'low');
   if (g.hero.char) g.hero.char.lod(camera.position.distanceTo(m.pos) / Math.max(1, m.size));
   // The light tier redraws the shadows every other frame.
@@ -671,6 +807,7 @@ if (import.meta.env.DEV) {
     },
     THREE,
     heightAt,
+    exposure,
     run(seconds, keys = {}) {
       const I = g.input;
       for (const [k, v] of Object.entries(keys)) { if (k === 'move') Object.assign(I.move, v); else I.held[k] = v; }

@@ -17,6 +17,43 @@ float fbm2(vec2 p){ float s = 0., a = .5; for(int i=0;i<5;i++){ s += a*vnoise(p)
 float fbm3(vec3 p){ float s = 0., a = .5; for(int i=0;i<4;i++){ s += a*vnoise3(p); p = p*2.01 + 11.7; a *= .5; } return s; }
 `;
 
+/**
+ * The world below the sky, as polished gold sees it: sunlit ground underfoot
+ * and an uneven skyline of roofs and trees. Only for the reflection map; a
+ * mirror that sees nothing but sky looks like flat paint.
+ */
+export function makeSurround() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U,
+    side: THREE.BackSide,
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: /* glsl */ `
+      uniform vec3 uKeyDir, uSkyHorizon, uSkyTop, uSunColor;
+      uniform float uNight, uFire;
+      varying vec3 vDir;
+      ${NOISE_GLSL}
+      void main(){
+        vec3 d = normalize(vDir);
+        float a = atan(d.z, d.x);
+        float step_ = floor(a * 7.);
+        float top = .035 + .15 * hash12(vec2(step_, 3.)) * step(.35, hash12(vec2(step_, 8.))) + .05 * vnoise(vec2(a * 5., 1.));
+        if (d.y > top) discard;
+        vec3 sky = mix(uSkyHorizon, uSkyTop, .5);
+        vec3 toward = normalize(vec3(-d.x, .001, -d.z));
+        float face = max(dot(toward, uKeyDir), 0.);
+        vec3 wall = mix(vec3(.50, .36, .25), vec3(.62, .55, .45), hash12(vec2(step_, 5.)));
+        vec3 col = wall * (uSunColor * face * .55 + sky * .32);
+        vec3 ground = vec3(.34, .28, .21) * (uSunColor * uKeyDir.y * .75 + sky * .55);
+        // Shadows of the houses lie across the ground, and it darkens underfoot.
+        ground *= mix(.35, 1., smoothstep(.35, .6, vnoise(d.xz / max(-d.y, .05) * 1.3))) * mix(1., .45, smoothstep(-.6, -1., d.y));
+        col = mix(ground, col, smoothstep(-.03, .0, d.y));
+        col += vec3(1.2, .35, .08) * uFire * .25;
+        gl_FragColor = vec4(col, 1.);
+      }`,
+  });
+  return new THREE.Mesh(new THREE.SphereGeometry(50, 96, 48), mat);
+}
+
 export function makeSky() {
   const mat = new THREE.ShaderMaterial({
     uniforms: U,

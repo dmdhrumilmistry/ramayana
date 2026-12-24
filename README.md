@@ -55,6 +55,10 @@ holds his height, pulling up over hills, rooftops and the sea. To come down,
 dive (`Q`) or look steeply down, and he lands with a roll; `E` lets go of the
 wind and drops him into a fall.
 
+Where his feet reach the bottom he wades, slower the deeper it is; out of his
+depth he swims. `Q` dives, `Space` brings him up, and near the shore he stands
+up again by himself.
+
 ## Conversations
 
 The story is told through conversations with choices. Hanumān's choices
@@ -74,6 +78,9 @@ vānaras on Mahendra hear what you told Sītā). They are kept between visits.
 - **The court.** Answer Prahasta and warn Rāvaṇa; Vibhīṣaṇa saves the envoy's
   life, and the tail is set alight.
 - **Home.** "I have seen Sītā!"
+
+Townsfolk, sages and vānaras have a few words for him too: stand beside one
+and press `F` (`src/game/smalltalk.js`).
 
 ## Movement
 
@@ -125,6 +132,8 @@ MakeHuman's base body and a motion-captured skeleton:
    - `cloth.py` drapes the dhotis, saris, shawls and armour over the body;
      `jewel.py` and `regalia.py` make the crowns, necklaces and armlets;
      `groom.py` grows hair, beards and braids as strands.
+   - `soft.py` hangs chains of bones through whatever should move by itself:
+     skirts, sashes, shawls, hair, braids, earrings and necklaces.
    - `cast.py` says what each of them looks like and wears.
 3. glTF-Transform compresses the result.
 
@@ -136,11 +145,65 @@ The figures blink, move their lips when they speak, and have lighter versions
 for the distance. If a file is missing the game still runs and says so; the
 missing cast is left out rather than replaced with stand-ins.
 
+### How they move
+
+- **Cloth, hair and jewellery** (`src/player/soft.js`): each chain is a row of
+  particles with weight, drag and a breeze, held near its place on the body.
+  Skirts lie over the legs, and nothing sinks into the figure. Fast air makes
+  cloth and hair ripple; under water they float and drift, and come out dark,
+  heavy and shining until they dry.
+- **The body** (`src/player/body.js`): feet are planted on the ground they stand
+  on and the hips drop to suit a slope; the body leans into speed and turns; the
+  eyes and head follow whoever is near or speaking.
+- **Blows** (`src/player/ragdoll.js`): a struck guard is thrown as a loose
+  body, falls where the ground is, and gets up again unless he is beaten.
+
+### Faces and hands
+
+`src/player/acting.js` gives each line of the conversations a mood and a
+gesture (`'sad heart'`, `'joy sweep'`): brows, eyes and mouth take the feeling,
+the hands say it, and whoever listens answers with a nod or a look.
+
+## People and animals
+
+- **People** (`src/game/folk.js`): the townsfolk of Laṅkā stroll its avenues,
+  talk in pairs in the squares, look round at Hanumān, and run from a giant or
+  a fire; sages keep a hermitage on Mahendra, and the search party rests beside
+  it. Their cloth is woven pale and dyed in the game, so that few models make a
+  crowd. Five to fourteen are about at a time, by graphics tier.
+- **Animals** (`src/game/life.js`, `src/world/creatures.js`): zebu cattle, spotted
+  deer, goats, elephants, peacocks, swans and flocks of birds, modelled in
+  Blender (`npm run world -- animals`). They graze, walk, lie down, call, and
+  start away from whoever comes too fast; cows and elephants can be stroked.
+  Each kind is drawn in one call and posed on the graphics card.
+
+## Water
+
+The solid world is drawn first and copied; the water, drawn over it
+(`src/render/water.js`), bends that picture by its depth and mirrors it by
+walking a ray across it. Deep water swallows red first, light gathers in threads
+on a shallow bed, and foam forms where the swell meets the shore. The *low* tier
+leaves the mirror out.
+
+## Music
+
+`src/audio/score.js` plays the score live with Web Audio; there are no recorded
+files. Eight original pieces follow the chapters, each in a rāga (dawn in
+Bhūpālī, the leap in Haṃsadhvani, the grove in Śivarañjanī, the fire in Bhairav,
+and so on). The drums build with speed and pursuit, and the music drops back
+while someone speaks. Pause has separate switches for music and sound.
+
 ## World models
 
 The city, trees, rocks, lotuses and props, the flight rings, Maināka, Surasā
 and Siṃhikā are modelled in Blender too (`scripts/blender/world`):
 `npm run world` builds them and their texture sheet into `public/world`.
+Rock, bark and ground wear photographed surfaces from
+[Poly Haven](https://polyhaven.com) (CC0), which `npm run photos` fetches.
+The land itself is laid out by hand and then worn down by running water:
+`npm run land` cuts its valleys, spurs and screes and writes them to
+`public/world/land.bin`. Grass, ferns, bushes and stones grow round the camera
+as it moves (`src/world/cover.js`).
 `src/world/assets.js` loads them, and the collision shapes follow the models
 (a tree's trunk is solid, its crown gives way from below and holds from above).
 
@@ -159,8 +222,8 @@ and shadows with distance, and share one skeleton per character.
 
 ## How it is built
 
-Three.js and Vite. Models and their textures come from Blender; ground, sky,
-sea and weathering are drawn by shaders.
+Three.js and Vite. Models and their textures come from Blender; sky, sea,
+the blending of the ground and weathering are drawn by shaders.
 
 - `src/render`: the painterly look. The models' materials are patched
   with weathering, lamplight, a watercolour wash, shadow hatching, soft light bands and a
@@ -174,7 +237,8 @@ sea and weathering are drawn by shaders.
 - `src/player`: the motor (every movement mode), the chase camera, and the
   character dressing, pose layers and tail.
 - `src/game`: the chapters, the conversations (`dialogue.js` runs them,
-  `scripts.js` holds what is said), the cast, the fire, and the sea trials.
+  `scripts.js` holds what is said), the cast, the people and animals, the fire,
+  and the sea trials.
 - `src/audio`: everything synthesised with WebAudio: a tanpura drone, tabla
   in teental, a bansuri in Bhūpālī, wind, bells and conch, mixed live from
   the state of play.
@@ -184,3 +248,4 @@ sea and weathering are drawn by shaders.
 Code: MIT. Narration: quoted from Krishna Dharma's *Rāmāyaṇa*. Characters:
 bodies from MakeHuman's CC0 base mesh via ara3d (MIT), sculpted, dressed and
 painted in this repository; animation from the CMU Graphics Lab Motion Capture Database.
+Ground, rock and bark photographs: Poly Haven, CC0.

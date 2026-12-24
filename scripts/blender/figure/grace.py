@@ -94,7 +94,7 @@ def makeup(lid='#6a2a1c', liner='#070403', brow='#140b07', lip='#a8383e', wing=1
             f = np.clip((x - lo) / (hi - lo), 0, 1)
             half = 0.0029 * (1 - 0.72 * f ** 1.6)
             b = smooth(1.35, 0.55, np.abs(rel[..., 2] - np.polyval(k, x)) / half) * smooth(lo - 0.002, lo + 0.004, x) * smooth(hi + 0.001, hi - 0.004, x) * (rel[..., 1] < 0.02)
-            col = mix(col, srgb(brow), b * 0.72)
+            col = mix(col, srgb(brow), b * 0.35)
             # Light on the cheekbone.
             h = blob(rel, (d * 0.047, -0.015, -0.020), (0.013, 0.03, 0.007)) * front
             col = col * (1 + glow * h)[..., None]

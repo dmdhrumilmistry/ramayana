@@ -47,7 +47,7 @@ function greatDome(k, x, y, z, w, h, { white = false, drum = 2 } = {}) {
   }
   k.part(white ? 'dome_white' : 'dome', x, y + drum, z, w, h, w);
   if (!white) k.part('dome_d', x, y + drum, z, w, h, w, { detail: true });
-  k.part('finial', x, y + drum + h * 0.95, z, w * 0.14, h * 0.32, w * 0.14);
+  k.part('crownpot', x, y + drum + h * 0.95, z, w * 0.15, h * 0.32, w * 0.15);
   k.solidDome(x, y + drum, z, w, h);
   return y + drum + h * 1.27;
 }
@@ -62,7 +62,7 @@ function vimana(k, x, y, z, w, h, tiers, tint) {
   }
   const cw = w * 0.34;
   k.part('dome', x, y + h * 0.98, z, cw, cw * 0.95, cw);
-  k.part('finial', x, y + h * 0.98 + cw * 0.9, z, cw * 0.26, cw * 0.62, cw * 0.26);
+  k.part('crownpot', x, y + h * 0.98 + cw * 0.9, z, cw * 0.28, cw * 0.62, cw * 0.28);
   k.solidDome(x, y + h * 0.98, z, cw, cw * 0.95);
   return y + h * 0.98 + cw * 1.5;
 }
@@ -80,8 +80,7 @@ function vaultRoof(k, x, y, z, w, h, d) {
 /** A parapet round the edge of a flat roof. */
 function parapet(k, w, d, y, h = 1.1, gate = false) {
   const t = 0.3;
-  for (const [x, z, a, b, yaw] of [[0, d / 2 - t / 2, w, t, 0], [0, -d / 2 + t / 2, w, t, 0], [w / 2 - t / 2, 0, t, d, 0], [-w / 2 + t / 2, 0, t, d, 0]]) {
-    void yaw;
+  for (const [x, z, a, b] of [[0, d / 2 - t / 2, w, t], [0, -d / 2 + t / 2, w, t], [w / 2 - t / 2, 0, t, d - t * 2], [-w / 2 + t / 2, 0, t, d - t * 2]]) {
     if (gate && z > 0) continue;
     k.box('parapet', PAL.none, x, y + h / 2, z, a, h, b, { topTile: 'marble', bay: 4.6 });
   }
@@ -129,14 +128,14 @@ export function mansion(k, lot) {
     }, wall, { ao0: 0.72 });
     k.solid(0, y + h / 2, 0, sw, h, sd, 'wall');
     // A bracketed cornice; under every other storey a sloping tiled eave.
-    k.band(lot.gold ? 'gems' : 'cornice', PAL.none, 0, y + h - 0.35, 0, sw, sd, 0.85, 0.5);
-    k.solid(0, y + h + 0.08, 0, sw + 1, 0.84, sd + 1);
     let shrunk = false;
     const nextW = sw * 0.86, nextD = sd * 0.86;
     if (s < storeys - 1 && rnd() < 0.45) shrunk = true;
+    k.band(lot.gold ? 'gems' : 'cornice', PAL.none, 0, y + h - 0.35, 0, sw, sd, 0.85, 0.5, { topTile: shrunk || s === storeys - 1 ? null : 'marble' });
+    k.solid(0, y + h + 0.08, 0, sw + 1, 0.84, sd + 1);
     if (shrunk) {
       // The storey steps back behind a terrace with a rail.
-      k.floor(0, y + h + 0.505, 0, sw + 0.6, sd + 0.6, 'pave', PAL.none);
+      k.floor(0, y + h + 0.5, 0, sw + 1, sd + 1, 'pave', PAL.none);
       k.push(0, 0, 0);
       parapet(k, sw + 0.6, sd + 0.6, y + h + 0.5, 0.95);
       k.pop();
@@ -168,7 +167,7 @@ export function mansion(k, lot) {
     if (shrunk) { sw = nextW; sd = nextD; }
   }
   const top = y;
-  k.floor(0, top + 0.02, 0, sw + 1, sd + 1, 'pave', PAL.none);
+  k.floor(0, top, 0, sw + 1, sd + 1, 'pave', PAL.none);
   // Roof form.
   const form = lot.form ?? Math.floor(rnd() * 4);
   let peak = top;
@@ -260,6 +259,8 @@ export function gopura(k, x, y, z, yaw, scale = 1, name = 'gate') {
   for (const s of [-1, 1]) {
     const px = (s * (W + gap)) / 4, pw = (W - gap) / 2;
     k.box('plinth', PAL.none, px, 0.8, 0, pw + 0.8, 2.4, D + 0.8, { topTile: 'marble', bay: 4.6, solid: false });
+    // Its footing goes down past the moat's bank and water.
+    k.box('ashlar', PAL.stone, px, -3.2, 0, pw + 0.9, 5.8, D + 0.9, { solid: false });
     k.walls(px, 2, 0, pw, 13.2 * scale, D, (side, i, n, j) => (side % 2 ? (j % 2 ? 'jali' : 'niche') : j % 2 ? 'triple' : 'niche'), PAL.sand, { rows: 3 });
     k.band('cornice', PAL.none, px, 15 * scale, 0, pw, D, 1.2, 0.6);
     k.solid(px, 8 * scale, 0, pw, 16 * scale, D);
@@ -282,8 +283,8 @@ export function gopura(k, x, y, z, yaw, scale = 1, name = 'gate') {
     k.walls(0, y0, 0, tw, th, td, (side, b, n) => (Math.abs(b - (n - 1) / 2) < 1 ? 'jali' : (b + i) % 2 ? 'niche' : 'triple'), i % 2 ? PAL.cream : PAL.white);
     k.box('niche', PAL.cream, 0, y0 + th * 0.45, 0, tw * 0.24, th * 0.9, td + 1.3, { topTile: 'marble' });
     k.solid(0, y0 + th / 2, 0, tw, th, td);
-    k.band('gems', PAL.none, 0, y0 + th * 0.84, 0, tw, td, th * 0.16, 0.5, { topTile: 'gold' });
-    k.floor(0, y0 + th + 0.01, 0, tw, td, 'gold', PAL.none, 6);
+    k.band('gems', PAL.none, 0, y0 + th * 0.84, 0, tw, td, th * 0.16, 0.5, { topTile: null });
+    k.floor(0, y0 + th, 0, tw + 1, td + 1, 'gold', PAL.none, 6);
     const nw = W * (1 - ((i + 1) / tiers) * 0.55);
     for (const [a, b] of CORNERS) k.part('chhatri_top', a * (nw / 2 + (tw - nw) * 0.2), y0 + th * 0.62, b * (td / 2 - 0.7), 1.9, 1.9, 1.9, { detail: true });
     for (let n = -2; n <= 2; n++) k.lamp(n * tw * 0.18, y0 + th * 0.92, td / 2 + 0.62, 0.17);
@@ -305,37 +306,28 @@ export function gopura(k, x, y, z, yaw, scale = 1, name = 'gate') {
 export function goldenWall(k, cx, cz, R, y, gates) {
   const segs = 64;
   const H = 16, T = 5;
+  const turn = (a, g) => Math.atan2(Math.sin(a - g.a), Math.cos(a - g.a));
   for (let i = 0; i < segs; i++) {
-    const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
-    const am = (a0 + a1) / 2;
-    // Leave a gap at each gate.
-    const nearGate = gates.some((g) => Math.abs(Math.atan2(Math.sin(am - g.a), Math.cos(am - g.a))) < 0.06);
-    const x = cx + Math.cos(am) * R, z = cz + Math.sin(am) * R;
-    const len = 2 * R * Math.sin((a1 - a0) / 2) + 0.6;
-    k.site(x, z);
-    k.push(x, y, z, -am + Math.PI / 2);
-    if (!nearGate) {
-      k.box('fort', PAL.none, 0, H / 2, 0, len, H, T, { tag: 'wall', topTile: 'pave', bay: 5.3 });
-      k.sheet(-len / 2, -3, T / 2, len, 0, 0, 0, 3, 0, 8, 1, 'ashlar', PAL.stone, 0.7, 0.9);
-      k.band('lotus', PAL.none, 0, H - 1.1, 0, len, T, 1.1, 0.35, { topTile: 'gold' });
-      for (let c = 0; c < 6; c++) k.part('merlon', -len / 2 + (len * (c + 0.5)) / 6, H, T / 2 - 0.35, len / 7.4, 1.9, 1.2);
-      k.solid(0, H + 0.9, T / 2 - 0.35, len, 1.8, 0.6);
-    }
-    if (nearGate) {
-      // The wall runs on to the gate tower's flank.
-      const g = gates.find((q) => Math.abs(Math.atan2(Math.sin(am - q.a), Math.cos(am - q.a))) < 0.06);
-      const side = Math.sign(Math.atan2(Math.sin(am - g.a), Math.cos(am - g.a)));
-      const end = side > 0 ? a1 : a0;
-      const a = g.a + side * 14.6 / R, b = g.a + Math.atan2(Math.sin(end - g.a), Math.cos(end - g.a));
-      k.pop();
-      const mid = (a + b) / 2, l = Math.abs(b - a) * R + 0.8;
-      k.push(cx + Math.cos(mid) * R, y, cz + Math.sin(mid) * R, -mid + Math.PI / 2);
-      k.box('fort', PAL.none, 0, H / 2, 0, l, H, T, { tag: 'wall', topTile: 'pave', bay: 5.3 });
-      k.sheet(-l / 2, -3, T / 2, l, 0, 0, 0, 3, 0, 5, 1, 'ashlar', PAL.stone, 0.7, 0.9);
-      k.band('lotus', PAL.none, 0, H - 1.1, 0, l, T, 1.1, 0.35, { topTile: 'gold' });
-      for (let c = 0; c < 4; c++) k.part('merlon', -l / 2 + (l * (c + 0.5)) / 4, H, T / 2 - 0.35, l / 4.9, 1.9, 1.2);
-      k.solid(0, H + 0.9, T / 2 - 0.35, l, 1.8, 0.6);
-    }
+    const am = ((i + 0.5) / segs) * Math.PI * 2;
+    let a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+    // At a gate the wall runs on only to the gate tower's flank.
+    const g = gates.find((q) => Math.abs(turn(am, q)) < 0.06), nearGate = !!g;
+    // (The gate's angle is taken on the same turn as the segment's.)
+    if (g) { const ga = am - turn(am, g); if (turn(am, g) > 0) a0 = ga + 14.6 / R; else a1 = ga - 14.6 / R; }
+    const bays = Math.max(1, Math.round(((a1 - a0) * R) / 5.3));
+    k.site(cx + Math.cos(am) * R, cz + Math.sin(am) * R);
+    k.push(cx, y, cz, 0);
+    k.arc(R, T, a0, a1, 0, H, { out: 'fort', inn: 'fort', top: 'pave' }, PAL.none, { bays, rows: 3, solid: 'wall' });
+    k.arc(R, T + 0.5, a0, a1, -4, 4, { out: 'ashlar', inn: 'ashlar', top: 'marble' }, PAL.stone, { bays, ao0: 0.7, ao1: 0.9, solid: 'wall' });
+    k.arcBand(R, T, a0, a1, H - 1.1, 1.1, 0.35, 'lotus', PAL.none, { bays, top: 'gold' });
+    k.pop();
+    const mid = (a0 + a1) / 2, len = 2 * (R + T / 2) * Math.sin((a1 - a0) / 2);
+    k.push(cx + Math.cos(mid) * R, y, cz + Math.sin(mid) * R, -mid + Math.PI / 2);
+    const n = Math.max(2, Math.round(len / 7));
+    for (let c = 0; c < n; c++) k.part('merlon', -len / 2 + (len * (c + 0.5)) / n, H - 0.06, T / 2 - 0.35, len / n / 1.2, 1.9, 1.2);
+    k.solid(0, H + 0.9, T / 2 - 0.35, len, 1.8, 0.6);
+    k.pop();
+    k.push(cx + Math.cos(am) * R, y, cz + Math.sin(am) * R, -am + Math.PI / 2);
     // A tower every four segments.
     if (i % 4 === 0 && !nearGate) {
       k.part('tower', 0, 0, 0, 1, 1, 1);
@@ -356,24 +348,31 @@ export function palace(k, cx, y, cz) {
   const R = 118;
   for (let i = 0; i < 40; i++) {
     const am = ((i + 0.5) / 40) * Math.PI * 2;
+    const a0 = (i / 40) * Math.PI * 2, a1 = ((i + 1) / 40) * Math.PI * 2;
     const gate = i % 10 === 5;
-    const x = cx + Math.cos(am) * R, z = cz + Math.sin(am) * R;
-    k.site(x, z);
-    k.push(x, y, z, -am + Math.PI / 2);
+    k.site(cx + Math.cos(am) * R, cz + Math.sin(am) * R);
     if (!gate) {
-      k.box('panel', PAL.none, 0, 5, 0, 19, 10, 3, { tag: 'wall', topTile: 'marble', bay: 4.75 });
-      k.band('parapet', PAL.none, 0, 9.6, 0, 19, 3, 1.1, 0.2, { topTile: 'gold' });
-      k.solid(0, 10.35, 0, 19, 0.7, 3.4);
+      k.push(cx, y, cz, 0);
+      k.arc(R, 3.5, a0, a1, -4, 4.9, { out: 'ashlar', inn: 'ashlar', top: 'marble', end: 'ashlar' }, PAL.stone, { bays: 4, ao0: 0.7, ao1: 0.95, solid: 'wall' });
+      k.arc(R, 3, a0, a1, 0.9, 9.1, { out: 'panel', inn: 'panel', top: 'marble', end: 'panel' }, PAL.none, { bays: 4, rows: 2, solid: 'wall' });
+      k.arcBand(R, 3, a0, a1, 9.6, 1.1, 0.2, 'parapet', PAL.none, { bays: 4, top: 'gold', end: 'gold' });
+      k.arc(R - 1.4, 0.2, a0, a1, 10, 0.7, { out: 'marble' }, PAL.none, { bays: 4 });
+      k.arc(R + 1.4, 0.2, a0, a1, 10, 0.7, { inn: 'marble' }, PAL.none, { bays: 4 });
+      k.pop();
+      k.push(cx + Math.cos(am) * R, y, cz + Math.sin(am) * R, -am + Math.PI / 2);
+      k.solid(0, 10.35, 0, 18.7, 0.7, 3.4);
+      k.pop();
     } else {
+      k.push(cx + Math.cos(am) * R, y, cz + Math.sin(am) * R, -am + Math.PI / 2);
       for (const s of [-1, 1]) {
-        k.box('fort', PAL.none, s * 7, 6, 0, 5, 12, 4, { topTile: 'marble' });
+        k.box('fort', PAL.none, s * 7, 4, 0, 5, 16, 4, { topTile: 'marble' });
         chhatri(k, s * 7, 12, 0, 3.6);
       }
-      k.box('gems', PAL.none, 0, 11, 0, 9, 2, 4, { topTile: 'gold', under: true, bay: 4.5 });
+      k.box('gems', PAL.none, 0, 11, 0, 9, 2, 3.9, { topTile: 'gold', under: true, bay: 4.5 });
       for (const s of [0, Math.PI]) { k.push(0, 0, 0, s); k.part('arch', 0, 5.7, 1.9, 9.4, 8.2, 4); k.pop(); }
       k.anchor(0, 12.5, 0, 'arch');
+      k.pop();
     }
-    k.pop();
   }
   // The great white palace: stacked terraces rising like a cloud.
   k.site(cx, cz);
@@ -390,8 +389,8 @@ export function palace(k, cx, y, cz) {
       return j === rows - 1 ? 'triple' : (i + j) % 3 === 0 ? 'niche' : (i + j) % 3 === 1 ? 'window' : t % 2 ? 'triple' : 'window';
     }, c, { rows, ao0: 0.7 });
     k.solid(0, ty + h / 2, 0, w, h, w, 'palace');
-    k.band('cornice', PAL.none, 0, ty + h - 0.7, 0, w, w, 1.5, 1.0);
-    k.floor(0, ty + h + 0.805, 0, w + 2, w + 2, 'pave', PAL.none, 7);
+    k.band('cornice', PAL.none, 0, ty + h - 0.7, 0, w, w, 1.5, 1.0, { topTile: null });
+    k.floor(0, ty + h + 0.8, 0, w + 2, w + 2, 'pave', PAL.none, 7);
     k.solid(0, ty + h + 0.05, 0, w + 2, 1.5, w + 2);
     // A bay standing forward on each face, and hanging windows either side.
     for (let q = 0; q < 4; q++) {
@@ -420,13 +419,13 @@ export function palace(k, cx, y, cz) {
     ty += h + 0.8;
   });
   // The crowning dome.
-  greatDome(k, 0, ty - 2, 0, 20, 23, { drum: 2 });
+  greatDome(k, 0, ty - 1.2, 0, 20, 23, { drum: 2 });
   k.anchor(0, ty + 28, 0, 'crown');
   // Grand stairs up the north face to the first terrace, walkable.
   const flight = 28;
   for (let s = 0; s < flight; s++) {
     const hh = 14.8 * (1 - s / flight);
-    k.box('steps', PAL.none, 0, hh / 2, -46 - 0.62 * (s + 0.5), 20, hh, 0.62, { topTile: 'marble', bay: 5 });
+    k.box('steps', PAL.none, 0, hh / 2, -47 - 0.62 * (s + 0.5), 20, hh, 0.62, { topTile: 'marble', bay: 5 });
   }
   k.pop();
   // Seven-storied mansions in the courtyard.
@@ -441,8 +440,9 @@ export function palace(k, cx, y, cz) {
 function parapetSide(k, w, z, y) {
   // Open in the middle, where the stairs arrive.
   const gap = 22, side = (w - gap) / 2;
-  if (side < 3) { k.box('parapet', PAL.none, 0, y + 0.55, z - 0.15, w, 1.1, 0.3, { topTile: 'marble', bay: 4.6 }); return; }
-  for (const s of [-1, 1]) k.box('parapet', PAL.none, s * (gap / 2 + side / 2), y + 0.55, z - 0.15, side, 1.1, 0.3, { topTile: 'marble', bay: 4.6 });
+  // Each side stops short at one end, where the next one's begins.
+  if (side < 3) { k.box('parapet', PAL.none, -0.15, y + 0.55, z - 0.15, w - 0.3, 1.1, 0.3, { topTile: 'marble', bay: 4.6 }); return; }
+  for (const s of [-1, 1]) k.box('parapet', PAL.none, s * (gap / 2 + side / 2) - (s > 0 ? 0.15 : 0), y + 0.55, z - 0.15, side - (s > 0 ? 0.3 : 0), 1.1, 0.3, { topTile: 'marble', bay: 4.6 });
 }
 
 /** The Pushpaka: a flying mansion that "shone like the midday sun". */

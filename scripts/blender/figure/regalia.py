@@ -3,7 +3,7 @@
 import numpy as np
 from scipy import ndimage
 from core import lerp, unit, smooth, srgb
-from jewel import GOLD, RUBY, EMERALD, SAPPHIRE, PEARL, matte
+from jewel import GOLD, RUBY, EMERALD, SAPPHIRE, PEARL, matte, petal, frame_of
 
 
 def head_ring(f, z, n=48, gap=0.006, tilt=0.0):
@@ -88,12 +88,44 @@ def crown(f, z=0.046, height=1.0, gems=(RUBY, EMERALD), front=RUBY, plates=5, wi
     return c, d, up
 
 
+def wheel(f, c, d, up, r=0.074, petals=16):
+    """The śiraścakra: a wheel of gold standing behind the crown, with a round
+    of red petals inside its beaded rim."""
+    S, s = f.smith, f.body.s
+    # It leans with the crown, which narrows upward, and sits on a boss.
+    back = d[len(d) // 2]
+    hs, ks = np.array([h for _, h in CROWN]), np.array([k for k, _ in CROWN])
+    at_h = lambda h: c + back * np.interp(h, hs, ks) + up * h * s  # noqa: E731
+    lie = unit(at_h(0.140) - at_h(0.020))
+    n = unit(np.cross(np.array([1.0, 0, 0]), lie))
+    n = n if n[1] > 0 else -n
+    m = at_h(0.082) + n * 0.013 * s
+    X = frame_of(n, up)
+    at = lambda a, q, h=0.0: m + (np.array([np.sin(a) * q, np.cos(a) * q, h]) * s) @ X  # noqa: E731
+    a = np.arange(40) / 40 * 2 * np.pi
+    S.lathe([(0.0, -0.004 * s), (r * 0.97 * s, -0.004 * s), (r * s, 0.0), (r * 0.97 * s, 0.004 * s), (r * 0.80 * s, 0.0045 * s), (r * 0.76 * s, 0.001 * s), (0.0, 0.001 * s)], m, 'Head', axis=n, up=up, seg=40)
+    S.tube(np.array([at(x, r) for x in a]), 0.0030 * s, 'Head', seg=6, closed=True)
+    S.tube(np.array([at(x, r * 0.78, 0.003) for x in a]), 0.0018 * s, 'Head', seg=5, closed=True)
+    S.tube(np.array([m - n * 0.030 * s, m]), 0.020 * s, 'Head', seg=14)
+    red = matte('#b0141c')
+    for i in range(petals):
+        b = i / petals * 2 * np.pi
+        for h, fl in ((0.003, 1), (-0.006, -1)):
+            S.ball(at(b, r * 0.54, h), 0.0078 * s, 'Head', red, rings=5, segs=8, scale=(0.80, 1.75, 0.34), R=np.stack([np.array([np.cos(b), -np.sin(b), 0]), np.array([np.sin(b), np.cos(b), 0]), np.array([0, 0, 1.0])]) @ X)
+        S.ball(at(b, r * 0.89, 0.004), 0.0034 * s, 'Head', PEARL if i % 2 else RUBY, rings=3, segs=6)
+        # Flames of gold round the outside.
+        S.leaf(at(b, r * 0.98), n, 0.020 * s, 0.024 * s, 'Head', up=unit(at(b, 1.0) - at(b, 0.0)), curl=0.0, beads=False)
+    S.gem(at(0, 0, 0.004), n, 0.013 * s, 0.013 * s, 'Head', EMERALD)
+    S.lathe([(0.0, 0.0), (r * 0.30 * s, 0.0), (r * 0.27 * s, 0.006 * s), (0.0, 0.007 * s)], m, 'Head', axis=n, up=up, seg=20)
+
+
 def earrings(f, style='kundala', gem=RUBY, r=0.017):
     B, S, s = f.body, f.smith, f.body.s
     for sd in (-1, 1):
         e = B.ear[sd]
         lobe = e + np.array([sd * 0.002, -0.010, -0.024]) * s
         S.ball(lobe, 0.0045 * s, 'Head', rings=4, segs=8)
+        since = len(S.pieces)
         if style == 'kundala':       # heavy rings with a stone
             a = np.linspace(0, 2 * np.pi, 21)[:-1]
             c = lobe + np.array([sd * 0.002, 0, -r - 0.003]) * [1, 1, s]
@@ -110,6 +142,7 @@ def earrings(f, style='kundala', gem=RUBY, r=0.017):
             for k in range(9):
                 an = k / 9 * 2 * np.pi
                 S.ball(top + np.array([np.cos(an) * 0.0095, np.sin(an) * 0.0095, -0.0175]) * s, 0.0019 * s, 'Head', PEARL, rings=3, segs=5)
+        f.dangles(since, 'drop', lobe[2] - 0.002 * s)
 
 
 def collar_plate(f, drop, width=0.022, gems=(RUBY, EMERALD), leaves=9, half=0.07, leaf_h=0.03, surf=None, rise=0.0, gap=0.004):
@@ -141,16 +174,71 @@ def collar_plate(f, drop, width=0.022, gems=(RUBY, EMERALD), leaves=9, half=0.07
 def garland(f, drop, r=0.0042, half=0.08, pendant=None, color=GOLD, every=None, alt=None, surf=None, gap=0.004, power=1.3, pend_h=0.045):
     """A long string of beads, with a pendant."""
     S = f.smith
+    since = len(S.pieces)
     P = f.collar(drop, half=half, power=power, surf=surf, gap=gap + r)
     P = np.concatenate([P, P[:1]])
     W = f.body.weights_at(P)
     S.beads(P, r, 'Spine2', color=color, W=W, every=every, alt=alt)
     if pendant is not None:
+        # Square to the chest, not to the crease at the breastbone.
         _, N, _, _ = f.body.surface.nearest(P[:1], 0.5)
-        n = N[0]
+        n = unit(N[0] * [0, 1, 0.5])
         dn = unit(np.array([0, 0, -1.0]) - n * -n[2])
         S.leaf(P[0] + dn * r + n * 0.001, n, pend_h * 0.8, pend_h, 'Spine2', up=dn, gem=pendant, curl=-0.04, W=W[0])
         S.ball(P[0] + dn * (pend_h * 1.08) + n * 0.003, 0.0042, 'Spine2', PEARL, W=W[0])
+    if drop >= 0.12:                 # a long one swings from the collarbones
+        f.dangles(since, 'beads', P[:, 2].min() + 0.6 * (P[:, 2].max() - P[:, 2].min()), k=2)
+
+
+def bloom(f, p, ax, r, color, W, turn=0.0, petals=5):
+    """One flower threaded on a garland: a round of petals, ruffled at the rim."""
+    m = petals * 2
+    a = np.arange(m) / m * 2 * np.pi + turn
+    ruff = np.where(np.arange(m) % 2 == 0, 1.12, 0.80)
+    R = frame_of(ax)
+    V = [[0, 0, 0.42]]
+    for k, h, w in ((0.62, 0.40, 0.3), (1.0, 0.06, 1.0), (0.62, -0.34, 0.3)):
+        q = k * (1 + (ruff - 1) * w)
+        V += [[np.cos(x) * u, np.sin(x) * u, h] for x, u in zip(a, q)]
+    V += [[0, 0, -0.42]]
+    F = [[0, 1 + i, 1 + (i + 1) % m] for i in range(m)]
+    for j in range(2):
+        for i in range(m):
+            s, t = 1 + j * m + i, 1 + j * m + (i + 1) % m
+            F += [[s, s + m, t + m], [s, t + m, t]]
+    F += [[1 + 2 * m + i, len(V) - 1, 1 + 2 * m + (i + 1) % m] for i in range(m)]
+    V = np.array(V) * r @ R + p
+    f.smith.add(V, F, 'Spine2', color, W=np.repeat(np.atleast_2d(W), len(V), 0))
+
+
+def flowers(f, drop, half=0.095, r=0.0125, surf=None):
+    """A long garland: white jasmine, broken by bands of leaf, marigold and rose."""
+    since = len(f.smith.pieces)
+    P = f.collar(drop, half=half, power=1.25, surf=surf, gap=0.004 + r * 0.8, n=96)
+    P = np.concatenate([P, P[:1]])
+    W = f.body.weights_at(P)
+    d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    n = int(d[-1] / (r * 0.92))
+    white, leaf, gold, rose = (petal(c) for c in ('#f4f0e6', '#2f7d2e', '#e9a21c', '#d0447a'))
+    band = [white] * 7 + [leaf, gold, leaf] + [white] * 7 + [leaf, rose, rose, leaf]
+    T = np.gradient(P, axis=0)
+    for i in range(n):
+        x = (i + 0.5) / n * d[-1]
+        at = lambda A: np.array([np.interp(x, d, A[:, k]) for k in range(A.shape[1])])  # noqa: E731,B023
+        c = band[i % len(band)]
+        bloom(f, at(P), unit(at(T)), r * (1.0 if c is white else 0.90), c, at(W), turn=i * 0.9)
+    e = P[0]
+    for k, (c, q) in enumerate(((leaf, 0.9), (rose, 1.35), (rose, 1.15), (white, 0.9))):
+        bloom(f, e + np.array([0, -0.004, -r * (1.0 + 0.95 * k)]), np.array([0, -0.25, -1.0]), r * q, c, W[0], turn=k)
+    f.dangles(since, 'beads', P[:, 2].min() + 0.6 * (P[:, 2].max() - P[:, 2].min()), k=2)
+
+
+def pearls(f, a, b, ts, r=0.0044):
+    """Strings of pearls round a limb."""
+    for side in ('Left', 'Right'):
+        for t in ts:
+            P, _ = f.limb(side + a, side + b, t, n=28, gap=0.002 + r * 0.6)
+            f.smith.beads(np.concatenate([P, P[:1]]), r, side + a, color=PEARL)
 
 
 def armlet(f, t=0.36, width=0.028, gem=RUBY, plate=True, h=0.062):
@@ -234,9 +322,16 @@ def thread(f, r=0.0022, color='#f0e6cc'):
         d = u * np.cos(an) * R * 1.02 + v * np.sin(an) * 0.2
         o = c + d * 1.6
         h = f.body.surface.ray(o, unit(c + u * np.cos(an) * R * 0.9 - o), 1.0)
-        out.append(h[0] + h[1] * (r + 0.001) if h else c + d)
+        out.append(h[0] + h[1] * (r + 0.002) if h else c + d)
     P = np.array(out)
-    P = np.stack([ndimage.gaussian_filter1d(P[:, k], 1.0, mode='wrap') for k in range(3)], 1)
+    # A taut thread spans the hollows: it is smoothed, lifted out of the flesh
+    # wherever that sank it, and smoothed again, on twice as many points.
+    P = np.stack([np.interp(np.arange(120) / 2, np.arange(61), np.append(P[:, k], P[0, k])) for k in range(3)], 1)
+    for _ in range(6):
+        P = np.stack([ndimage.gaussian_filter1d(P[:, k], 1.6, mode='wrap') for k in range(3)], 1)
+        Q, N, _, _ = f.body.surface.nearest(P, 0.5)
+        gap = ((P - Q) * N).sum(1)
+        P = P + N * np.maximum(0, r + 0.0022 - gap)[:, None]
     W = f.body.weights_at(P)
     return P, W, matte(color), r
 
@@ -363,3 +458,14 @@ def tikka(f, gem=RUBY, z=0.060):
         a = k / 8 * 2 * np.pi
         x = np.array([1.0, 0, 0])
         S.ball(P[0] + (x * np.cos(a) + dn * np.sin(a)) * 0.0098 * s + n * 0.001, 0.0018 * s, 'Head', PEARL)
+
+
+def nath(f, r=0.0052):
+    """A small ring in her left nostril, with a pearl and a ruby."""
+    B, S, s = f.body, f.smith, f.body.s
+    tip = min((B.surface.ray(B.h(0.0115, -0.3, z), (0, 1, 0), 0.6) for z in np.linspace(-0.050, -0.038, 9)), key=lambda h: h[0][1])[0]
+    a = np.linspace(0, 2 * np.pi, 15)[:-1]
+    c = tip + np.array([0.0006, 0.0006, -r * 0.92]) * s
+    S.tube(c + np.stack([np.sin(a) * r * 0.55, -np.sin(a) * r * 0.70, np.cos(a) * r], 1) * s, 0.00042 * s, 'Head', seg=4, closed=True)
+    S.ball(c + np.array([0, 0, -r]) * s, 0.0013 * s, 'Head', PEARL, rings=4, segs=6)
+    S.ball(c + np.array([0.0022, -0.0028, -r * 0.7]) * s, 0.0010 * s, 'Head', RUBY, rings=4, segs=6)

@@ -71,7 +71,7 @@ export const CHAPTERS = [
       const help = () => S.angadaHelp();
       g.vanaras = {
         'Aṅgada': g.cast.add('angada', { at: p.clone().add(V(2, 0, -4.5)), yaw: 0.35, name: 'Aṅgada', talk: help }),
-        'Jāmbavān': g.cast.add('jambavan', { at: p.clone().add(V(-2.2, 0, -4.2)), yaw: -0.4, name: 'Jāmbavān', talk: help, clip: 'sit' }),
+        'Jāmbavān': g.cast.add('jambavan', { at: p.clone().add(V(-2.2, 0, -4.2)), yaw: -0.4, name: 'Jāmbavān', talk: help, clip: 'sit', rock: true }),
       };
     },
     update(g, s) {
@@ -161,7 +161,7 @@ export const CHAPTERS = [
           g.target = g.surasa.centre;
           if (g.setEv === 'bounce') g.hud.setStrip('She opens her mouth wider than you can grow. Become small.');
           if (g.setEv === 'through') {
-            g.talk([['', Q.surasa], ['Hanumān', Q.boon.replace(/[“”]/g, '')], ['Surasā', 'Go, best of monkeys, and may you succeed. I only wished to test your strength.']]);
+            g.talk([['', Q.surasa], ['Hanumān', Q.boon.replace(/[“”]/g, '')], ['Surasā', 'Go, best of monkeys, and may you succeed. I only wished to test your strength.', 'warm open']]);
             g.m.sizeTarget = 1;
             g.sizes = [1];
             g.audio.play('bell', 0.8, 1.5);
@@ -557,16 +557,16 @@ export const CHAPTERS = [
           if (s.enter()) {
             s.heard = false;
             g.talk([
-              ['Hanumān', 'What have I done? The whole city is burning. What if Sītā has burned with it?'],
+              ['Hanumān', 'What have I done? The whole city is burning. What if Sītā has burned with it?', 'fear plead'],
               ['The Cāraṇas', Q.charanas.replace(/[“”]/g, '')],
-              ['Hanumān', 'She is safe! The fire could not touch Her, any more than it could burn my tail.'],
+              ['Hanumān', 'She is safe! The fire could not touch Her, any more than it could burn my tail.', 'joy fist'],
             ], {}, () => { s.heard = true; });
           }
           if (s.heard) s.go(4);
           break;
         case 4:
           if (s.enter()) g.goal('Quench your tail in the sea', 'Arista rises on the northern shore.', V(0, 0, -LANKA.islandR - 40), 'Sea');
-          if (g.m.mode === 'swim' && g.m.waterY <= 0.01) {
+          if (g.m.sea && (g.m.mode === 'swim' || g.m.wade > 0.45)) {
             g.tailFire = false;
             g.fx.burst('smoke', g.m.pos, 60, 6, 4, 4, 1);
             g.audio.play('splash', 1);
@@ -740,6 +740,8 @@ export class Story {
     this.aim = fromPrev ? 0 : 0.5;
     g.hud.showCard(`Chapter ${i + 1}`, c.title, c.line);
     g.unlock(i);
+    if (fromPrev) g.audio.sting('win');
+    g.audio.music(i);
   }
 
   update(dt) {

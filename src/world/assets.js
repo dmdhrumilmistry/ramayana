@@ -8,6 +8,8 @@
 import * as THREE from 'three';
 import { loadGLB } from '../player/character.js';
 import TILES from './tiles.json';
+import { loadLand } from './terrain.js';
+import { groundMaps } from '../render/paint.js';
 
 export const assets = { parts: new Map(), nature: new Map(), beasts: new Map(), sheet: null, leaves: null, mats: null };
 
@@ -35,6 +37,34 @@ async function texture(url, srgb, half) {
   return t;
 }
 
+/** A strip of square surfaces, one above another, as a layered texture. */
+async function layers(url, srgb, half) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const img = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const n = half ? img.width >> 1 : img.width, k = Math.round(img.height / img.width);
+  const c = document.createElement('canvas');
+  c.width = n; c.height = n * k;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, n, n * k);
+  const t = new THREE.DataArrayTexture(new Uint8Array(x.getImageData(0, 0, n, n * k).data.buffer), n, n, k);
+  t.format = THREE.RGBAFormat;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = half ? 2 : 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** The worn mountains, needed before the land is built. */
+export async function loadLandFile(base) {
+  const res = await fetch(`${base}world/land.bin`);
+  if (!res.ok) throw new Error(`land.bin: ${res.status}`);
+  loadLand(await res.arrayBuffer());
+}
+
 /** Geometry of every mesh in a GLB by name, its node transform applied. */
 async function meshes(url, into) {
   const gltf = await loadGLB(url);
@@ -58,12 +88,15 @@ async function meshes(url, into) {
 
 export async function loadAssets(base, { half = false } = {}) {
   const u = (f) => `${base}world/${f}`;
-  const [color, normal, surface, lc, ln] = await Promise.all([
+  const [color, normal, surface, lc, ln, gc, gn] = await Promise.all([
     texture(u('sheet_color.webp'), true, half), texture(u('sheet_normal.webp'), false, half), texture(u('sheet_surface.webp'), false, half),
     texture(u('nature_color.webp'), true, half), texture(u('nature_normal.webp'), false, half),
+    layers(u('ground_color.webp'), true, half), half ? null : layers(u('ground_normal.webp'), false, half),
     meshes(u('parts.glb'), assets.parts), meshes(u('nature.glb'), assets.nature), meshes(u('beasts.glb'), assets.beasts),
   ]);
   assets.sheet = { color, normal, surface };
   assets.leaves = { color: lc, normal: ln };
+  groundMaps.color.value = gc;
+  groundMaps.normal.value = gn;
   return assets;
 }

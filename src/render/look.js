@@ -6,8 +6,15 @@ import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../core/math.js';
 
 export const U = {
+  // The solid world as already drawn, for the water to refract and mirror:
+  // colour, and in alpha how far away along the view (render/post.js).
+  uBehind: { value: null },
+  uProj: { value: new THREE.Matrix4() },
+  uMirror: { value: 16 }, // steps a mirrored ray may take; 0 leaves only the sky in the water
   uWhirl: { value: new THREE.Vector3(0, 0, 0) }, // x, z, radius of the hole Siṃhikā opens in the sea
   uTime: { value: 0 },
+  uWake: { value: new THREE.Vector4(0, 0, 1, 0) }, // x, z, size, strength of whoever stands or swims in the water
+  uWakeDir: { value: new THREE.Vector4(0, 1, 0, 0) }, // heading x, z, and how fast (0..1)
   uSunDir: { value: new THREE.Vector3(0.4, 0.3, -0.8).normalize() },
   uKeyDir: { value: new THREE.Vector3(0, 1, 0) }, // the light that casts shadows: sun by day, moon by night
   uMoonDir: { value: new THREE.Vector3(-0.5, 0.55, 0.66).normalize() },
@@ -22,6 +29,8 @@ export const U = {
   uShadowTint: { value: new THREE.Color() },
   uFire: { value: 0 }, // 0..1, how much of Lanka is burning (reddens the sky)
   uPlayer: { value: new THREE.Vector3() },
+  uSoft: { value: 1 }, // 1 where the picture has several samples a pixel for fine edges
+  uHairSun: { value: new THREE.Color(1, 1, 1) }, // the key light, for the shine of hair
   uSeeThrough: { value: 1 }, // 0 in cinematics: foliage stays whole
 };
 
@@ -86,6 +95,7 @@ export function setHour(hour) {
   lighting.keyDir.normalize();
   U.uKeyDir.value.copy(lighting.keyDir);
   lighting.keyColor.setRGB(...sun).multiplyScalar(lerp(1, 0.55, night));
+  U.uHairSun.value.copy(lighting.keyColor).multiplyScalar(0.9);
   lighting.ambient = lerp(a.amb, b.amb, t);
   lighting.hemiSky.setRGB(...top).lerp(new THREE.Color(...hor), 0.5).multiplyScalar(1.4);
   lighting.hemiGround.setRGB(...sh).multiplyScalar(0.8);

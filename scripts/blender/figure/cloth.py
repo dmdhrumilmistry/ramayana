@@ -20,6 +20,8 @@ class Sheet:
     def __init__(self, name, P, closed=False, covers=False, blur=2.0, stride=3, swing=None):
         self.name, self.P, self.closed, self.covers = name, np.asarray(P, float), closed, covers
         self.blur, self.stride, self.swing = blur, stride, swing
+        self.soft = None     # chains it moves in, see soft.py
+        self.follow = None   # the garment it lies on and moves with
         self.W = None        # explicit weights, else taken from the skin below
         self.look = {}
 

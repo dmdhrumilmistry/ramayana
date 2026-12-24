@@ -10,7 +10,7 @@ import { assets, tiles } from './assets.js';
 
 const CHUNK = 180, DETAIL_CHUNK = 90;
 // Pieces small enough to leave out of the far skyline.
-const ORNAMENT = new Set(['jharokha', 'balcony', 'finial', 'chhatri_legs', 'chhatri_top', 'chhatri_top_white', 'post', 'arch', 'merlon', 'corbel', 'gem']);
+const ORNAMENT = new Set(['jharokha', 'balcony', 'finial', 'crownpot', 'chhatri_legs', 'chhatri_top', 'chhatri_top_white', 'post', 'arch', 'merlon', 'corbel', 'gem']);
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
@@ -209,16 +209,63 @@ export class Kit {
   band(tile, tint, x, y, z, w, d, h, out, { topTile = 'marble', under = true } = {}) {
     const W = w + out * 2, D = d + out * 2;
     this.walls(x, y, z, W, h, D, tile, tint, { ao0: 1 });
+    // The front and back run the full width; the sides fit between them.
     const ring = (yy, up, tl) => {
       for (const [ox, oz, ux, uz, vx, vz, n] of [
-        [-W / 2, D / 2, W, 0, 0, -out, W], [W / 2, D / 2, 0, -D, -out, 0, D], [W / 2, -D / 2, -W, 0, 0, out, W], [-W / 2, -D / 2, 0, D, out, 0, D]]) {
+        [-W / 2, D / 2, W, 0, 0, -out, W], [W / 2, d / 2, 0, -d, -out, 0, d], [W / 2, -D / 2, -W, 0, 0, out, W], [-W / 2, -d / 2, 0, d, out, 0, d]]) {
         const k = Math.max(1, Math.round(n / 9));
         if (up) this.sheet(x + ox, yy, z + oz, ux, 0, uz, vx, 0, vz, k, 1, tl, tint);
         else this.sheet(x + ox + vx, yy, z + oz + vz, ux, 0, uz, -vx, 0, -vz, k, 1, tl, tint, 0.55, 0.85);
       }
     };
-    ring(y + h, true, topTile);
+    if (topTile) ring(y + h, true, topTile); // null: a floor laid over it covers the ledge
     if (under) ring(y, false, 'plaster');
+  }
+
+  /**
+   * A length of ring wall about local (0, 0), from angle a0 to a1, its ends cut
+   * on the radius so that one length meets the next edge to edge (straight
+   * blocks laid in a ring overlap, and their tops flicker). `r` is its middle,
+   * `t` its thickness; tiles: { out, inn, top, end, under }.
+   */
+  arc(r, t, a0, a1, y, h, tile, tint = WHITE, { bays = 1, rows = 1, ao0 = 0.85, ao1 = 1, inner = true, solid = null } = {}) {
+    const at = (rr, a, yy, out) => this.world(Math.cos(a) * rr, yy, Math.sin(a) * rr, out);
+    const R1 = r + t / 2, R0 = r - t / 2;
+    // The face of a chord, bay by bay: straight between its two ends.
+    const wall = (rr, from, to, name) => {
+      const x0 = Math.cos(from) * rr, z0 = Math.sin(from) * rr;
+      this.sheet(x0, y, z0, Math.cos(to) * rr - x0, 0, Math.sin(to) * rr - z0, 0, h, 0, bays, rows, name, tint, ao0, ao1);
+    };
+    if (tile.out) wall(R1, a1, a0, tile.out);
+    if (tile.inn && inner) wall(R0, a0, a1, tile.inn);
+    const flat = (yy, name, up, lo, hi, f) => {
+      for (let i = 0; i < bays; i++) {
+        const p = [[lo, i], [lo, i + 1], [hi, i], [hi, i + 1]].map(([rr, j]) => {
+          const k = j / bays;
+          return this.world(rr * (Math.cos(a0) * (1 - k) + Math.cos(a1) * k), yy, rr * (Math.sin(a0) * (1 - k) + Math.sin(a1) * k), new THREE.Vector3());
+        });
+        if (up) this.face(p[3], p[2], p[0], p[1], name, tint, f, f);
+        else this.face(p[2], p[3], p[1], p[0], name, tint, f, f);
+      }
+    };
+    if (tile.top) flat(y + h, tile.top, true, tile.topFrom ?? R0, R1, 1);
+    if (tile.under) flat(y, tile.under, false, tile.topFrom ?? R0, R1, 0.6);
+    if (tile.end) for (const [a, s] of [[a0, 1], [a1, 0]]) {
+      const p = s ? [at(R1, a, y, _a), at(R0, a, y, _b), at(R0, a, y + h, _c), at(R1, a, y + h, _d)] : [at(R0, a, y, _a), at(R1, a, y, _b), at(R1, a, y + h, _c), at(R0, a, y + h, _d)];
+      this.face(...p, tile.end, tint, ao0, ao1);
+    }
+    if (solid) {
+      const am = (a0 + a1) / 2, len = 2 * R1 * Math.sin(Math.abs(a1 - a0) / 2) + 0.1;
+      this.push(Math.cos(am) * r, y + h / 2, Math.sin(am) * r, -am + Math.PI / 2);
+      this.solid(0, 0, 0, len, h, t, solid);
+      this.pop();
+    }
+  }
+
+  /** A cornice along both faces of a ring wall (see `arc`). */
+  arcBand(r, t, a0, a1, y, h, out, tile, tint = WHITE, { bays = 1, top = 'marble', end = null } = {}) {
+    this.arc(r + t / 2 + out / 2, out, a0, a1, y, h, { out: tile, top, under: 'plaster', end }, tint, { bays, ao0: 1 });
+    this.arc(r - t / 2 - out / 2, out, a0, a1, y, h, { inn: tile, top, under: 'plaster', end }, tint, { bays, ao0: 1 });
   }
 
   /** A sloping tiled canopy round a box. */
