@@ -17,7 +17,7 @@
 // a click or the stick and Space pick a choice.
 
 import * as THREE from 'three';
-import { clamp } from '../core/math.js';
+import { headOf, shoot } from './film.js';
 
 const CPS = 55; // letters written per second
 
@@ -48,6 +48,7 @@ export class Dialogue {
     this.overheard = !!opts.overheard; // Hanumān listens unseen: nobody turns to him
     this.stack = [{ list: script, i: 0 }];
     this.npcs = cast;
+    this.shots = 0;
     this.onDone = onDone;
     this.wasLocked = this.g.m.locked;
     this.g.m.locked = true;
@@ -58,7 +59,10 @@ export class Dialogue {
   /** Drop the conversation (a chapter restarted); nothing more runs. */
   cancel() { if (this.stack) this.finish(false); }
 
+  hush() { if (this.spoken && !this.spoken.over) this.g.audio?.voice.stop(); this.spoken = null; this.rest = 0; }
+
   finish(run = true) {
+    this.hush();
     const done = this.onDone;
     this.stack = null;
     this.shot = null;
@@ -108,6 +112,7 @@ export class Dialogue {
     this.shown = 0;
     this.choices = null;
     this.hud.dialogueLine(who, '', false);
+    this.spoken = this.voice(who, text);
     const n = this.npcs[who];
     for (const [name, f] of Object.entries(this.npcs)) {
       if (!f) continue;
@@ -118,10 +123,22 @@ export class Dialogue {
     // The speaker acts it; the others take it in.
     const hero = this.g.hero.char, all = Object.values(this.npcs).filter(Boolean);
     const teller = n ?? (who === 'Hanumān' ? { char: hero } : null);
-    if (teller) teller.char?.act.speak(text, how);
+    if (teller) teller.char?.act.speak(text, how, this.spoken);
     const mood = teller?.char?.act.mood;
     for (const c of [hero, ...all.map((f) => f.char)]) if (c && c !== teller?.char) c.act.listen(mood);
+    this.how = how;
     this.frame(who);
+  }
+
+  /** Say it aloud, and have what comes next ready. */
+  voice(who, text) {
+    const V = this.g.audio?.voice, child = this.g.hero.worn === 'child';
+    if (!V) return null;
+    const soon = [], look = (list, i, n) => { for (const e of list.slice(i, i + n)) { if (Array.isArray(e)) soon.push([e[0], e[1]]); else if (e.text) soon.push([e.who ?? '', e.text]); else if (e.choose) for (const c of e.choose) soon.push(['Hanumān', c.text]); } };
+    const top = this.stack?.[this.stack.length - 1];
+    const h = V.say(who, text, child);
+    if (top) { look(top.list, top.i, 2); V.ahead(soon.slice(0, 6), child); }
+    return h;
   }
 
   choose(i) {
@@ -143,7 +160,8 @@ export class Dialogue {
 
   next() {
     if (this.choices) { this.choose(this.pick); return; }
-    if (this.line && this.shown < this.line.text.length) { this.shown = this.line.text.length; return; }
+    if (this.line && this.shown < this.line.text.length) { this.shown = this.line.text.length; this.hud.dialogueLine(this.line.who, this.line.text, true); return; }
+    this.hush();
     this.advance();
   }
 
@@ -166,14 +184,14 @@ export class Dialogue {
     }
     g.m.heading = Math.atan2(n.pos.x - g.m.pos.x, n.pos.z - g.m.pos.z);
     g.talkingTo = n;
-    g.cam.cinematic = { pos: best, look, rate: 2.2, fov: 40 };
+    g.cam.cinematic = { pos: best, look, rate: 2.2, fov: 36, push: 0.03, blur: 0.9 };
   }
 
   /** Put the camera on whoever is speaking, over the listener's shoulder. */
   frame(who) {
     const g = this.g;
     if (this.shot) return;
-    const npc = Object.values(this.npcs).find((f) => f && !f.masks);
+    const npc = Object.values(this.npcs).find((f) => f);
     if (!npc) return;
     const hero = g.m.pos;
     const other = who && who !== 'Hanumān' && this.npcs[who] ? this.npcs[who] : npc;
@@ -183,7 +201,7 @@ export class Dialogue {
     for (const f of Object.values(this.npcs)) if (f) f.watch = f !== this.npcs[who] && this.npcs[who] ? this.npcs[who] : null;
     // Turn them to each other.
     g.m.heading = Math.atan2(a.x - hero.x, a.z - hero.z);
-    if (!this.overheard) for (const f of Object.values(this.npcs)) if (f && f.behave !== 'flung' && !f.masks && !f.seat && f.behave !== 'ride' && f.behave !== 'down') f.turnTo = Math.atan2(hero.x - f.pos.x, hero.z - f.pos.z);
+    if (!this.overheard) for (const f of Object.values(this.npcs)) if (f && f.behave !== 'flung' && !f.seat && f.behave !== 'ride' && f.behave !== 'down') f.turnTo = Math.atan2(hero.x - f.pos.x, hero.z - f.pos.z);
     if (this.overheard) {
       // Hanumān is hidden: watch the speaker from among the listeners,
       // on the side toward his hiding place.
@@ -198,36 +216,36 @@ export class Dialogue {
       g.cam.cinematic = {
         pos: sp.pos.clone().addScaledVector(toward, 4.2 * sc).addScaledVector(across, 1.6 * sc).add(new THREE.Vector3(0, 1.9 * sc, 0)),
         look: sp.pos.clone().add(new THREE.Vector3(0, 1.45 * sc, 0)),
-        rate: 2.5, fov: 42,
+        rate: 2.5, fov: 36, push: 0.06, blur: 0.9,
       };
       return;
     }
-    const d = new THREE.Vector3(a.x - hero.x, 0, a.z - hero.z);
-    const dist = Math.max(1.5, d.length());
-    d.divideScalar(dist);
-    const side = new THREE.Vector3(-d.z, 0, d.x);
-    const s = Math.max(g.m.size, other.scale ?? 1);
-    const talkerIsHero = !who || who === 'Hanumān' || !this.npcs[who];
-    const from = talkerIsHero ? a : hero;
-    const to = talkerIsHero ? hero : a;
-    const back = talkerIsHero ? d : d.clone().negate();
-    const up = (f) => (f.seat ? f.root.position.y - f.pos.y : 0);
-    const h = talkerIsHero ? 1.45 * g.m.size : 1.55 * (other.scale ?? 1) + (other.seat ? -0.35 + up(other) : 0);
-    // Over Hanumān's left shoulder (the mace rides on his right), or over
-    // the other speaker's right.
-    const sideK = talkerIsHero ? 1.1 : -1.25;
-    g.cam.cinematic = {
-      pos: from.clone().addScaledVector(back, 2.1 * s + dist * 0.15).addScaledVector(side, sideK * s).add(new THREE.Vector3(0, 1.7 * s, 0)),
-      look: to.clone().add(new THREE.Vector3(0, h, 0)),
-      rate: 3, fov: clamp(40 + dist, 40, 55),
-    };
+    const him = { head: headOf(g.hero.char, hero, g.m.size), size: g.m.size }, them = { head: headOf(other.char, a, other.scale ?? 1), size: other.scale ?? 1 };
+    const his = !who || who === 'Hanumān' || !this.npcs[who];
+    const text = this.line?.text ?? '';
+    // The camera stays on one side of the two (the mace rides on his right).
+    g.cam.cinematic = shoot(g, his ? him : them, his ? them : him, { n: this.shots++, how: who ? this.how ?? '' : 'teller', long: text.length > 90, side: his ? 1 : -1 });
+    // Whoever rises, sits or steps as he speaks stays in the picture.
+    const w = his ? { char: g.hero.char, pos: hero, k: g.m.size } : { char: other.char, pos: a, k: other.scale ?? 1 };
+    g.cam.cinematic.follow = { ...w, was: (his ? him : them).head.clone() };
   }
 
   update(dt, I) {
+    const shot = this.active && this.g.cam.cinematic, F = shot?.follow;
+    if (F) {
+      const now = headOf(F.char, F.pos, F.k), k = 1 - Math.exp(-dt * 5);
+      now.sub(F.was).multiplyScalar(k);
+      if (now.lengthSq() > 1e-8) { F.was.add(now); shot.look.add(now); shot.pos.add(now); }
+    }
     if (!this.stack) return;
     if (this.line) {
       const before = Math.floor(this.shown);
-      this.shown = Math.min(this.line.text.length, this.shown + dt * CPS);
+      const v = this.spoken, L = this.line.text.length;
+      // The words appear as they are said, a little ahead of the voice.
+      if (v && !v.lost && this.shown < L) this.shown = v.began === null ? this.shown : v.over ? L : Math.min(L, Math.max(this.shown, ((v.at + 0.25) / v.len) * L * 1.06));
+      else this.shown = Math.min(L, this.shown + dt * CPS);
+      // Said, and a breath after it, the talk goes on by itself.
+      if (v?.over && !v.lost && this.shown >= L) { this.rest = (this.rest ?? 0) + dt; if (this.rest > 0.75) { this.hush(); this.advance(); return; } }
       if (Math.floor(this.shown) !== before) this.hud.dialogueLine(this.line.who, this.line.text.slice(0, Math.floor(this.shown)), this.shown >= this.line.text.length);
     }
     // Once the words are out, the speaker stands easy again.

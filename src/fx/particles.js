@@ -6,11 +6,16 @@ import * as THREE from 'three';
 import { WATER } from '../render/post.js';
 import { U } from '../render/look.js';
 
-const KIND = { flame: 0, ember: 1, smoke: 2, petal: 3, splash: 4, spark: 5, bubble: 6, blood: 7, mist: 8, dust: 9 };
+const KIND = { flame: 0, ember: 1, smoke: 2, petal: 3, splash: 4, spark: 5, bubble: 6, blood: 7, mist: 8, dust: 9, plume: 10 };
+// Smoke is drawn before all else that floats, so that flame and spark show through it.
+const SMOKY = { smoke: 1, plume: 1 };
+
+export const AIR = { uHero: { value: new THREE.Vector3(0, -1e4, 0) }, uWind: { value: new THREE.Vector3(2.4, 0, -6) } };
 
 export class Particles {
-  constructor(max = 6000) {
+  constructor(max = 6000, smoky = null) {
     this.max = max;
+    this.smoky = smoky;
     this.cursor = 0;
     const quad = new THREE.PlaneGeometry(1, 1);
     const g = new THREE.InstancedBufferGeometry();
@@ -28,7 +33,7 @@ export class Particles {
     // Everything starts dead.
     for (let i = 0; i < max; i++) this.aVel.setW(i, -1);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: U.uTime, uNight: U.uNight, uFogColor: U.uFogColor, uFogDensity: U.uFogDensity },
+      uniforms: { uTime: U.uTime, uNight: U.uNight, uFogColor: U.uFogColor, uFogDensity: U.uFogDensity, uBehind: U.uBehind, uSkyHorizon: U.uSkyHorizon, uSkyTop: U.uSkyTop, uSunColor: U.uSunColor, ...AIR },
       transparent: true,
       depthWrite: false,
       blending: THREE.CustomBlending,
@@ -37,8 +42,8 @@ export class Particles {
       blendDst: THREE.OneMinusSrcAlphaFactor,
       vertexShader: /* glsl */ `
         attribute vec4 aPos, aVel, aMisc;
-        uniform float uTime;
-        varying vec2 vUv; varying float vAge; varying float vKind; varying float vSeed; varying float vDist;
+        uniform float uTime; uniform vec3 uHero, uWind;
+        varying float vClear, vSize; varying vec2 vUv; varying float vAge; varying float vKind; varying float vSeed; varying float vDist;
         void main(){
           float age = (uTime - aPos.w) / max(aVel.w, 1e-3);
           vAge = age; vKind = aMisc.y; vSeed = aMisc.z; vUv = uv;
@@ -46,19 +51,29 @@ export class Particles {
           float t = uTime - aPos.w;
           vec3 p = aPos.xyz + aVel.xyz * t;
           float k = aMisc.y;
-          if (k < .5) p.y += t * t * 2.5;             // flame: buoyant
+          if (k > 9.5) { // the smoke of a burning house: up while it is hot, then off on the wind, rolling
+            p.y = aPos.y + aVel.y * (1. - exp(-t * .16)) / .16;
+            p.xz = aPos.xz + aVel.xz * t + uWind.xz * (t * .30 + t * t * .040);
+            p += vec3(sin(t * .5 + aMisc.z * 40.), .5 * sin(t * .37 + aMisc.z * 23.), cos(t * .43 + aMisc.z * 31.)) * t * .42;
+          }
+          else if (k < .5) p.y += t * t * 1.6;        // flame: buoyant
           else if (k < 1.5) p += vec3(sin(t*3.+aMisc.z*9.), 1.2, cos(t*2.6+aMisc.z*7.)) * t * 2.; // ember
           else if (k < 2.5) p.y += t * 3.;            // smoke rises
           else if (k < 3.5) { p.y -= t * 1.6; p.x += sin(t*2.+aMisc.z*20.)*1.5; p.z += cos(t*1.7+aMisc.z*13.)*1.5; } // petal flutter
           else if (k < 4.5 || (k > 6.5 && k < 7.5)) p.y -= 9.8 * t * t * .5;  // splash and blood fall
-          else if (k > 8.5) p = aPos.xyz + aVel.xyz * (1. - exp(-t * 3.2)) / 3.2; // dust: soon spent on the air
-          else if (k > 7.5) p.y -= t * t;
+          else if (k > 8.5 && k < 9.5) p = aPos.xyz + aVel.xyz * (1. - exp(-t * 3.2)) / 3.2; // dust: soon spent on the air
+          else if (k > 7.5 && k < 8.5) p.y -= t * t;
           else if (k > 5.5 && k < 6.5) { p.y += t * .5; p.x += sin(t * 7. + aMisc.z * 30.) * .05 * min(t, 1.); p.z += cos(t * 6. + aMisc.z * 17.) * .05 * min(t, 1.); } // a bubble wavers up
-          float size = aMisc.x * (1. + aMisc.w * age);
-          if (k < .5) size *= 1. - age * .6;
+          float size = aMisc.x * (1. + aMisc.w * (k > 9.5 ? sqrt(age) : age));
+          if (k < .5) size *= 1. - age * .45;
           vec4 mv = viewMatrix * vec4(p, 1.);
-          float rot = aMisc.z * 6.28 + t * (k > 2.5 && k < 3.5 ? 3. : .4);
+          float rot = aMisc.z * 6.28 + t * (k > 2.5 && k < 3.5 ? 3. : k > 9.5 ? .10 * (aMisc.z - .5) : .4);
           vec2 c = position.xy;
+          if (k < .5) { // a tongue stands up, and leans as the wind and its own rise take it
+            vec3 w = mat3(viewMatrix) * (aVel.xyz + vec3(0., 3. + 3.2 * t, 0.));
+            rot = atan(-w.x, max(w.y, .8)) + (aMisc.z - .5) * .5;
+            c = vec2(c.x * .80, (c.y + .22) * 1.65);
+          }
           if ((k > 3.5 && k < 4.5) || (k > 6.5 && k < 7.5)) { // drops drawn out along their flight
             vec2 w = (viewMatrix * vec4(aVel.xyz - vec3(0., 9.8 * t, 0.), 0.)).xy;
             float l = length(w);
@@ -68,36 +83,72 @@ export class Particles {
           c = vec2(c.x * cos(rot) - c.y * sin(rot), c.x * sin(rot) + c.y * cos(rot));
           if (k > 2.5 && k < 3.5) c.y *= .55;
           mv.xy += c * size;
-          vDist = -mv.z;
+          vDist = -mv.z; vSize = size;
+          // Neither fire nor smoke may blind: what is close before the eye, or
+          // hangs between the eye and him, thins away.
+          vClear = 1.;
+          if (k < .5 || (k > 1.5 && k < 2.5) || k > 7.5) {
+            vec3 C = (viewMatrix * vec4(p, 1.)).xyz, Q = (viewMatrix * vec4(uHero, 1.)).xyz;
+            vClear = smoothstep(size * .25 + .4, size * 1.1 + 2.5, length(C));
+            float far = length(Q); vec3 D = Q / max(far, .01);
+            float along = dot(C, D), off = length(C - D * along), wide = size * .55 + 1.4;
+            vClear *= mix(1., smoothstep(wide * .5, wide * 1.5, off), step(far, 60.) * smoothstep(far + size * .5, far - size * .3, along) * .94);
+            if (vClear < .02) { gl_Position = vec4(2., 2., 2., 1.); return; }
+          }
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uNight, uFogDensity; uniform vec3 uFogColor;
-        varying vec2 vUv; varying float vAge; varying float vKind; varying float vSeed; varying float vDist;
+        uniform float uNight, uFogDensity, uTime; uniform vec3 uFogColor, uSkyHorizon, uSkyTop, uSunColor; uniform sampler2D uBehind;
+        varying float vClear, vSize; varying vec2 vUv; varying float vAge; varying float vKind; varying float vSeed; varying float vDist;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
           return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+        float fb(vec2 p){ return n(p) * .55 + n(p * 2.1 + 7.3) * .29 + n(p * 4.3 + 3.1) * .16; }
         void main(){
           vec2 q = vUv * 2. - 1.;
           float r = length(q);
           float k = vKind;
           vec4 c;
+          // Fire and smoke end softly against whatever they touch.
+          float meet = 1.;
+          if (k < .5 || (k > 1.5 && k < 2.5) || k > 7.5) {
+            ivec2 s = textureSize(uBehind, 0);
+            float solid = texelFetch(uBehind, clamp(ivec2(gl_FragCoord.xy * .5), ivec2(0), s - 1), 0).a;
+            meet = solid > 0. ? clamp((solid - vDist) / max(vSize * .28, .12), 0., 1.) : 1.;
+            if (meet <= 0.) discard;
+          }
           if (k < .5) {
-            // Painted flame tongue: a teardrop with a hot core, broken edge.
-            vec2 p = q; p.y += .3;
-            float shape = 1. - smoothstep(.0, 1., length(vec2(p.x * (1.3 + p.y * .8), p.y * .8)));
-            shape *= .6 + .7 * n(q * 3. + vSeed * 20. + vAge * 4.);
-            float a = smoothstep(.15, .5, shape) * (1. - vAge);
-            vec3 col = mix(vec3(3.5, .9, .15), vec3(4., 2.6, .8), smoothstep(.4, .9, shape));
-            col = mix(col, vec3(1.2, .15, .05), vAge);
-            c = vec4(col * a, a * .65);
+            // A tongue of flame: broad at the foot, drawn to a point, its edge
+            // eaten by the air that streams up past it; hottest low and within.
+            float y = vUv.y, up = uTime * 1.7 + vSeed * 40.;
+            float sway = (fb(vec2(q.x * 1.3 + vSeed * 17., y * 2.2 - up)) - .5) * (.25 + y * 1.25);
+            float half_ = .78 * pow(max(1. - y, 0.), .72) * smoothstep(-.02, .10, y);
+            float body = 1. - abs(q.x + sway) / max(half_, .02);
+            float eaten = fb(vec2(q.x * 2.6 + vSeed * 9., y * 3.4 - up * 1.35));
+            float d = body + (eaten - .55) * (.7 + 1.5 * y) - vAge * vAge * .9;
+            float a = smoothstep(.0, .42, d) * smoothstep(0., .10, vAge) * (1. - smoothstep(.62, 1., vAge));
+            float heat = clamp(d * 1.0 + .22 - y * .6 - vAge * .5, 0., 1.);
+            vec3 col = mix(vec3(.45, .045, .006), vec3(1.75, .36, .030), smoothstep(.0, .45, heat));
+            col = mix(col, vec3(2.6, 1.22, .24), smoothstep(.45, 1., heat));
+            // Flame laid on flame grows no brighter than flame.
+            c = vec4(col * a, a * .86) * meet * vClear;
           } else if (k < 1.5) {
             float a = smoothstep(1., .0, r) * (1. - vAge);
             c = vec4(vec3(4., 1.6, .3) * a, 0.);
-          } else if (k < 2.5) {
-            float a = smoothstep(1., .2, r) * (.6 + .4 * n(q * 2.5 + vSeed * 10.)) * sin(vAge * 3.14159) * .55;
-            vec3 col = mix(vec3(.08, .06, .07), vec3(.3, .14, .08), (1. - vAge) * .6);
-            c = vec4(col * a, a);
+          } else if (k < 2.5 || k > 9.5) {
+            bool plume = k > 9.5;
+            // Rolling smoke: lobes on lobes, lit from the sky above and, near
+            // its source, by the fire below.
+            vec2 w = q * (plume ? 1.15 : 1.5) + vSeed * vec2(37., 19.);
+            float t = uTime * (plume ? .10 : .3);
+            float f1 = fb(w + t), f2 = fb(w * 1.9 + vec2(f1 * 1.6, -t * 1.4));
+            float dens = smoothstep(1., .25, r + (f1 - .5) * .95 + (f2 - .5) * .45);
+            float a = dens * (plume ? smoothstep(0., .07, vAge) * pow(1. - vAge, 1.15) * .80 : sin(vAge * 3.14159) * .5);
+            vec3 N = normalize(vec3(q * .8 + (vec2(f2, f1) - .5) * 2.2, .75));
+            vec3 sky = mix(uFogColor, uSkyHorizon, .5) * .55 + uSkyTop * max(N.y, 0.) * .7 + uSunColor * .05 * max(N.x * .5 + N.y * .6, 0.);
+            vec3 col = (plume ? mix(vec3(.10, .085, .08), vec3(.30, .28, .28), smoothstep(.1, .8, vAge)) : vec3(.42, .38, .35)) * (.55 + .75 * f2) * (sky + .05);
+            if (plume) col += vec3(1.25, .36, .06) * exp(-vAge * 9.) * (.25 + .75 * max(-N.y * .8 + .3, 0.)) * (.4 + .9 * f1);
+            c = vec4(col * a, a) * meet * vClear;
           } else if (k < 3.5) {
             float a = smoothstep(1., .7, r) * (1. - smoothstep(.8, 1., vAge));
             vec3 col = mix(vec3(1., .35, .3), vec3(1., .8, .9), vSeed);
@@ -135,9 +186,13 @@ export class Particles {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
     this.mesh.layers.set(WATER);
+    if (smoky) { this.mesh.renderOrder = 4; return; }
+    this.smoke = new Particles(Math.round(max / 4), true);
+    this.mesh.add(this.smoke.mesh);
   }
 
   spawn(kind, x, y, z, vx, vy, vz, life, size, grow = 0) {
+    if (this.smoke && SMOKY[kind]) return this.smoke.spawn(kind, x, y, z, vx, vy, vz, life, size, grow);
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.max;
     this.aPos.setXYZW(i, x, y, z, U.uTime.value);
@@ -158,6 +213,7 @@ export class Particles {
   }
 
   update() {
+    this.smoke?.update();
     if (!this.dirty) return;
     for (const a of [this.aPos, this.aVel, this.aMisc]) {
       a.clearUpdateRanges();

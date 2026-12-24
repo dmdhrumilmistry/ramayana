@@ -64,6 +64,8 @@ export class Motor {
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
     this.heading = 0; // facing yaw
+    this.scaling = false; // on all fours up rock too steep to stand on
+    this.reached = 0;  // how far he has gone hand over hand
     this.mode = 'ground';
     this.age = 0; // time in mode
     this.size = 1; // 0.4 cat-sized, 1 normal, up to 4 colossal
@@ -237,11 +239,18 @@ export class Motor {
     }
 
     this.integrate(dt, I);
+    if (this.mode === 'fly' && this.touchingWall) this.crash();
     this.speed = this.vel.length();
+    if (this.mode !== 'ground') this.scaling = false;
+    if (this.scaling || this.mode === 'climb') this.reached += (Math.hypot(this.vel.x, this.vel.z) > 0.3 || Math.abs(this.vel.y) > 1.3 ? this.speed : 0) * dt / this.size;
     // Facing follows horizontal travel.
     const hs = Math.hypot(this.vel.x, this.vel.z);
     if (this.mode === 'climb' && this.wall) {
       this.heading = Math.atan2(-this.wall.nx, -this.wall.nz);
+    } else if (this.scaling && this.mode === 'ground') {
+      // His face is to the rock, whichever way he moves on it.
+      const d = Math.atan2(-this.groundNormal.x, -this.groundNormal.z) - this.heading;
+      this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 7);
     } else if (this.blow && this.foe && !this.slam) {
       const d = Math.atan2(this.foe.x - this.pos.x, this.foe.z - this.pos.z) - this.heading;
       if (this.blow.t < this.blow.len * 0.4) this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 18);
@@ -264,6 +273,15 @@ export class Motor {
     const b = this.blow;
     if (b) {
       b.t += dt;
+      if (b.stop) b.stop.age += dt;
+      // He steps in, or gives room, through the wind-up, so that the head of
+      // the mace and not its haft, nor the empty air, meets them.
+      const F = this.foe, left = b.len * 0.42 - b.t;
+      if (F && !this.slam && this.mode === 'ground' && left > -0.05 && !b.hit.size) {
+        const dx = F.x - this.pos.x, dz = F.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
+        const v = clamp((d - 1.2 * this.size - 0.55 * F.r) / Math.max(left, 0.05), -3, 13 * Math.sqrt(this.size));
+        this.vel.x = (dx / d) * v; this.vel.z = (dz / d) * v;
+      }
       if (b.t >= b.len) { this.blow = null; this.chainT = 0.45; }
     }
     const free = this.mode === 'ground' || this.mode === 'air';
@@ -281,12 +299,6 @@ export class Motor {
         const B = CHAIN[this.chain];
         this.blow = { kind: B.kind, t: 0, len: B.len, hit: new Set() };
         this.emit('strike', this.chain === 2 ? 1 : 0.6);
-        if (this.foe && this.mode === 'ground') {
-          // He steps in, or gives room, so that the head of the mace meets them.
-          const dx = this.foe.x - this.pos.x, dz = this.foe.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
-          const v = clamp((d - 1.35 * this.size - this.foe.r) * 5.5, -2, 11);
-          this.vel.x = (dx / d) * v; this.vel.z = (dz / d) * v;
-        }
       }
     }
     this.strike = this.blow ? 1 : 0;
@@ -319,6 +331,17 @@ export class Motor {
     if (W.len > 0.05 && gh > 0.05) {
       const uphill = clamp(-(gn.x * W.x + gn.z * W.z) / (gh * W.len), 0, 1);
       top *= 1 - uphill * 0.7 * (1 - smoothstep(0.5, 0.85, gn.y));
+    }
+    // Past about fifty degrees no one stands: he goes down on the rock and
+    // scales it, unless he is running or sliding down it.
+    const down = (this.vel.x * gn.x + this.vel.z * gn.z) / Math.max(gh, 1e-3), hold = this.groundTag === 'earth' && this.grounded && this.wade <= 0;
+    this.scaling = hold && gn.y < (this.scaling ? 0.77 : 0.70) && !(sprint && W.x * gn.x + W.z * gn.z > 0.3 * gh) && down < 5.2 * sz && !this.blow;
+    if (this.scaling) top = Math.min((sprint ? 7.5 : walk ? 2 : 4.4) * sz, (walk ? 2.6 : 9) * sz);
+    else if (hold && gn.y < 0.76 && down > 3 * sz) {
+      // Too fast to catch hold: the slope takes him.
+      const pull = G * 0.55 * (1 - gn.y) * smoothstep(0.76, 0.62, gn.y) * dt / gh;
+      if (down < 24 * sz) { this.vel.x += gn.x * pull; this.vel.z += gn.z * pull; }
+      top = Math.max(top, down);
     }
     // Water holds back the legs: knee-deep he slows, waist-deep he wades.
     top *= 1 - 0.68 * smoothstep(0.08, 0.6, this.wade);
@@ -706,19 +729,97 @@ export class Motor {
       if (cost < bestCost) { bestCost = cost; best = r; }
     }
     const pace = clamp(Math.max(this.speed, 40) + 8, 48, 78);
-    if (best) {
-      // Aim for the near edge of the roof, a little inside.
-      const to = new THREE.Vector3(best.x, best.y + 0.2, best.z);
-      const dir = _a.set(to.x - this.pos.x, 0, to.z - this.pos.z);
-      const hd = dir.length();
-      const inset = Math.min(hd * 0.5, Math.min(best.w, best.d) * 0.3);
-      to.x -= (dir.x / hd) * inset * 0.5; to.z -= (dir.z / hd) * inset * 0.5;
+    const to = best && this.standOn(best);
+    if (to) {
       this.zip = { to, pace, arrived: false, t: 0, press: -1, roof: best };
     } else {
       this.zip = { to: null, pace: clamp(Math.max(36, this.speed) + 6, 0, 66), dir: new THREE.Vector3(hx, 0.12, hz).normalize(), t: 0 };
     }
     this.setMode('zip');
     this.emit('zip');
+  }
+
+  /** Shut in somewhere with no way out: he breaks out through the top. */
+  freeUp() {
+    this.enclosed = this.held = this.jam = 0;
+    const o = this.pos.clone();
+    // First whatever floor lies close by; failing that, up through the roof.
+    for (const [above, far, step] of [[1.2 * this.size, 7, 0.7], [5, 8, 1], [14, 12, 1.5], [60, 40, 1.5]]) for (let r = 0; r < far; r += step) for (let i = 0; i < (r ? 10 : 1); i++) {
+      const a = i * 0.628 + r, x = o.x + Math.cos(a) * r, z = o.z + Math.sin(a) * r;
+      _n.set(x, this.groundAt(x, z, o.y + above) + 0.06, z);
+      if (above < 20 && _n.y < o.y - 22) continue;
+      if (!this.fits(_n)) continue;
+      this.pos.copy(_n);
+      this.vel.set(0, 9 * Math.sqrt(this.size), 0);
+      this.setMode('air');
+      this.emit('burst');
+      return;
+    }
+  }
+
+  /** Room to be of that size, here or a step to the side? */
+  roomFor(size) {
+    if (size <= this.size) return true;
+    for (const out of [0, 0.45, 1.1, 1.9]) for (let i = 0; i < (out ? 8 : 1); i++) {
+      const a = i * 0.785, r = out * size, x = this.pos.x + Math.cos(a) * r, z = this.pos.z + Math.sin(a) * r;
+      const y = r ? this.groundAt(x, z, this.pos.y + 0.5 * size) : this.pos.y;
+      if (Math.abs(y - this.pos.y) > 1.6 * size) continue;
+      _n.set(x, y + 0.06, z);
+      if (!this.fits(_n, size)) continue;
+      // (From under an eave he steps out as he grows.)
+      if (out > 0.5) this.pos.copy(_n);
+      return true;
+    }
+    return false;
+  }
+
+  /** Is p shut in under a hollow dome or vault, with no way out on any side? */
+  shut(p, size = this.size) {
+    const C = this.collider, h = 1.95 * size;
+    if (C.within(p.x, p.y + h / 2, p.z)) return true;
+    // (A dome's foot may be a ring, open to such a look: see also higher up.
+    // Under a pavilion's dome there is a way out between the pillars.)
+    let over = null;
+    for (const up of [1.3 * h, 2.2 * h, 2.6, 4, 6]) if ((over = C.within(p.x, p.y + up, p.z))) break;
+    if (!over || Math.max(over.hx, over.hz) > 14) return false; // (a storey of a house is no trap: it has doors)
+    const span = Math.hypot(over.hx, over.hz) + 0.5;
+    for (let i = 0; i < 12; i++) if (!C.raycast(p.x, p.y + h / 2, p.z, Math.cos(i * 0.5236), 0, Math.sin(i * 0.5236), span)) return false;
+    return true;
+  }
+
+  /** Is there room for him to stand at p? */
+  fits(p, size = this.size) {
+    const r = 0.42 * size, h = 1.95 * size;
+    // (His feet may touch what he stands on.)
+    for (const off of [r + 0.12 * size, h / 2, h - r]) {
+      _d.set(p.x, p.y + off, p.z);
+      this.collider.resolveSphere(_d, r * 0.92, this._fit ??= []);
+      if (Math.hypot(_d.x - p.x, _d.y - p.y - off, _d.z - p.z) > 0.12 * size) return false;
+    }
+    return !this.shut(p, size);
+  }
+
+  /** Where on a roof he can come down: on its floor near this side of it, clear
+   * of domes, vaults and rails, and open to him from where he is. */
+  standOn(r) {
+    const dx = this.pos.x - r.x, dz = this.pos.z - r.z, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+    let lx = dx * c - dz * s, lz = dx * s + dz * c;
+    const k = Math.max(Math.abs(lx) / (r.w / 2), Math.abs(lz) / (r.d / 2), 1);
+    lx /= k; lz /= k; // where the straight way to its middle crosses its edge
+    let best = null, bc = 1e9;
+    for (const inset of [0.94, 0.86, 0.74, 0.5, 0.2]) for (const turn of [0, 0.35, -0.35, 0.8, -0.8]) {
+      const a = Math.cos(turn), b = Math.sin(turn);
+      const px = clamp((lx * a - lz * b) * inset, -r.w / 2 + 0.7, r.w / 2 - 0.7), pz = clamp((lx * b + lz * a) * inset, -r.d / 2 + 0.7, r.d / 2 - 0.7);
+      const x = r.x + px * c + pz * s, z = r.z - px * s + pz * c, y = this.groundAt(x, z, (r.peak ?? r.y + 12) + 4);
+      const cost = Math.abs(y - r.y) * 0.8 + Math.abs(turn) * 4 + (0.94 - inset) * 6;
+      if (cost > bc || y < r.y - 1.5) continue;
+      _n.set(x, y + 0.06, z);
+      if (!this.fits(_n)) continue;
+      const ox = this.pos.x, oy = this.pos.y + this.height * 0.6, oz = this.pos.z, ex = x - ox, ey = y + this.height * 0.9 - oy, ez = z - oz, L = Math.hypot(ex, ey, ez);
+      if (this.collider.raycast(ox, oy, oz, ex / L, ey / L, ez / L, L - 0.3)) continue;
+      bc = cost; best = _n.clone();
+    }
+    return best;
   }
 
   stepZip(dt, I) {
@@ -741,7 +842,9 @@ export class Motor {
       _a.normalize().multiplyScalar(z.pace);
       this.vel.lerp(_a, 1 - Math.exp(-20 * dt));
       if (I.pressed.jump) z.press = z.t;
-      if (d < Math.max(2, z.pace * dt * 1.5) || z.t > 2.2) {
+      // Something has come between: he falls from there.
+      if (z.t > 2.2 || (z.t > 0.25 && this.touchingWall && d > 3)) { this.setMode('air'); this.airTime = 0; this.vel.multiplyScalar(0.3); return; }
+      if (d < Math.max(2, z.pace * dt * 1.5)) {
         z.arrived = true;
         z.arriveT = z.t;
         this.pos.copy(z.to);
@@ -998,65 +1101,85 @@ export class Motor {
     this.dropLine();
     this.setMode('fly');
     this.flying = true;
-    const sp = Math.max(this.speed, 55);
+    // He springs off with what he has, and the wind does the rest.
+    const sp = Math.max(this.speed, 32);
     this.vel.set(dir.x * sp, 24, dir.z * sp);
+    this.bank = 0; this.rise = 0; this.lift = 1;
     this.emit('flight');
   }
 
+  /**
+   * Flight. His own strength drives him forward and the air holds him back;
+   * going fast it bears him up, going slow it does not, and he sinks. He turns
+   * by leaning into the turn, so that a turn begins and ends smoothly and is
+   * wider the faster he goes. A climb costs speed and a dive earns it.
+   * The view is the rudder; the stick leans, drives on and holds back.
+   */
   stepFly(dt, I) {
-    // Steer toward the view: the camera is the rudder. Pitch is measured from
-    // the chase camera's resting tilt, so leaving the view alone flies level
-    // rather than in a slow dive.
-    const pitch = clamp(I.camPitch - FLY_LEVEL, -1, 1);
-    const yaw = I.camYaw;
-    const dx = -Math.sin(yaw) * Math.cos(pitch * 0.9), dy = -Math.sin(pitch * 0.9), dz = -Math.cos(yaw) * Math.cos(pitch * 0.9);
-    const want = _a.set(dx, dy, dz).normalize();
-    const W = I.wish;
-    if (W.len > 0.1) {
-      // The stick banks the flight sideways relative to the view.
-      _b.set(W.x, 0, W.z);
-      want.addScaledVector(_b, 0.35).normalize();
+    const v = this.vel, sp = Math.max(v.length(), 0.1), hs = Math.hypot(v.x, v.z);
+    const S = clamp(I.move.x, -1, 1), F = clamp(I.move.y, -1, 1), dive = !!I.held.dive;
+    const brake = !dive && F < -0.35 && !(this.shadowGrabbed > 0) ? -F : 0;
+    this.braking = brake;
+    let course = hs > 1 ? Math.atan2(v.x, v.z) : this.heading, climb = Math.asin(clamp(v.y / sp, -1, 1));
+    // Level flight is the chase camera's resting tilt: a view left alone
+    // flies level, and does not sink slowly.
+    let want = -clamp(I.camPitch - FLY_LEVEL, -1, 1) * 0.95;
+    if (I.held.jump && this.age > 0.6) want = Math.max(want, 0.62);
+    if (dive) want = Math.min(want, -0.72);
+    // He sees the ground before him, and rises over hills, sea and roofs
+    // unless he means to come down.
+    if (!dive && !brake && want > -0.45) {
+      const look = clamp(sp * 0.9, 20, 90), kx = v.x / sp, kz = v.z / sp;
+      const ax = this.pos.x + kx * look, az = this.pos.z + kz * look;
+      const floor = Math.max(this.groundAt(ax, az, this.pos.y + 40), this.groundAt(this.pos.x + kx * look * 0.5, this.pos.z + kz * look * 0.5, this.pos.y + 20), this.groundAt(this.pos.x, this.pos.z, this.pos.y + 1), this.waterAt(ax, az), this.waterAt(this.pos.x, this.pos.z));
+      const clear = this.pos.y + (v.y / sp) * look - floor, safe = 14 * Math.max(1, this.size);
+      if (clear < safe) want = Math.max(want, lerp(0.05, 0.75, clamp((safe - clear) / safe, 0, 1)));
     }
-    // Dive: stoop toward the ground, to come down (or to pass under).
-    if (I.held.dive) { want.y = Math.min(want.y, -0.55); want.normalize(); }
-    const sp = this.vel.length() || 1;
-    const dir = _c.copy(this.vel).divideScalar(sp);
-    // Terrain sense: look ahead along the path and pull up over hills, the
-    // sea and rooftops, unless he is heading down on purpose (dive, or a
-    // steep look down) to land.
-    if (!I.held.dive && dy > -0.45) {
-      const look = clamp(sp * 0.9, 20, 90);
-      const ax = this.pos.x + dir.x * look, az = this.pos.z + dir.z * look;
-      const floor = Math.max(
-        this.groundAt(ax, az, this.pos.y + 40), this.groundAt(this.pos.x, this.pos.z, this.pos.y + 1),
-        this.waterAt(ax, az), this.waterAt(this.pos.x, this.pos.z),
-      );
-      const clear = this.pos.y + dir.y * look - floor;
-      const safe = 14 * Math.max(1, this.size);
-      if (clear < safe) {
-        const lift = clamp((safe - clear) / safe, 0, 1);
-        want.y = Math.max(want.y, lerp(0.05, 0.6, lift));
-        want.normalize();
-      }
+    // Lean, and the lean brings him round.
+    const err = Math.atan2(Math.sin(I.camYaw + Math.PI - S * 0.6 - course), Math.cos(I.camYaw + Math.PI - S * 0.6 - course));
+    this.bank = damp(this.bank ?? 0, clamp(err * 1.9, -1.15, 1.15) * (1 - 0.6 * brake), 4.4, dt);
+    course += (Math.tan(this.bank) * 31 / Math.max(sp, 24)) * dt;
+    this.rise = damp(this.rise ?? 0, clamp((want - climb) * 2.4, -1.25, 1.25), 6, dt);
+    climb = clamp(climb + this.rise * dt, -1.25, 1.2);
+    // Drive against drag, and his weight along the path.
+    this.flightBoost = damp(this.flightBoost, I.held.sprint && !brake ? 1 : 0, 3, dt);
+    const off = 1 + 0.8 * (1 - smoothstep(0.6, 1.8, this.age)); // the push of the leap itself
+    const drive = brake ? 0 : (21 + 1.5 * F + 31 * this.flightBoost) * off;
+    const drag = 0.0055 * (dive ? 0.72 : 1) * (1 + 4.5 * brake) * (1 + 0.25 * Math.abs(this.bank)) * sp * sp + 9 * brake;
+    const ns = Math.max(0, sp + (drive - drag - 13 * Math.sin(climb)) * dt);
+    v.set(Math.sin(course) * Math.cos(climb), Math.sin(climb), Math.cos(course) * Math.cos(climb)).multiplyScalar(ns);
+    // Too slow for the air to carry him, he comes down; holding back, he lets
+    // himself down feet first.
+    this.lift = smoothstep(9, 27, ns);
+    if (this.lift < 1) {
+      v.y -= G * 0.8 * (1 - this.lift) * dt;
+      if (brake) v.y = Math.max(v.y, -9 * Math.sqrt(this.size));
     }
-    const turn = Math.min(1, dt * 1.6);
-    dir.lerp(want, turn).normalize();
-    const boost = I.held.sprint ? 1 : 0;
-    this.flightBoost = damp(this.flightBoost, boost, 3, dt);
-    let target = 62 + 34 * this.flightBoost;
-    if (I.held.dive) target += 25;
-    // Climbing costs speed, diving earns it.
-    target -= dir.y * 18;
-    const ns = damp(sp, target, 1.2, dt);
-    this.vel.copy(dir).multiplyScalar(ns);
-    if (this.shadowGrabbed > 0) this.vel.multiplyScalar(1 - Math.min(0.9, this.shadowGrabbed) * dt * 3);
-    // Leaving flight: the swing button lets go of the wind.
+    if (this.shadowGrabbed > 0) v.multiplyScalar(1 - Math.min(0.9, this.shadowGrabbed) * dt * 3);
+    this.bump = { x: v.x, y: v.y, z: v.z };
+    // The swing button lets go of the wind.
     if (I.pressed.swing) { this.flying = false; this.setMode('air'); this.airTime = 0; }
+  }
+
+  /** Flown into something: he is thrown back off it and falls. */
+  crash() {
+    const b = this.bump, v = this.vel;
+    this.bump = null;
+    if (!b || this.shadowGrabbed > 0) return;
+    const dx = b.x - v.x, dy = b.y - v.y, dz = b.z - v.z, lost = Math.hypot(dx, dy, dz);
+    if (lost < 20 || this.age < 0.5) return;
+    v.x -= dx * 0.22; v.y -= dy * 0.22; v.z -= dz * 0.22;
+    v.multiplyScalar(0.55);
+    this.flying = false;
+    this.setMode('air');
+    this.airTime = 0;
+    this.stun = 0.45;
+    this.emit('crash', clamp(lost / 60, 0.3, 1));
   }
 
   // ---------------- integration and collision ----------------
   integrate(dt, I) {
-    const v = this.vel;
+    const v = this.vel, fromX = this.pos.x, fromY = this.pos.y, fromZ = this.pos.z;
     const steps = Math.min(8, Math.ceil((v.length() * dt) / (this.radius * 0.9)) || 1);
     const h = dt / steps;
     const r = this.radius;
@@ -1111,6 +1234,20 @@ export class Motor {
           }
         }
       }
+      // And his middle, against thin things that pass between the two: only
+      // ever pushed aside by them.
+      if (this.mode !== 'climb') {
+        const off = this.height / 2;
+        _a.set(this.pos.x, this.pos.y + off, this.pos.z);
+        const cs = this.collider.resolveSphere(_a, r * 0.9, this.contacts);
+        for (const c of cs) {
+          if (Math.abs(c.ny) > 0.9) continue;
+          const l = Math.hypot(c.nx, c.nz), nx = c.nx / l, nz = c.nz / l, vn = v.x * nx + v.z * nz;
+          this.pos.x += nx * c.depth; this.pos.z += nz * c.depth;
+          if (vn < 0) { v.x -= nx * vn; v.z -= nz * vn; }
+          wallHit ??= { nx, nz, vn: Math.max(0, -vn), box: c.box };
+        }
+      }
       // Terrain.
       const th = heightAt(this.pos.x, this.pos.z);
       if (this.pos.y < th) {
@@ -1130,6 +1267,26 @@ export class Motor {
         this.groundBox = null;
       }
     }
+    // Domes and vaults are shells: whatever would put him through one, he
+    // stays on the side he was.
+    const mid = this.height / 2;
+    if (this.mode !== 'locked' && this.collider.within(this.pos.x, this.pos.y + mid, this.pos.z)) {
+      if (!this.collider.within(fromX, fromY + mid, fromZ)) {
+        const ox = fromX - this.pos.x, oy = fromY - this.pos.y, oz = fromZ - this.pos.z, L = Math.hypot(ox, oy, oz) || 1;
+        this.pos.set(fromX, fromY, fromZ);
+        const into = Math.min(0, (v.x * ox + v.y * oy + v.z * oz) / L);
+        v.x -= (ox / L) * into; v.y -= (oy / L) * into; v.z -= (oz / L) * into;
+        if (this.mode === 'zip') { this.setMode('air'); this.airTime = 0; }
+        this.enclosed = 0;
+        // (On his feet that is only a wall he is pushing at.)
+        if ((this.held = (this.held ?? 0) + 1) > 40 && this.mode === 'air') this.freeUp();
+      } else if ((this.enclosed = (this.enclosed ?? 0) + dt) > 0.35) this.freeUp();
+    } else { this.enclosed = 0; this.held = Math.max(0, (this.held ?? 0) - 0.5); }
+    // Shut in under a dome by whatever road, he must not have to stay.
+    if ((this.look = (this.look ?? 0) - dt) < 0) { this.look = 0.7; if ((this.mode === 'ground' || this.mode === 'air') && this.shut(this.pos) && (this.shutFor = (this.shutFor ?? 0) + 1) > 1) { this.shutFor = 0; this.freeUp(); } }
+    // Nobody hangs still in the air: he is caught between things.
+    this.jam = this.mode === 'air' && !this.locked && Math.abs(this.pos.y - fromY) + Math.abs(this.pos.x - fromX) + Math.abs(this.pos.z - fromZ) < 0.004 * this.size ? (this.jam ?? 0) + dt : 0;
+    if (this.jam > 0.5) this.freeUp();
     // Running downhill, or over a crease in the ground, the slope can fall
     // away faster than the light press holds him to it. On foot, follow the
     // ground down a small gap instead of hopping into the air; a real ledge
@@ -1154,8 +1311,19 @@ export class Motor {
     // leave less than his height): lift him out on top rather than leave him
     // stuck.
     this.pinned = ground && ceiling && (this.mode === 'ground' || this.mode === 'air') ? (this.pinned || 0) + dt : 0;
-    if (this.pinned > 0.5) {
-      this.pos.y = this.groundAt(this.pos.x, this.pos.z, this.pos.y + this.height + 8) + 0.05;
+    if (this.pinned > 0.25) {
+      // Under a bulge or an eave he has only to be put back out from beneath
+      // it; between two blocks, the way is up.
+      let to = null;
+      for (let r = 0.3; r < 2.2 && !to; r += 0.3) for (let i = 0; i < 12; i++) {
+        const a = i * 0.5236, x = this.pos.x + Math.cos(a) * r * Math.max(0.5, this.size), z = this.pos.z + Math.sin(a) * r * Math.max(0.5, this.size);
+        const y = this.groundAt(x, z, this.pos.y + 0.6 * this.size);
+        if (y < this.pos.y - 3) continue;
+        _n.set(x, y + 0.06, z);
+        if (this.fits(_n)) { to = _a.copy(_n); break; }
+      }
+      if (!to) { _n.set(this.pos.x, this.groundAt(this.pos.x, this.pos.z, this.pos.y + this.height + 8) + 0.05, this.pos.z); if (!this.shut(_n)) to = _a.copy(_n); }
+      if (to) this.pos.copy(to); else this.freeUp();
       v.set(0, 0, 0);
       this.pinned = 0;
       this.setMode('air');
@@ -1209,7 +1377,9 @@ export class Motor {
       const hv = Math.hypot(this.vel.x, this.vel.z) + wallHit.vn;
       const rise = (wallHit.box.cy + wallHit.box.hy) - this.pos.y;
       const tall = rise > 2.5 * Math.max(1, this.size);
-      if (into > 0.5 && !tall && rise > 0.6 * this.size && (this.mode === 'air' ? this.vel.y > -14 : hv > 1.5)) {
+      // No hopping up where there is something close overhead.
+      const head = () => !ceiling && !this.collider.raycast(this.pos.x, this.pos.y + this.height * 0.8, this.pos.z, 0, 1, 0, rise + this.height * 0.3);
+      if (into > 0.5 && !tall && rise > 0.6 * this.size && (this.mode === 'air' ? this.vel.y > -14 : hv > 1.5) && head()) {
         // Vault: a low wall or a ledge within reach is hopped onto in one
         // bound, rather than slid against or climbed.
         const fwd = Math.max(4.5, Math.min(9, hv * 0.7));

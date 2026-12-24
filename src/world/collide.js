@@ -131,6 +131,30 @@ export class Collider {
     return contacts;
   }
 
+  /**
+   * The solid thing a point is inside of, or null. A carved piece is a shell:
+   * within it, whichever way one looks one sees the back of its faces.
+   */
+  within(x, y, z) {
+    for (const b of this.near(x, z, 0.5, this._in || (this._in = []))) {
+      if (b.tree || b.tag === 'canopy' || Math.abs(y - b.cy) > b.hy) continue;
+      const mesh = b.shape === MESH, dx = x - (mesh ? b.x : b.cx), dz = z - (mesh ? b.z : b.cz), lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c;
+      if (mesh) {
+        const ex = x - b.cx, ez = z - b.cz;
+        if (Math.abs(ex * b.c - ez * b.s) > b.hx || Math.abs(ex * b.s + ez * b.c) > b.hz) continue;
+        let behind = 0;
+        for (let i = 0; i < 6; i++) {
+          const s = i & 1 ? 1 : -1, a = i >> 1, h = cast(b.solid, lx, y - b.y, lz, a === 0 ? s : 0.01, a === 1 ? s : 0.013, a === 2 ? s : 0.017, 80, b.sx, b.sy, b.sz);
+          if (h?.back) behind++;
+        }
+        if (behind >= 5) return b;
+      } else if (b.shape === BOX) { if (Math.abs(lx) < b.hx && Math.abs(lz) < b.hz) return b; }
+      else if (b.shape === CYL) { if (lx * lx + lz * lz < b.r * b.r) return b; }
+      else if ((lx / b.hx) ** 2 + ((y - b.cy + b.hy) / b.h) ** 2 + (lz / b.hz) ** 2 < 1) return b;
+    }
+    return null;
+  }
+
   /** Ray against all boxes near the segment. Returns { t, nx, ny, nz, box } or null. */
   raycast(ox, oy, oz, dx, dy, dz, maxT) {
     const ex = ox + dx * maxT, ez = oz + dz * maxT;

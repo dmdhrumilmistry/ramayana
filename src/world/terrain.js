@@ -5,6 +5,7 @@
 // were actually drawn, so on a coarse phone mesh what you see is still exactly
 // what you stand on.
 
+import { FAR } from '../render/farshade.js';
 import * as THREE from 'three';
 import { makeNoise2, fbm, smoothstep, clamp, lerp } from '../core/math.js';
 import { LANKA, ARISTA, MAHENDRA, MAINLAND_Z, TEMPLE_HILL, GROVE, POOLS, POOL_DEPTH, WORLD, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, SARAYU, HIMALAYA, OSHADHI } from './layout.js';
@@ -389,7 +390,8 @@ function buildTile(cx, cz, size, seg, mat, skip, outer = 0) {
     const c = new THREE.Vector3((X0 + X1) / 2, (lo + hi) / 2, (Z0 + Z1) / 2);
     g.boundingSphere = new THREE.Sphere(c, Math.hypot(X1 - X0, hi - lo, Z1 - Z0) / 2 + 1);
     const m = new THREE.Mesh(g, mat);
-    m.receiveShadow = true;
+    m.receiveShadow = m.castShadow = true;
+    m.layers.enable(FAR);
     m.matrixAutoUpdate = false;
     group.add(m);
   };

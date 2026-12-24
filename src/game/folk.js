@@ -41,7 +41,8 @@ class Resident extends Npc {
     this.goal = null;
     this.turnTo = undefined;
     this.pause = 4 + (o.seed % 11);
-    this.fright = 0;
+    this.fright = 0; this.dazed = 0; this.meek = false; this.push.set(0, 0, 0);
+    if (this.char.ragdoll) this.char.ragdoll = null;
     this.owed = 0;
     this.char.act.rest();
     this.place(o.at, o.yaw);
@@ -229,6 +230,8 @@ export class Folk {
   live(n, dt, ctx) {
     const P = ctx.player, d = Math.hypot(P.x - n.pos.x, P.z - n.pos.z), level = Math.abs(P.y - n.pos.y) < 8, o = n.o;
     const talked = Object.values(this.game.dialogue.npcs ?? {}).includes(n) && this.game.dialogue.active;
+    if (n.behave === 'flung' || n.behave === 'down') return;
+    if (n.dazed > 0) { n.dazed -= dt; if (n.dazed <= 0) { n.meek = false; n.char.act.rest(); n.home = !o.path; if (o.path) n.behave = 'patrol'; } return; }
     // Alarm: a fire, a giant, or someone coming down out of the sky.
     const scare = this.panic ? 1.5 : level && ((ctx.landed > 0.55 && d < 13) || (ctx.playerSize > 2 && d < 12 * ctx.playerSize) || (ctx.speed > 17 && d < 7)) && o.kind !== 'vanara' ? 3.5 : 0;
     if (scare && !talked) {

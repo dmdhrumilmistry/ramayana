@@ -59,6 +59,7 @@ export class Npc {
   }
 
   place(p, yaw = 0) {
+    this.post = null;
     this.pos.copy(p);
     this.pos.y = this.groundY(p.x, p.z, p.y + 2);
     this.yaw = yaw;
@@ -88,12 +89,22 @@ export class Npc {
 
   /** Whom he looks at: someone named, the one he hunts, or Hanumān if he sees him. */
   gazeAt(ctx) {
-    if (this.masks) return this.game.talkingTo?.char?.bones.Head.getWorldPosition(this._eye) ?? null;
     if (this.watch) return this.watch.isVector3 ? this.watch : this.watch.char.bones.Head.getWorldPosition(this._eye);
     if (!ctx.player || this.clip === 'cry' || this.behave === 'patrol') return null;
     const d = this.pos.distanceTo(ctx.player);
     if (this.behave !== 'chase' && d > (this.talk || ctx.talkTo === this ? 14 : 5)) return null;
     return this._eye.copy(ctx.player).setY(ctx.player.y + 1.65 * ctx.playerSize);
+  }
+
+  /** Whom the thing in his hand might touch: Hanumān, and the nearest of his own. */
+  beside(ctx) {
+    const c = this.char;
+    if (!c.arm || c.lodLevel > 0 || c.ragdoll || !ctx.lens || this.pos.distanceToSquared(ctx.lens) > 500) return null;
+    const out = (this._by ??= []), hero = this.game.hero.char;
+    out.length = 0;
+    if (hero && !hero.ragdoll && this.pos.distanceToSquared(ctx.player) < (2.4 * this.scale + ctx.playerSize) ** 2) out.push({ char: hero });
+    for (const o of this.game.cast.list) if (o !== this && !o.char.ragdoll && out.length < 4 && o.pos.distanceToSquared(this.pos) < (2.3 * this.scale) ** 2) out.push({ char: o.char });
+    return out;
   }
 
   /** Left standing, he looks about him now and then. */
@@ -187,7 +198,8 @@ export class Npc {
         if (this.behave === 'down') this.down += dt;
         else if (this.lain > (this.hp > 0 ? 1.4 : 0.8)) {
           if (this.hp > 0) {
-            this.behave = 'chase';
+            this.behave = this.meek ? 'idle' : 'chase';
+            if (this.meek) this.dazed = 1.6;
             if (R) { this.yaw = R.yaw(); c.rise(); this.rest = 0.9; }
           } else this.behave = 'down';
         }
@@ -199,7 +211,7 @@ export class Npc {
       this.pos.addScaledVector(this.push, dt);
       this.push.multiplyScalar(Math.exp(-7 * dt));
     }
-    if (this.behave === 'chase' || this.behave === 'spar') {
+    if (this.behave === 'chase' || this.behave === 'spar' || (!fallen && this.push.lengthSq() > 0.2)) {
       // Walls stop him, whether he runs or is driven.
       _v.copy(this.pos); _v.y += 1.1 * this.scale;
       this.game.world.collider.resolveSphere(_v, 0.32 * this.scale);
@@ -224,7 +236,7 @@ export class Npc {
     const mind = this.behave === 'chase' || this.behave === 'spar' ? this.mind : null;
     if (this.char.ragdoll) c.act.flash = c.ragdoll.hurt?.t > 0 ? 'pain' : null;
     else c.act.flash = c.pain.mood ?? (mind ? 'angry' : null);
-    c.blow = mind?.blow ? { B: BLOWS[mind.blow.kind], u: mind.blow.t / mind.blow.len, pitch: this.behave === 'spar' ? 0 : this.game.combat.pitch(this) } : null;
+    c.blow = mind?.blow ? { stop: mind.blow.stop, B: BLOWS[mind.blow.kind], u: mind.blow.t / mind.blow.len, pitch: this.behave === 'spar' ? 0 : this.game.combat.pitch(this) } : null;
     c.pose.ward = damp(c.pose.ward, mind?.state === 'guard' ? 1 : 0, 14, dt);
     c.pose.arms = damp(c.pose.arms, mind && mind.state !== 'close' ? 1 : 0, 8, dt);
     c.setWeights(W, this.seat && !this.off ? 9 : dt, 6);
@@ -240,7 +252,7 @@ export class Npc {
     }
     const sitting = this.clip === 'sit' || this.clip === 'cry' || !!this.seat || this.behave === 'ride';
     _w.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-    c.update(dt, { fwd: _w, right: _v.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), toAnchor: null, time: this.t, sink, planted: fallen || this.behave === 'ride' || this.seat ? 0 : 1, seated: sitting, lean: fallen || sitting ? 0 : 0.8, ground: this.ground, gaze: this.gazeAt(ctx) });
+    c.update(dt, { others: this.beside(ctx), fwd: _w, right: _v.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), toAnchor: null, time: this.t, sink, planted: fallen || this.behave === 'ride' || this.seat ? 0 : 1, seated: sitting, lean: fallen || sitting ? 0 : 0.8, ground: this.ground, gaze: this.gazeAt(ctx) });
     if (this.seat && c.actions.sit?.getEffectiveWeight() > 0.9) {
       // Bring what he sits with to the seat, wherever the clip puts it.
       const h = c.bones.Hips.getWorldPosition(new THREE.Vector3()), t = this.seat.at;

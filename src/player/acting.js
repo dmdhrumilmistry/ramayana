@@ -32,7 +32,7 @@ export const MOODS = {
 const ANSWER = { warm: 'warm', joy: 'joy', tender: 'tender', proud: 'warm', wonder: 'wonder', plead: 'tender', sad: 'sad', fear: 'plead', stern: 'resolve', angry: 'resolve', scorn: 'stern', resolve: 'proud' };
 
 // What each is like when nothing moves him.
-const NATURE = { hanuman: 'warm', sita: 'plead', ravana: 'stern', guard: 'stern', rakshasi: 'scorn', angada: 'warm', jambavan: 'calm', citizen: 'warm', lady: 'warm', sage: 'calm', vanara: 'warm', rama: 'warm', lakshmana: 'resolve', sugriva: 'warm', vibhishana: 'warm', mandodari: 'calm' };
+const NATURE = { hanuman: 'warm', child: 'wonder', sita: 'plead', ravana: 'stern', guard: 'stern', rakshasi: 'scorn', angada: 'warm', jambavan: 'calm', citizen: 'warm', lady: 'warm', sage: 'calm', vanara: 'warm', rama: 'warm', lakshmana: 'resolve', sugriva: 'warm', vibhishana: 'warm', mandodari: 'calm' };
 
 // Which hands are free: the guards carry a spear and a lantern, Rāvaṇa a sword.
 const FREE = { guard: '', ravana: 'L' };
@@ -78,7 +78,9 @@ export class Acting {
   get speaking() { return this.text !== null; }
 
   /** Say a line. how: a mood, a gesture, or both ("sad heart"). */
-  speak(text, how = '') {
+  /** voice: the recording being heard, if there is one ({ len, at, level }). */
+  speak(text, how = '', voice = null) {
+    this.voice = voice; this.pace = voice ? text.length / voice.len : PACE;
     this.text = text; this.at = 0; this.beat = 0; this.heed = 0;
     this.arm = null; this.next = 0.35; this.told = null;
     this.mood = null;
@@ -110,14 +112,16 @@ export class Acting {
     this.t += dt;
     this.next -= dt;
     if (this.speaking) {
-      this.at += dt * PACE;
+      const v = this.voice;
+      if (v?.lost) { this.voice = null; this.pace = PACE; }
+      if (v && !v.lost) { if (v.began !== null) this.at = (v.at / v.len) * this.text.length; if (v.over) this.at = this.text.length + 1; } else this.at += dt * PACE;
       if (this.at > this.text.length) this.text = null;
       else if (this.next < 0) {
         // The line's own gesture first, then the hands keep time with the words.
         const m = this.mood;
         const pool = m === 'sad' || m === 'plead' || m === 'fear' ? ['heart', 'plead', 'open'] : m === 'angry' || m === 'stern' || m === 'scorn' ? ['point', 'sweep', 'fist'] : m === 'think' ? ['chin', 'open'] : m === 'joy' || m === 'wonder' ? ['sweep', 'offer', 'open'] : ['open', 'heart', 'offer', 'open'];
         const name = this.told ?? pool[Math.floor(Math.random() * pool.length)];
-        this.gesture(name, this.told ? clamp((this.text.length - this.at) / PACE, 1.8, 4) : 1.1 + Math.random() * 1.1);
+        this.gesture(name, this.told ? clamp((this.text.length - this.at) / this.pace, 1.8, 4) : 1.1 + Math.random() * 1.1);
         this.told = null;
         this.next = 2.4 + Math.random() * 2.2;
         if (!this.nod && Math.random() < 0.5) this.bow('nod');
@@ -204,6 +208,8 @@ export class Acting {
       const loud = this.mood === 'angry' ? 0.85 : this.mood === 'sad' ? 0.42 : 0.62;
       if (v === 'aa') aa = loud; else if (v === 'ou') ou = loud; else if (v === 'ee') ee = loud * 0.8;
       else if (!SHUT.includes(c)) aa = loud * 0.22;
+      // Heard, the mouth opens as loud as the voice is, and shuts in its pauses.
+      if (this.voice) { const o = this.voice.level; aa = Math.min(1, aa * 0.35 + o * (v === 'aa' ? 0.95 : v === 'ou' ? 0.30 : v === 'ee' ? 0.40 : 0.55)); ou *= 0.3 + o; ee *= 0.3 + o; }
       // The brows mark what is stressed: capitals, and the end of a question.
       accent = Math.max(0, Math.sin(this.t * 1.7) - 0.55) * 0.9 + (/\?/.test(this.text.slice(Math.floor(this.at), Math.floor(this.at) + 14)) ? 0.45 : 0);
     } else if (this.char.weights.talk > 0.4) {

@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { U } from './look.js';
 import { NOISE_GLSL } from './sky.js';
+import { CLOUD, CLOUD_GLSL } from './clouds.js';
 
 export const PATTERN = {
   none: 0, stone: 1, gold: 2, plaster: 3, tile: 4, leaf: 5, earth: 6, cloth: 7, skin: 8, water: 9,
@@ -69,6 +70,7 @@ uniform vec3 uWhirl;
 uniform vec3 uHouse[2];
 uniform vec4 uLamps[${LAMPS}];
 uniform float uIndoors;
+uniform vec4 uBurn[8]; uniform float uBurnTop[8];
 uniform float uTime, uNight, uFogDensity, uPattern, uWindows, uFire, uInk, uFigure, uSkin, uHair;
 #ifdef HAS_METAL
 varying float vMetal;
@@ -85,6 +87,13 @@ uniform vec3 uHairSun;
 uniform sampler2D uPores;
 #endif
 ${NOISE_GLSL}
+
+${CLOUD_GLSL}
+/** Sun that comes down through the clouds to here. */
+float cloudShade(vec3 p){
+  vec2 q = p.xz + uKeyDir.xz / max(uKeyDir.y, .12) * (${((CLOUD.lo * 0.7 + CLOUD.hi * 0.3)).toFixed(1)} - p.y);
+  return 1. - .62 * smoothstep(.02, .24, cloudBody(q, 0.)) * smoothstep(.10, .30, uKeyDir.y);
+}
 
 vec3 triBlend(vec3 n){ vec3 b = pow(abs(n), vec3(4.)); return b / (b.x + b.y + b.z); }
 
@@ -217,6 +226,22 @@ const SHEET_COLOR = /* glsl */ `
   float behindIt = .30 + .34 * vnoise(vWPos.xz * .9 + vWPos.y * 1.1 + h * 40.) + .16 * vnoise(vWPos.xz * 5. + vWPos.y * 6.);
   vPatternGlow = glow * lit * vec3(2.5, 1.22, .40) * flick * (.10 + uNight * 1.05) * mix(1., behindIt * .55, nearW);
   vRough = -1.;
+  if (uFire > 0.) for (int i = 0; i < 8; i++) {
+    // What burns goes black from the top down, in streaks; its seams glow,
+    // and fire stands behind its windows.
+    vec4 B = uBurn[i];
+    if (B.w <= 0.) continue;
+    float in_ = 1. - smoothstep(B.z * .90, B.z, distance(vWPos.xz, B.xy)), down = uBurnTop[i] - vWPos.y;
+    if (in_ <= 0. || down > 30.) continue;
+    float streak_ = fbm3(vec3(vWPos.x * .9, vWPos.y * .16, vWPos.z * .9)), fine = fbm3(vWPos * 2.3);
+    float soot = in_ * B.w * smoothstep(.05, .55, streak_ * 1.35 - .02 - max(down, 0.) * .032);
+    float inner = glow * in_ * B.w * smoothstep(26., 6., down);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.020, .016, .014) * (.5 + fine), soot * .90 * (1. - inner));
+    if (soot > .4) vRough = .92;
+    float seam = smoothstep(.020, .0, abs(fine - .5)) * smoothstep(.6, .95, soot) * smoothstep(9., 0., down) * smoothstep(.50, .68, vnoise3(vWPos * .55 + 9.));
+    vPatternGlow = vPatternGlow * (1. - soot) + vec3(1.1, .20, .022) * seam * (.55 + .45 * sin(uTime * 2.1 + streak_ * 30.));
+    vPatternGlow += inner * vec3(2.6, .72, .09) * (.45 + .85 * vnoise(vec2(vWPos.x + vWPos.z, vWPos.y * .8 - uTime * 3.)));
+  }
 }
 `;
 
@@ -240,6 +265,17 @@ const NATURE_COLOR = /* glsl */ `
   diffuseColor.rgb += pure * vec3(.40, -.10, .13);
   vPatternGlow = vec3(0.);
   vRough = mix(.92, .62, vThin);
+}
+`;
+
+// A blade of grass: the colour of the turf it stands in, dark at the foot.
+const BLADE_COLOR = /* glsl */ `
+{
+  float dry = vnoise(vWPos.xz * .021) * .6 + vnoise(vWPos.xz * .11 + 9.) * .4;
+  diffuseColor.rgb = vColor.rgb * vec3(.150, .192, .058) * 1.5 * mix(vec3(.78, .92, .74), vec3(1.24, 1.04, .78), dry);
+  vThin = .85;
+  vPatternGlow = vec3(0.);
+  vRough = .8;
 }
 `;
 
@@ -385,6 +421,24 @@ const GROUND_COLOR = /* glsl */ `
 }
 `;
 
+// The key light, and what stands in its way: near things by the fine shadow
+// map, the wide land by the coarse one (farshade.js), and clouds over all.
+const NEAR_SHADE = THREE.ShaderChunk.lights_fragment_begin.replace(/#pragma unroll_loop_start\s+for \( int i = 0; i < NUM_DIR_LIGHTS; i \+\+ \) \{[\s\S]*?#pragma unroll_loop_end/, `
+  directionalLight = directionalLights[0];
+  getDirectionalLightInfo(directionalLight, directLight);
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 1
+  if (receiveShadow) {
+    vec3 at = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+    vec2 e = abs(at.xy - .5) * 2.;
+    float out_ = max(smoothstep(.84, .97, max(e.x, e.y)), step(1., at.z)), shade_ = 1.;
+    if (out_ < 1.) { directionalLightShadow = directionalLightShadows[0]; shade_ = getShadow(directionalShadowMap[0], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[0]); }
+    if (out_ > 0.) { directionalLightShadow = directionalLightShadows[1]; shade_ = mix(shade_, getShadow(directionalShadowMap[1], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[1]), out_); }
+    directLight.color *= shade_ * cloudShade(vWPos);
+  }
+  #endif
+  RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);`);
+if (NEAR_SHADE === THREE.ShaderChunk.lights_fragment_begin) console.warn('far shadows: three.js changed its shader');
+
 const FRAG_LIGHT_END = /* glsl */ `
 {
   // How much of this pixel faces away from the key light: lay
@@ -498,14 +552,15 @@ const FRAG_FOG = /* glsl */ `
 {
   float dist = length(vWPos - cameraPosition);
   float fh = exp(-max(vWPos.y, 0.) * .012);
-  float f = 1. - exp(-dist * uFogDensity * (.5 + fh));
+  // Air takes the blue first and gives it back: distance goes blue before it goes pale.
+  vec3 f = 1. - exp(-dist * uFogDensity * (.42 + .72 * fh) * mix(vec3(.62, .86, 1.16), vec3(1.), uNight));
   vec3 V = normalize(vWPos - cameraPosition);
   float sunward = pow(max(dot(V, uSunDir), 0.), 6.);
   vec3 fogC = mix(uFogColor, uSkyGlow * 1.1, sunward * .6);
   fogC += vec3(1., .3, .05) * uFire * .25;
   // At the edge of a sliver a value can be carried far past its ends: hold
   // it, or one pixel of thread flares red and blooms.
-  gl_FragColor.rgb = mix(clamp(gl_FragColor.rgb, 0., 24.), fogC, clamp(f, 0., 1.));
+  gl_FragColor.rgb = mix(clamp(gl_FragColor.rgb, 0., 24.), fogC, clamp(f, vec3(0.), vec3(1.)));
 }
 `;
 
@@ -584,6 +639,7 @@ export function paint(mat, opts = {}) {
   const own = {
     uPattern: { value: pattern },
     uWindows: { value: opts.windows ? 1 : 0 },
+    uBurn: U.uBurn, uBurnTop: U.uBurnTop,
     uInk: { value: opts.ink ?? 1 },
     uSway: { value: opts.sway ?? 0 },
     uFigure: { value: opts.figure ? 1 : 0 },
@@ -608,6 +664,11 @@ export function paint(mat, opts = {}) {
     if (opts.reach) {
       // Undergrowth sinks into the ground at the edge of its circle.
       sh.uniforms.uReach = opts.reach;
+      // Gusts run over the grass; the tips go with them and the feet stay.
+      if (surface === 'blade') sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        { vec3 at = instanceMatrix[3].xyz; float gust = sin(at.x * .16 + at.z * .11 - uTime * 1.9) * .5 + .5; gust *= gust;
+          float b = position.y * position.y * (.07 + .26 * gust + .05 * sin(uTime * 5. + at.x * 7. + at.z * 3.));
+          transformed.xz += vec2(.8, .6) * mat2(instanceMatrix[0].xz, instanceMatrix[2].xz) * b; }`);
       sh.vertexShader = 'uniform float uReach;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec3 io = instanceMatrix[3].xyz; float far = distance(io.xz, cameraPosition.xz) / uReach;
           float id = fract(io.x * 7.13 + io.z * 3.71);
@@ -640,7 +701,7 @@ export function paint(mat, opts = {}) {
         .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gNormal, 0.)).xyz);');
     }
     if (surface === 'sheet') sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal - (viewMatrix * vec4(gBump, 0.)).xyz);');
-    const own_color = { ground: GROUND_COLOR, sheet: SHEET_COLOR, nature: NATURE_COLOR, beast: BEAST_COLOR }[surface];
+    const own_color = { ground: GROUND_COLOR, sheet: SHEET_COLOR, nature: NATURE_COLOR, blade: BLADE_COLOR, beast: BEAST_COLOR }[surface];
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <color_fragment>', own_color ?? '#include <color_fragment>\n' + FRAG_COLOR)
       .replace(
@@ -651,6 +712,7 @@ export function paint(mat, opts = {}) {
         '#include <emissivemap_fragment>',
         '#include <emissivemap_fragment>\n totalEmissiveRadiance += vPatternGlow;\n diffuseColor.rgb = clamp(diffuseColor.rgb, 0., 1.);',
       )
+      .replace('#include <lights_fragment_begin>', NEAR_SHADE)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHT_END + FRAG_INDOORS)
       .replace('#include <fog_fragment>', FRAG_FOG);
     // Jewels carry their own metalness beside their colour: gold 1, stones less,
@@ -660,7 +722,7 @@ export function paint(mat, opts = {}) {
         metalnessFactor = vColor.a < .2 ? 0. : clamp(vColor.a * 1.6, 0., 1.); roughnessFactor = mix(roughnessFactor, .85, soft); }`);
     if (opts.metalAttr) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = clamp(vMetal, 0., 1.); roughnessFactor = mix(roughnessFactor, .34, metalnessFactor);');
     // Leaf cards are lit as parts of a round crown, the same on both faces.
-    if (surface === 'nature') sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `
+    if (surface === 'nature' || surface === 'blade') sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `
       float faceDirection = gl_FrontFacing ? 1. : -1.;
       vec3 normal = normalize(vNormal);
       #ifdef USE_NORMALMAP

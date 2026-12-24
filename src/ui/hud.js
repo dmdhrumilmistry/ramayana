@@ -137,6 +137,7 @@ export class Hud {
     this.card.querySelector('.name').textContent = name;
     this.card.querySelector('.line').textContent = line || '';
     this.card.classList.add('show');
+    this.told?.(line);
     clearTimeout(this.cardT);
     this.cardT = setTimeout(() => this.card.classList.remove('show'), 5200);
   }
@@ -146,7 +147,7 @@ export class Hud {
     this.narrQueue.push({ text, who, time: time ?? Math.max(3.2, text.length * 0.055) });
   }
 
-  clearSay() { this.narrQueue.length = 0; this.narrT = 0; this.narr.classList.remove('show'); }
+  clearSay() { this.hushed?.(); this.narrQueue.length = 0; this.narrT = 0; this.narr.classList.remove('show'); }
 
   objective(chap, text, sub = '') {
     this.obj.querySelector('.chap').textContent = chap;
@@ -216,6 +217,7 @@ export class Hud {
         <button data-a="map">Map</button>
         <button data-a="sound">Sound: on</button>
         <button data-a="music">Music: on</button>
+        <button data-a="voice">Voices: on</button>
         <button data-a="quality">Quality: high</button>
         <button data-a="sens">Look speed: 1×</button>
         <button data-a="invert">Look: normal</button>
@@ -283,6 +285,7 @@ export class Hud {
     if (state?.chapters) this.listChapters(state);
     if (state) {
       this.pause.querySelector('[data-a=sound]').textContent = `Sound: ${state.sound ? 'on' : 'off'}`;
+      this.pause.querySelector('[data-a=voice]').textContent = `Voices: ${state.voice ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=music]').textContent = `Music: ${state.music ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=blood]').textContent = `Blood: ${state.blood ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=quality]').textContent = `Quality: ${state.quality}`;
@@ -314,19 +317,28 @@ export class Hud {
   update(dt, s) {
     // Narration queue.
     if (this.narrQueue.length) {
+      // One voice at a time: the teller waits for whoever is speaking.
+      if (this.narrT <= 0 && this.busy?.()) return this.rest_(dt, s);
       if (this.narrT <= 0) {
         const n = this.narrQueue[0];
+        n.voice = this.tell?.(n);
+        if (n.voice) n.time = Math.max(n.time * 0.6, n.voice.len + 0.8);
         this.narr.innerHTML = (n.who ? `<span class="who">${n.who}</span>` : '') + n.text;
         this.narr.classList.add('show');
         this.narrT = n.time;
       }
-      this.narrT -= dt;
+      const h = this.narrQueue[0].voice;
+      if (!h || h.began !== null || h.over) this.narrT -= dt; // (a recording may still be on its way)
       if (this.narrT <= 0) {
         this.narrQueue.shift();
         this.narr.classList.remove('show');
         this.narrT = 0;
       }
     }
+    this.rest_(dt, s);
+  }
+
+  rest_(dt, s) {
     // His strength, while it is less than whole or there is a fight; and that
     // of whoever stands against him by name.
     this.vital.classList.toggle('on', s.fight || s.health < 0.995);

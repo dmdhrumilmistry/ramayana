@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { assets } from './assets.js';
 import { solidOf } from './solid.js';
+import { FAR } from '../render/farshade.js';
 
 // Wood, by where it lies on the leaf sheet: bark and palm bark, silver bark.
 const wood = (u, v) => (u > 0.5 && v > 0.5 && v < 0.75) || (u > 0.25 && u < 0.5 && v > 0.75);
@@ -114,6 +115,13 @@ export function plantTrees(list, mats, collider, anchors) {
       const im = new THREE.InstancedMesh(part.geo, part.mat, items.length);
       fill(im, items, false);
       items.forEach((t, k) => bucket(loSlot, t.i, () => []).push({ im, k }));
+      // Its shadow on the wide land is cast by a copy that is never seen.
+      const dark = new THREE.InstancedMesh(part.geo, part.mat, items.length);
+      dark.instanceMatrix = new THREE.InstancedBufferAttribute(im.instanceMatrix.array.slice(), 16);
+      dark.castShadow = true;
+      dark.layers.set(FAR);
+      dark.boundingSphere = im.boundingSphere.clone();
+      group.add(dark);
     }
   }
   // Near versions, hidden until the camera comes close.
@@ -199,6 +207,7 @@ export function scatterRocks(list, mat, collider) {
     });
     im.castShadow = true;
     im.receiveShadow = true;
+    im.layers.enable(FAR);
     im.computeBoundingSphere();
     group.add(im);
   }

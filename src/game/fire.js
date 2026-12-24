@@ -24,6 +24,7 @@ export class Fire {
     }
     this.spreadT = 0;
     this.active = false;
+    this.share = 1; // how much of the flame and smoke this machine draws
     this.wind = new THREE.Vector3(0.4, 0, -1).normalize(); // toward the northern gate
   }
 
@@ -32,6 +33,7 @@ export class Fire {
     this.burning.length = 0;
     for (const l of this.lights) l.intensity = 0;
     U.uFire.value = 0;
+    for (const b of U.uBurn.value) b.w = 0;
   }
 
   /** Turn the fire lights on for the chapters that need them. */
@@ -44,10 +46,31 @@ export class Fire {
   ignite(r) {
     if (r.burning > 0) return false;
     r.burning = 0.01;
+    r.seats ??= this.seat(r);
+    if (!r.seats.length) r.seats.push({ x: r.x, y: r.y, z: r.z });
     this.burning.push(r);
     if (!this.lights[0].visible) this.setLit(true);
     this.game.audio.play('ignite', 0.5, 0.9 + Math.random() * 0.3);
     return true;
+  }
+
+  /** Where flame can sit on a house: along its eaves, on its roof and domes, and at its windows. */
+  seat(r) {
+    const C = this.game.world.collider, c = Math.cos(r.yaw), s = Math.sin(r.yaw), R = Math.random, top = (r.peak ?? r.y + 10) + 3, seats = [];
+    const at = (u, v) => [r.x + u * c + v * s, r.z - u * s + v * c];
+    for (let i = 0; i < 46; i++) {
+      const rim = i < 26, across = R() < r.w / (r.w + r.d), e = R() < 0.5 ? -0.49 : 0.49;
+      const [x, z] = rim ? (across ? at((R() - 0.5) * r.w, e * r.d) : at(e * r.w, (R() - 0.5) * r.d)) : at((R() - 0.5) * r.w * 0.8, (R() - 0.5) * r.d * 0.8);
+      const y = C.floorAt(x, z, top);
+      if (y > r.y - 3) seats.push({ x, y, z });
+    }
+    for (let i = 0; i < 26; i++) {
+      const across = R() < r.w / (r.w + r.d), e = R() < 0.5 ? -1 : 1, down = 1.5 + R() * 12;
+      const [ox, oz] = across ? at((R() - 0.5) * r.w * 0.9, e * (r.d / 2 + 9)) : at(e * (r.w / 2 + 9), (R() - 0.5) * r.d * 0.9);
+      const dx = across ? -e * s : -e * c, dz = across ? -e * c : e * s, h = C.raycast(ox, r.y - down, oz, dx, 0, dz, 11);
+      if (h) seats.push({ x: ox + dx * (h.t - 0.35), y: r.y - down, z: oz + dz * (h.t - 0.35), wall: true, down });
+    }
+    return seats;
   }
 
   /** Light any roof near a point (the tail tip). Returns how many caught. */
@@ -88,32 +111,51 @@ export class Fire {
         if (best) this.ignite(best);
       }
     }
-    // Particles, denser near the camera.
+    // Flames along the eaves, over the roof and out of the walls below it;
+    // smoke above; and what the wind carries off. So many a second, however
+    // fast the frames come; fewer and larger far away.
+    const crowd = Math.min(1, 26 / this.burning.length), few = this.share;
+    const some = (rate) => { const n = rate * dt; return Math.floor(n) + (Math.random() < n % 1 ? 1 : 0); };
+    const W = this.wind, R = Math.random;
     for (const r of this.burning) {
-      const d = Math.hypot(r.x - cam.x, r.z - cam.z);
-      const rate = clamp(1 - d / 900, 0.05, 1) * r.burning;
-      const n = Math.random() < rate * 2.2 ? (d < 200 ? 3 : 1) : 0;
-      for (let i = 0; i < n; i++) {
-        const u = (Math.random() - 0.5) * r.w * 0.8, v = (Math.random() - 0.5) * r.d * 0.8;
-        const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
-        const x = r.x + u * c + v * s, z = r.z - u * s + v * c;
-        const y = r.y + Math.random() * 2;
-        const sz = Math.min(r.w, r.d) * (0.25 + Math.random() * 0.25) * (0.5 + r.burning);
-        fx.spawn('flame', x, y, z, this.wind.x * 2, 5 + Math.random() * 5, this.wind.z * 2, 1.1 + Math.random() * 0.6, sz, 0.4);
-        if (Math.random() < 0.4) fx.spawn('ember', x, y + 2, z, (Math.random() - 0.5) * 6 + this.wind.x * 5, 8 + Math.random() * 8, (Math.random() - 0.5) * 6 + this.wind.z * 5, 3, 0.5);
-        if (Math.random() < 0.35) fx.spawn('smoke', x, y + 6, z, this.wind.x * 6, 6 + Math.random() * 3, this.wind.z * 6, 9 + Math.random() * 4, sz * 1.6, 2.2);
+      const d = Math.hypot(r.x - cam.x, r.z - cam.z), k = r.burning, near = clamp(1 - (d - 60) / 260, 0, 1);
+      const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+      const at = (u, v) => [r.x + u * c + v * s, r.z - u * s + v * c];
+      const big = 1 + 0.8 * (1 - near);
+      for (let i = some((16 + 110 * near) * k * few); i > 0; i--) {
+        const f = r.seats[Math.floor(R() * r.seats.length)];
+        if (f.wall && f.down > 14 * k) continue;
+        const sz = (1.7 + R() * R() * 4.0) * (0.45 + 0.65 * k) * big * (f.wall ? 0.7 : 1);
+        fx.spawn('flame', f.x + (R() - 0.5) * 1.6, f.y + sz * 0.34, f.z + (R() - 0.5) * 1.6, W.x * 1.4, 0.7 + R() * 1.5 * big, W.z * 1.4, 0.55 + R() * 0.5, sz, 0.35);
+      }
+      for (let i = some((0.6 + 5 * near) * k * few); i > 0; i--) {
+        const [x, z] = at((R() - 0.5) * r.w, (R() - 0.5) * r.d);
+        fx.spawn('ember', x, r.y + R() * 4, z, W.x * 4 + (R() - 0.5) * 5, 5 + R() * 8, W.z * 4 + (R() - 0.5) * 5, 2.5 + R() * 2.5, 0.10 + R() * 0.16);
+      }
+      for (let i = some((0.8 + 0.8 * near) * k * crowd * (few < 1 ? 0.6 : 1)); i > 0; i--) {
+        const f = r.seats[Math.floor(R() * r.seats.length)];
+        fx.spawn('plume', f.x, f.y + 2.5, f.z, (R() - 0.5) * 1.5, 11 + R() * 5, (R() - 0.5) * 1.5, 10 + R() * 5, Math.min(r.w, r.d) * (0.36 + R() * 0.2) * (0.5 + 0.5 * k), 3.2);
       }
     }
-    // Lights on the nearest fires.
-    if (this.burning.length) {
-      const near = this.burning.slice().sort((a, b) => Math.hypot(a.x - cam.x, a.z - cam.z) - Math.hypot(b.x - cam.x, b.z - cam.z));
-      this.lights.forEach((l, i) => {
-        const r = near[i];
-        if (!r) { l.intensity = 0; return; }
-        l.position.set(r.x, r.y + 9, r.z);
-        l.intensity = (260 + 90 * Math.sin(performance.now() * 0.013 + i * 2)) * r.burning;
-      });
-    }
+    // Sparks and ash drift down the streets about him.
+    if (this.burning.length > 3) for (let i = some(9 * few); i > 0; i--) fx.spawn('ember', cam.x + (R() - 0.5) * 50, cam.y + R() * 14, cam.z + (R() - 0.5) * 50, W.x * 5, -1.5 - R(), W.z * 5, 3, 0.05 + R() * 0.06);
+    // The nearest fires light the streets and one another's walls.
+    this.near ??= [];
+    this.near.length = 0;
+    for (const r of this.burning) { r.near = Math.hypot(r.x - cam.x, r.z - cam.z); this.near.push(r); }
+    this.near.sort((a, b) => a.near - b.near);
+    const t = U.uTime.value;
+    this.lights.forEach((l, i) => {
+      const r = this.near[i];
+      if (!r) { l.intensity = 0; return; }
+      // On the side he sees, a little out from the wall.
+      const dx = cam.x - r.x, dz = cam.z - r.z, q = (Math.min(r.w, r.d) * 0.5 + 3) / Math.max(r.near, 1);
+      l.position.set(r.x + dx * Math.min(q, 1), r.y + 2.5, r.z + dz * Math.min(q, 1));
+      const h = l.position.distanceTo(this.game.m.pos);
+      l.intensity = 170 * clamp((h - 1) / 16, 0.12, 1) * r.burning * (0.82 + 0.10 * Math.sin(t * 11 + i * 2) + 0.08 * Math.sin(t * 23.7 + i * 5));
+    });
+    // Soot, and seams still glowing, on the houses about him.
+    U.uBurn.value.forEach((b, i) => { const r = this.near[i]; if (r) { b.set(r.x, r.z, Math.hypot(r.w, r.d) * 0.56, r.burning); U.uBurnTop.value[i] = r.y; } else b.w = 0; });
     U.uFire.value = clamp(this.burning.length / 40, 0, 1);
   }
 }

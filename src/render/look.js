@@ -11,6 +11,7 @@ export const U = {
   uBehind: { value: null },
   uProj: { value: new THREE.Matrix4() },
   uMirror: { value: 16 }, // steps a mirrored ray may take; 0 leaves only the sky in the water
+  uCloudSheet: { value: null }, uCloudSky: { value: null }, uCloudWind: { value: new THREE.Vector4(0, 0, 0.42, 0) }, // render/clouds.js
   uWhirl: { value: new THREE.Vector3(0, 0, 0) }, // x, z, radius of the hole Siṃhikā opens in the sea
   uTime: { value: 0 },
   // Rāvaṇa's house: its middle and half extent, and the lamps nearest to whoever is in it.
@@ -31,6 +32,7 @@ export const U = {
   uNight: { value: 0 },
   uStars: { value: 0 },
   uShadowTint: { value: new THREE.Color() },
+  uBurn: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 1, 0)) }, uBurnTop: { value: new Array(8).fill(0) }, // the burning houses nearest: x, z, reach, how far gone; the height of each roof
   uFire: { value: 0 }, // 0..1, how much of Lanka is burning (reddens the sky)
   uPlayer: { value: new THREE.Vector3() },
   uSoft: { value: 1 }, // 1 where the picture has several samples a pixel for fine edges
@@ -44,8 +46,8 @@ const KEYS = [
   { t: -0.6, elev: 1.05, sun: [2.0, 1.88, 1.66], top: [0.13, 0.31, 0.68], hor: [0.62, 0.73, 0.82], glow: [0.85, 0.78, 0.62], fog: [0.60, 0.67, 0.72], amb: 0.60, shadow: [0.30, 0.38, 0.55], stars: 0 },
   { t: 0.0, elev: 0.55, sun: [1.9, 1.6, 1.2], top: [0.18, 0.34, 0.62], hor: [0.78, 0.74, 0.66], glow: [1.0, 0.75, 0.45], fog: [0.62, 0.62, 0.6], amb: 0.55, shadow: [0.32, 0.36, 0.55], stars: 0 },
   { t: 0.3, elev: 0.22, sun: [2.2, 1.35, 0.7], top: [0.16, 0.24, 0.5], hor: [0.95, 0.62, 0.38], glow: [1.4, 0.7, 0.3], fog: [0.75, 0.52, 0.4], amb: 0.45, shadow: [0.34, 0.26, 0.5], stars: 0 },
-  { t: 0.5, elev: 0.04, sun: [2.1, 0.75, 0.35], top: [0.11, 0.12, 0.34], hor: [0.95, 0.42, 0.28], glow: [1.5, 0.5, 0.22], fog: [0.6, 0.34, 0.33], amb: 0.36, shadow: [0.3, 0.18, 0.42], stars: 0.1 },
-  { t: 0.7, elev: -0.08, sun: [0.9, 0.35, 0.3], top: [0.05, 0.05, 0.16], hor: [0.42, 0.2, 0.3], glow: [0.7, 0.25, 0.25], fog: [0.22, 0.14, 0.22], amb: 0.26, shadow: [0.12, 0.1, 0.26], stars: 0.6 },
+  { t: 0.5, elev: 0.04, sun: [2.1, 0.75, 0.35], top: [0.11, 0.17, 0.36], hor: [0.86, 0.50, 0.34], glow: [1.45, 0.58, 0.24], fog: [0.52, 0.38, 0.35], amb: 0.36, shadow: [0.3, 0.18, 0.42], stars: 0.1 },
+  { t: 0.7, elev: -0.08, sun: [0.9, 0.35, 0.3], top: [0.035, 0.055, 0.15], hor: [0.34, 0.22, 0.27], glow: [0.7, 0.30, 0.22], fog: [0.19, 0.155, 0.21], amb: 0.26, shadow: [0.12, 0.1, 0.26], stars: 0.6 },
   { t: 1.0, elev: -0.3, sun: [0.55, 0.62, 0.95], top: [0.015, 0.02, 0.06], hor: [0.08, 0.09, 0.17], glow: [0.18, 0.2, 0.32], fog: [0.06, 0.07, 0.13], amb: 0.22, shadow: [0.04, 0.05, 0.14], stars: 1 },
 ];
 
@@ -124,7 +126,7 @@ function paint(hour, morning = 0) {
   const sh = mix3(a.shadow, b.shadow, t);
   // Morning air is clean and cool: rose and pale gold, not the evening's rust.
   const low = morning * smoothstep(0.05, 0.4, hour) * smoothstep(1, 0.7, hour);
-  hor[1] *= 1 + 0.12 * low; hor[2] *= 1 + 0.42 * low; fog[1] *= 1 + 0.10 * low; fog[2] *= 1 + 0.30 * low; glow[1] *= 1 + 0.15 * low; top[2] *= 1 + 0.1 * low;
+  hor[1] *= 1 + 0.16 * low; hor[2] *= 1 + 0.36 * low; fog[1] *= 1 + 0.14 * low; fog[2] *= 1 + 0.26 * low; glow[1] *= 1 + 0.15 * low; top[1] *= 1 + 0.25 * low; top[2] *= 1 + 0.15 * low;
 
   U.uSunColor.value.setRGB(...sun);
   U.uSkyTop.value.setRGB(...top);
@@ -135,7 +137,7 @@ function paint(hour, morning = 0) {
   const night = (U.uNight.value = smoothstep(0.55, 0.95, hour));
   U.uStars.value = lerp(a.stars, b.stars, t);
   // Mist lies in the first light, and burns off.
-  U.uFogDensity.value = lerp(0.00055, 0.0011, smoothstep(0.3, 1, hour)) * (1 + 0.8 * low);
+  U.uFogDensity.value = lerp(0.00036, 0.0010, smoothstep(0.3, 1, hour)) * (1 + 0.7 * low);
   lighting.keyColor.setRGB(...sun).multiplyScalar(lerp(1, 0.55, night));
   lighting.ambient = lerp(a.amb, b.amb, t);
   lighting.hemiSky.setRGB(...top).lerp(_c.setRGB(...hor), 0.5).multiplyScalar(1.4);

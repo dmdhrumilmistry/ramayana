@@ -56,6 +56,8 @@ class Figure:
         bpy.ops.import_scene.gltf(filepath=rig)
         self.arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
         self.body = Body(self.arm, role.get('expression'))
+        if role.get('grow'):
+            role['grow'](self.body, self.arm)
         for o in list(bpy.data.objects):
             if o.type != 'ARMATURE':
                 bpy.data.objects.remove(o, do_unlink=True)

@@ -757,16 +757,24 @@ def undergrowth(mat):
         t.add(V, F, np.concatenate([unit(nn + [0, 0, 0.8])] * 2), UV, 'palm', (sh * 0.72, sh * 0.92, sh * 0.62, 0))
     t.mesh('fern', mat)
     t = Tree()                                  # a low bush
-    cl = [(0, 0, 0.55, 0.62), (0.5, 0.2, 0.42, 0.45), (-0.4, 0.3, 0.45, 0.48), (0.05, -0.5, 0.4, 0.45)]
-    for c in cl[:3]:
-        t.limb(curve((c[0] * 0.2, c[1] * 0.2, -0.1), (c[0], c[1], c[2]), 0, 3), np.array([0.03, 0.022, 0.012]), 'bark', 4, (0.8, 0.75, 0.7, 0))
-    I = ico(1)
+    cl = [(0, 0, 0.58, 0.60), (0.48, 0.2, 0.42, 0.45), (-0.42, 0.28, 0.45, 0.48), (0.05, -0.48, 0.40, 0.45)]
+    for c in cl:
+        for k in range(3):                      # stems from one root, each its own way into the leaves
+            e = np.array(c[:3]) + unit(rng.normal(size=3) + [0, 0, 0.6]) * c[3] * 0.55
+            t.limb(curve((c[0] * 0.15, c[1] * 0.15, -0.1), tuple(e), 0.05, 4), np.linspace(0.024, 0.006, 4), 'bark', 4, (0.8, 0.75, 0.7, 0))
     for i, (x, y, z, r) in enumerate(cl):
-        t.hull(lump(I[0], i) * r * 0.55 + [x, y, z], I[1], I[0], 'canopy', (0.42, 0.60, 0.36, 0), 4.0)
-        for k in range(12):
-            d = unit(rng.normal(size=3) + [0, 0, 0.35])
-            p = np.array([x, y, z]) + d * r * 0.6
-            t.card(p, unit(d * 0.6 + unit(np.cross(d, rng.normal(size=3))) * 0.8), d, 0.42, 'banyan', unit(d + [0, 0, 0.5]), np.r_[np.ones(3) * lerp(0.6, 1.05, np.clip(p[2], 0, 1)), 0], 0.1)
+        # Leaves in the shade within, and lit ones over them.
+        for n, rad, size, lo, hi in ((9, 0.30, 0.34, 0.30, 0.42), (24, 0.68, 0.32, 0.62, 1.08)):
+            for k in range(n):
+                q = (k + 0.5) / n
+                a, w = k * 2.39996 + i, 1.15 - 1.75 * q
+                w = np.clip(w, -0.6, 1)
+                d = unit(np.array([np.cos(a) * np.sqrt(1 - w * w), np.sin(a) * np.sqrt(1 - w * w), w]) + rng.normal(size=3) * 0.22)
+                p = np.array([x, y, z]) + d * r * rad * rng.uniform(0.75, 1.1)
+                if p[2] < 0.05:
+                    continue
+                lean = unit(np.cross(d, rng.normal(size=3)))
+                t.card(p, unit(d * 0.7 + lean * 0.6 + [0, 0, 0.25]), unit(d + [0, 0, 0.6]), size * rng.uniform(0.8, 1.2), 'banyan', unit(d + [0, 0, 0.5]), np.r_[np.ones(3) * lerp(lo, hi, np.clip(p[2], 0, 1)), 0], 0.14)
     t.mesh('bush', mat)
 
 

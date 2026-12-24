@@ -1,10 +1,12 @@
-// Every sound is synthesized in the browser at load (synth.js): no samples.
-//   score   written live, bar by bar, in score.js
+// The sounds of the world are synthesized in the browser at load (synth.js).
+//   score   recorded in two layers (scripts/music), mixed live in score.js
+//   voice   every line spoken (scripts/voices), played by voice.js
 //   foley   wind rush scaled by speed, tail catch whips, landings, splashes,
 //           mace strikes, fire crackle, temple bells and the conch
 // The mix is a function of game state, set every frame (after swing city).
 
 import { Score } from './score.js';
+import { Voice } from './voice.js';
 import { SOUNDS, SR } from './synth.js';
 
 /** Work every sound out in the background; resolves to { name: channels }. */
@@ -31,6 +33,7 @@ export class Audio {
     this.ctx = null;
     this.on = localStorage.getItem('sundara.sfx') !== 'off';
     this.musicOn = localStorage.getItem('sundara.score') !== 'off';
+    this.voice = new Voice(localStorage.getItem('sundara.voice') !== 'off');
     this.ready = false;
     this.piece = null;
     this.bank = synthesize();
@@ -60,8 +63,11 @@ export class Audio {
     const vg = ctx.createGain();
     vg.gain.value = 0.35;
     this.verb.connect(vg).connect(this.master);
-    this.score = new Score(ctx, this.master, this.verb);
+    this.score = new Score(ctx, this.master);
     this.score.on = this.musicOn;
+    this.score.build();
+    if (this.piece != null) this.score.play(this.piece);
+    this.voice.open(ctx, this.master, this.verb);
     this.bank.then((bank) => {
       const buf = (name) => {
         const ch = bank[name], b = ctx.createBuffer(ch.length, ch[0].length, SR);
@@ -69,10 +75,8 @@ export class Audio {
         return b;
       };
       this.build(buf);
-      this.score.build(buf);
       this.ready = true;
       this.bank = null;
-      if (this.piece != null) this.score.play(this.piece);
     });
     this.wake();
     // Nothing plays while the page is out of sight. A browser may also stop
@@ -96,6 +100,11 @@ export class Audio {
     this.musicOn = v;
     localStorage.setItem('sundara.score', v ? 'on' : 'off');
     if (this.score) this.score.on = v;
+  }
+
+  setVoice(v) {
+    localStorage.setItem('sundara.voice', v ? 'on' : 'off');
+    this.voice.set(v);
   }
 
   sting(kind) { this.score?.sting(kind); }
@@ -165,12 +174,15 @@ export class Audio {
 
   /** Called every frame with the state of play. */
   mix(state) {
+    if (!this.ctx) return;
+    this.voice.update();
+    this.score.under = this.voice.speaking ? 1 : 0;
+    this.score.mix(state.drive ?? 0, state.quiet ?? 0, state.music ?? 1);
     if (!this.ready) return;
     const t = this.ctx.currentTime;
     const sp = Math.min(1, state.speed / 70);
     this.windGain.gain.setTargetAtTime(0.02 + sp * sp * 0.5, t, 0.15);
     this.windFilter.frequency.setTargetAtTime(250 + sp * 1600, t, 0.2);
-    this.score.mix(state.drive ?? 0, state.quiet ?? 0, state.music ?? 1);
     this.fire.gain.gain.setTargetAtTime(Math.min(1, state.fire) * 0.7, t, 0.5);
     this.surf.gain.gain.setTargetAtTime((state.sea ?? 0) * 0.55, t, 0.8);
     this.crickets.gain.gain.setTargetAtTime((state.grass ?? 0) * (state.night ?? 0) * 0.16, t, 1.5);

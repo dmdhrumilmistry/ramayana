@@ -8,6 +8,7 @@ import regalia as rg
 from physique import sculpt
 from grace import graceful, makeup
 import skin
+import child
 from skin import blob
 
 RED, SAFFRON, GOLDTHREAD = '#a3141c', '#e8841a', '#e6b04c'
@@ -798,6 +799,14 @@ def long_cap(front=0.058, parted=False, arch=False):
 
 # -- Rāvaṇa -----------------------------------------------------------------------------------
 
+def clear_ears(cap):
+    """The same, with the ears left bare."""
+    def fn(body, rel, N):
+        ear = sum(blob(rel, body.rel(body.ear[d]) + (d * 0.004, 0, 0), (0.018, 0.034, 0.040)) for d in (-1, 1))
+        return cap(body, rel, N) * smooth(0.62, 0.30, ear)
+    return fn
+
+
 def tripundra(color='#e8e2d4', dot='#b01018'):
     """Three lines of ash across the brow: a devotee of Śiva."""
     def fn(body, col, rough, rel, N, P):
@@ -1230,12 +1239,12 @@ def dress_vanara(f):
 
 # -- the princes of Ayodhyā, the vānara king, the good brother, the queen --------------------------
 
-def topknot(f, dark, tip, flowers=False):
+def topknot(f, dark, tip, flowers=False, wide=1.0):
     """The matted locks of the forest: drawn up and wound on the crown of the head."""
     from jewel import frame_of  # noqa: F401
     B = f.body
     top = B.h(0, 0.070, 0.112)
-    combed(f, count=820, fine=1100, front=0.0580, gather=(0, 0.070, 0.118), length=0.17, arch=True)
+    combed(f, count=820, fine=1100, front=0.0580, gather=(0, 0.070, 0.118), length=0.17 * wide, arch=True, width=0.0150 * wide)
     # One thick lock, wound twice round and tucked in at the top: fine strands
     # laid side by side, a little unruly, over a dark core.
     rng = np.random.default_rng(5)
@@ -1356,7 +1365,35 @@ def dress_mandodari(f):
     jasmine(f, nape + [0, 0.006, 0.0], (0, 0.75, -0.65), r=0.026, n=18)
 
 
+def dress_child(f):
+    """The child his mother dressed that morning: a short red wrap, beads with a
+    charm, bells at his ankles, and his curls tied up out of his eyes."""
+    J, B = f.J, f.body
+    knee, hip = J['LeftLeg'][2], J['Hips'][2]
+    f.log('dhoti')
+    dhoti(f, dict(base='#c23a14', gold='#efbd55', bottom=[(0.0, 0.012, 'solid'), (0.018, 0.034, 'temple'), (0.058, 0.006, 'solid')], butti='flower', butti_gap=0.075, butti_size=0.024),
+          '#efbd55', '#e6a11e', knee - 0.09, top_up=0.13, fan=0.05, ends=False, belt=False, flare=0.045)
+    f.log('gold')
+    srf = f.surfaces()
+    rg.garland(f, 0.085, r=0.0085, half=0.105, color=matte('#7a2c12', 0.05), surf=srf, every=4, alt=GOLD, pendant=RUBY, pend_h=0.040, gap=0.006)
+    rg.earrings(f, 'kundala', RUBY, r=0.011)
+    rg.cuffs(f, t=0.80, width=0.018, style='rolled')
+    rg.anklets(f, t=0.80, r=0.0055)
+    f.log('hair')
+    sheets(f, '#1c100a', '#5a3620', '#8a5a32', '#dcae78', down=('#7a4c26', '#d0a066'))
+    topknot(f, '#1c100a', '#4a2c1a', wide=1.75)
+    brows(f, thick=0.0030, count=120, length=0.0085, lift=0.004)
+
+
 ROLES = {
+    # Hanumān as a child, who took the sun for a fruit.
+    'child': dict(
+        grow=child.grow, shape=both(child.plump, child.baby_face, child.little_vanara), dress=dress_child, skin_size=2048,
+        expression={'browInnerUp': 0.25, 'eyeWideLeft': 0.6, 'eyeWideRight': 0.6, 'mouthSmile': 0.6},
+        look=dict(skin='#d9a070', face='#e0a07a', face_w=0.6, contrast=0.35, reds=0.8, lips='#c46a5c', lips_w=0.4, warm='#dc6a4e', blush=1.0, kohl=0.45, iris='#7a4a20', brow='#2a180e', lash='#120a06', lash_w=0.9,
+                  fur=dict(color='#b98350', light='#e6bd8a', bare=bare_vanara, depth=0.06), marks=[brow_shade('#2c180c', 0.0022, 0.5), tilak()],
+                  cap=('#26160d', clear_ears(long_cap(0.058, arch=True))), rough=0.5),
+    ),
     'citizen': dict(
         expression={'browInnerUp': 0.1, 'mouthSmile': 0.25},
         shape=both(sculpt(0.55, 0.0), noble, MANLY, lambda B: rakshasa_ears(B)), dress=dress_citizen, skin_size=1024,

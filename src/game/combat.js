@@ -6,7 +6,9 @@
 
 import * as THREE from 'three';
 import { clamp, damp, angleDelta, smoothstep } from '../core/math.js';
+import { gauge, meets, reachOf } from '../player/shape.js';
 
+const _neck = new THREE.Vector3(), _tip = new THREE.Vector3(), _last = new THREE.Vector3();
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _f = new THREE.Vector3();
 
 // Where the weapon points through a blow, turned from straight ahead (to his
@@ -22,14 +24,22 @@ export const BLOWS = {
 };
 
 /** Where in its path a blow is at u (0..1): slow back, fast through, then eased. */
-export function sweep(B, u, lag = 0) {
+export function sweep(B, u, lag = 0, stop = null) {
   const a = B.hit[0], b = B.hit[1];
   u = clamp(u - lag, 0, 1);
-  if (u < a) return 0;
-  if (u > b) return 1;
-  const t = (u - a) / (b - a);
-  return t * t * (3 - 2 * t);
+  const t = clamp((u - a) / (b - a), 0, 1), k = t * t * (3 - 2 * t);
+  if (!stop) return k;
+  // Brought up short by a body: it stays there a moment and springs back.
+  const back = stop.back * smoothstep(0.03, 0.17, stop.age);
+  return Math.min(k, stop.k) - back;
 }
+
+/** Which way the arm (lag 0) or the weapon (lag 0.07) points: [turn, rise]. */
+export function course(B, u, lag, pitch = 0, stop = null) {
+  const k = sweep(B, u, lag, stop), wind = smoothstep(0, B.hit[0], u);
+  return [B.from[0] + (B.to[0] - B.from[0]) * k, (B.from[1] + (B.to[1] - B.from[1]) * k) * (B.stab ? 1 : wind) + pitch * smoothstep(0.2, 0.8, k)];
+}
+const LAG = 0.07, ARM = 0.50; // the weapon's lag behind the arm; the arm's length
 
 // Where a blow lands, by its path: a cut takes what is at arm's height on one
 // side, a smash the head and shoulders, a thrust the trunk. [part, chance]
@@ -93,6 +103,7 @@ export class Combat {
       const q = d * (1.7 - c);
       if (q < s) { s = q; best = n; }
     }
+    this.mark = best;
     m.foe = best ? { x: best.pos.x, y: best.pos.y + 1.15 * best.scale, z: best.pos.z, r: 0.35 * best.scale } : null;
     return best;
   }
@@ -109,56 +120,79 @@ export class Combat {
     // Wounds close once he is out of reach of them for a while.
     if (this.calm > 5 && this.health < this.max && !this.foes().some((n) => n.pos.distanceTo(m.pos) < 14 * m.size)) this.health = Math.min(this.max, this.health + 7 * dt);
     // His blow, along its path.
-    const b = m.blow;
+    const b = m.blow, T = this.mark;
+    if (b && m.foe && T && this.mayHit(T)) { m.foe.x = T.pos.x; m.foe.y = T.pos.y + 1.15 * T.scale; m.foe.z = T.pos.z; } // he watches them move
     if (b) {
-      const B = BLOWS[b.kind], u = b.t / b.len, now = sweep(B, u);
-      const was = b.was ?? 0;
-      if (now > was) this.reach(b, B, was, now);
-      b.was = now;
+      const B = BLOWS[b.kind], u = b.t / b.len, was = b.was ?? 0;
+      if (!b.stop && u > was) this.reach(b, B, was, u);
+      b.was = u;
     }
     // Dropping among them from a height, he lands like a boulder.
     if ((g.ev.slam || 0) > 0 || (g.ev.land || 0) > 0.75) this.shock(m.pos, Math.max(g.ev.slam || 0, g.ev.land || 0));
-    // Bodies do not pass through one another.
-    for (const n of g.cast.list) {
-      if (n.behave === 'flung' || n.behave === 'down' || n.behave === 'ride' || n.masks) continue;
-      const dx = m.pos.x - n.pos.x, dz = m.pos.z - n.pos.z, d = Math.hypot(dx, dz) || 1e-3, r = 0.30 * m.size + 0.30 * n.scale;
-      if (d < r && Math.abs(m.pos.y - n.pos.y) < 1.7 * Math.max(n.scale, m.size) && m.mode === 'ground') {
-        const k = (r - d) / d;
-        // The heavier gives less way.
-        const w = n.behave === 'chase' ? n.scale / (n.scale + m.size) : 1;
-        m.pos.x += dx * k * w; m.pos.z += dz * k * w;
-        n.pos.x -= dx * k * (1 - w); n.pos.z -= dz * k * (1 - w);
-      }
-    }
     this.crowd(dt);
     this.blood.update(dt);
   }
 
-  /** Whom his weapon passes through between two points of its path. */
-  reach(b, B, was, now) {
-    const g = this.g, m = g.m, arm = (B.heavy ? 1.75 : 1.65) * m.size;
-    const at = (k) => B.from[0] + (B.to[0] - B.from[0]) * k;
-    for (const n of g.cast.list) {
-      if (!this.mayHit(n) || b.hit.has(n)) continue;
-      const dx = n.pos.x - m.pos.x, dz = n.pos.z - m.pos.z, d = Math.hypot(dx, dz), wide = 0.36 * n.scale + 0.22 * m.size;
-      if (d > arm + wide || n.pos.y > m.pos.y + 2 * m.size || n.pos.y + 1.8 * n.scale < m.pos.y - 0.2) continue;
-      const a = angleDelta(m.heading, Math.atan2(dx, dz)), half = Math.asin(clamp(wide / Math.max(d, wide), 0, 1));
-      if (B.heavy ? Math.abs(a) > half + 0.25 || now < 0.55 : a + half < Math.min(at(was), at(now)) || a - half > Math.max(at(was), at(now))) continue;
-      if (d > 1 && g.world.collider.raycast(m.pos.x, m.pos.y + 1.2 * m.size, m.pos.z, dx / d, 0, dz / d, d - 0.3)) continue;
-      b.hit.add(n);
-      const side = Math.sign(B.to[0] - B.from[0]);
-      // The way the mace was moving, and away from him.
-      const ox = dx / Math.max(d, 0.01), oz = dz / Math.max(d, 0.01);
-      _d.set(ox, 0, oz);
-      if (!B.heavy) _d.multiplyScalar(0.75).add(_v.set(oz * side, 0, -ox * side).multiplyScalar(0.8)).normalize();
-      this.strike(n, B, _d, m.size);
+  /** Where the head and neck of his mace are at u of the blow: as he is posed. */
+  weapon(b, B, u, pitch, neck, tip) {
+    const m = this.g.m, s = m.size, h = m.heading, L = (this.long ??= gauge(this.g.hero.char.mace, true));
+    const fx = Math.sin(h), fz = Math.cos(h), go = (v, [a, e], l) => {
+      // Turn is to his left, as the pose has it.
+      const c = Math.cos(e) * l, x = Math.sin(a) * c, z = Math.cos(a) * c;
+      v.x += fz * x + fx * z; v.z += -fx * x + fz * z; v.y += Math.sin(e) * l;
+      return v;
+    };
+    const turn = course(B, u, 0)[0] * 0.3 * 0.7;
+    // The right shoulder comes round with the chest.
+    neck.set(m.pos.x, m.pos.y + 1.44 * s, m.pos.z);
+    go(neck, [turn - Math.PI / 2, 0], 0.19 * s);
+    go(neck, course(B, u, 0.0175, pitch), ARM * s);
+    const w = course(B, u, LAG, pitch), k = s;
+    go(tip.copy(neck), w, (L.tip - L.head) * k);
+    go(neck, w, L.neck * 0.45 * k);
+    return L.head * k;
+  }
+
+  /** Whom the mace meets between two moments of its path, and where on him. */
+  reach(b, B, u0, u1) {
+    const g = this.g, m = g.m;
+    if (!g.hero.char?.mace) return;
+    const near = g.cast.list.filter((n) => this.mayHit(n) && !b.hit.has(n) && Math.hypot(n.pos.x - m.pos.x, n.pos.z - m.pos.z) < 2.3 * m.size + 0.6 * n.scale && n.pos.y < m.pos.y + 2.4 * m.size && n.pos.y + 1.9 * n.scale > m.pos.y - 0.3);
+    const pitch = m.foe ? clamp(Math.atan2(m.foe.y - m.pos.y - 1.4 * m.size, Math.max(0.8, Math.hypot(m.foe.x - m.pos.x, m.foe.z - m.pos.z))), -0.8, 0.6) : 0;
+    const N = Math.max(2, Math.ceil((u1 - u0) * 60));
+    for (let i = 1; i <= N && near.length; i++) {
+      const u = u0 + ((u1 - u0) * i) / N, r = this.weapon(b, B, u, pitch, _neck, _tip);
+      if (sweep(B, u, LAG) < 0.04) { _last.copy(_tip); continue; }
+      for (const n of [...near]) {
+        const at = meets(n.char, _neck, _tip, r, 0.05 * m.size);
+        if (!at) continue;
+        near.splice(near.indexOf(n), 1);
+        const dx = n.pos.x - m.pos.x, dz = n.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 0.01;
+        if (d > 1 && g.world.collider.raycast(m.pos.x, m.pos.y + 1.2 * m.size, m.pos.z, dx / d, 0, dz / d, d - 0.3)) continue;
+        b.hit.add(n);
+        // Driven the way the head was going, and away from him.
+        this.weapon(b, B, u - 0.03, pitch, _neck, _last);
+        this.weapon(b, B, u, pitch, _neck, _tip);
+        _d.subVectors(_tip, _last).setY(0);
+        if (_d.lengthSq() > 1e-6) _d.normalize();
+        _d.multiplyScalar(B.heavy ? 0.25 : 0.8).add(_v.set(dx / d, 0, dz / d).multiplyScalar(0.75)).normalize();
+        this.strike(n, B, _d, m.size, B.heavy ? 'smash' : 'cut', at);
+        if (n.behave !== 'flung' && !b.stop) {
+          // He stands: the mace is stopped by him and springs back.
+          b.stop = { k: sweep(B, u, LAG), back: this.turned ? 0.34 : B.heavy ? 0.12 : 0.18, age: 0 };
+          b.t = Math.max(b.t, b.len * 0.60);
+          return;
+        }
+      }
     }
     // A wall in the way rings and throws dust.
-    if (!b.rang && now > 0.4) {
-      const h = m.heading + at(now), dx = Math.sin(h), dz = Math.cos(h), y = m.pos.y + (B.heavy ? 0.5 : 1.15) * m.size;
+    const now = sweep(B, u1, LAG);
+    if (!b.rang && now > 0.4 && now < 1) {
+      const arm = (B.heavy ? 1.75 : 1.65) * m.size, h = m.heading + course(B, u1, LAG)[0], dx = Math.sin(h), dz = Math.cos(h), y = m.pos.y + (B.heavy ? 0.5 : 1.15) * m.size;
       const hit = g.world.collider.raycast(m.pos.x, y, m.pos.z, dx, 0, dz, arm);
       if (hit) {
         b.rang = true;
+        b.stop = { k: now, back: 0.25, age: 0 }; b.t = Math.max(b.t, b.len * 0.60); // and throws it back
         const t = hit.t ?? hit;
         _p.set(m.pos.x + dx * t, y, m.pos.z + dz * t);
         g.fx.burst('spark', _p, 9, 6, 0.28, 0.09 * m.size, 1);
@@ -170,16 +204,18 @@ export class Combat {
   }
 
   /** The blow lands on n, driving along dir. */
-  strike(n, B, dir, size = 1, kind = B.heavy ? 'smash' : 'cut') {
+  strike(n, B, dir, size = 1, kind = B.heavy ? 'smash' : 'cut', met = null) {
     const g = this.g, f = this.mind(n);
+    this.turned = false;
     this.calm = Math.min(this.calm, 3);
     const heavy = !!B.heavy, tough = n.scale / size;
     // A raised shaft turns a light blow, if he meets it face to face.
     const facing = Math.sin(n.yaw) * -dir.x + Math.cos(n.yaw) * -dir.z;
-    const at = struck(n.char, kind, n.yaw, dir, n.scale, _p);
-    _p.addScaledVector(dir, -0.04 * n.scale);
+    const at = met ? { part: met.part === 'chest' && facing < -0.3 ? 'back' : met.part, side: met.side ?? (Math.random() < 0.5 ? 'Left' : 'Right') } : struck(n.char, kind, n.yaw, dir, n.scale, _p);
+    if (met) _p.copy(met.p); else _p.addScaledVector(dir, -0.04 * n.scale);
     if (n.behave !== 'chase') { n.behave = 'chase'; f.state = 'stagger'; f.t = 0.5; }
     if (f.state === 'guard' && facing > 0.1 && !heavy) {
+      this.turned = true;
       f.t = 0.35;
       n.push.addScaledVector(dir, B.push * 0.5 / tough);
       n.char.reel.hit(dir, 0.35);
@@ -292,14 +328,16 @@ export class Combat {
       case 'attack': {
         const b = f.blow, B = BLOWS[b.kind];
         b.t += dt;
+        if (b.stop) b.stop.age += dt;
         const u = b.t / b.len;
         if (u < B.hit[0]) { face(6); if (d > reach * 0.9) go(want, Math.min(4.6, (d - reach * 0.85) * 5)); } // comes on as he draws back
-        else if (u < B.hit[1]) { go(n.yaw, 3.2 * n.scale * (d > reach * 0.62 ? 1 : 0)); sp = Math.min(sp, 2); }
+        else if (u < B.hit[1]) { go(n.yaw, 3.2 * n.scale * (d > reach * 0.72 ? 1 : 0)); sp = Math.min(sp, 2); }
         if (!b.done && u > (B.hit[0] + B.hit[1]) / 2) {
           b.done = true;
           const a = Math.abs(angleDelta(n.yaw, want));
           if (d < reach * 1.12 + 0.2 && a < (B.stab ? 0.42 : 0.9) && !lost) {
-            this.hurt(B.harm * (n.might ?? 1), _d.set(dx / d, 0, dz / d), B, n);
+            const home = this.hurt(B.harm * (n.might ?? 1), _d.set(dx / d, 0, dz / d), B, n);
+            if (f.blow && !B.stab) b.stop = { k: Math.min(0.62, sweep(B, u, LAG) + 0.1), back: home ? 0.1 : 0.3, age: 0 };
           } else g.audio.play('whip', 0.25, 0.9);
         }
         if (u >= 1) { f.blow = null; f.state = 'circle'; f.t = 0.6; f.cool = (0.6 + Math.random() * 1.1) * (n.haste ?? 1); f.side *= Math.random() < 0.5 ? -1 : 1; }
@@ -344,6 +382,8 @@ export class Combat {
       by.push.addScaledVector(dir, -3);
       return false;
     }
+    // (Each time he has fallen in this chapter, the next blows weigh a little less.)
+    harm *= Math.max(0.45, 1 - 0.18 * (this.falls ?? 0));
     this.health -= harm;
     this.calm = 0;
     const at = c ? struck(c, B === BLOWS.hammer ? 'hammer' : B.stab ? 'thrust' : 'swipe', m.heading, dir, m.size, _p) : null;
@@ -367,6 +407,7 @@ export class Combat {
   die(dir, B) {
     const g = this.g, m = g.m;
     this.health = 0;
+    this.falls = (this.falls ?? 0) + 1;
     this.dead = 0.001;
     m.blow = null; m.locked = true;
     this.slow = 0.35;
@@ -403,25 +444,17 @@ export class Combat {
       const R = n.char.ragdoll;
       if (!R) continue;
       const v = R.speed ?? 0, h = R.pt.hips.p;
-      if (n.behave === 'flung' && v > 3.5) {
-        for (const o of g.cast.list) {
-          if (o === n || !this.mayHit(o) || o.behave !== 'chase' || o.bumped === n) continue;
-          _d.subVectors(o.pos, h).setY(0);
-          if (_d.length() < 0.75 * o.scale && Math.abs(o.pos.y - h.y) < 1.8 * o.scale) {
-            o.bumped = n;
-            _d.normalize();
-            const f = this.mind(o);
-            f.state = 'stagger'; f.t = 0.6; f.blow = null;
-            o.push.addScaledVector(_d, 3.5); o.char.reel.hit(_d, 0.9);
-            g.audio.play('thud', 0.5, 1.2);
-          }
-        }
-      }
       if (R.touched > 0 && !n.fell) { n.fell = true; g.audio.play('thud', clamp(v / 9, 0.25, 0.8), 1.1 / Math.sqrt(n.scale)); }
       if (n.hp <= 0 && !n.gentle && n.bled === 0 && n.behave === 'down') { n.bled = 1; const p = R.pt.chest.p; this.blood.pool(p.x, p.z, p.y + 0.3, 0.42 * n.scale); }
       // He can shove a body with his feet and his weight.
       const m = g.m;
-      if (m.mode === 'ground' && Math.abs(m.pos.y - h.y) < m.size) R.shove(_f.copy(m.pos).setY(m.pos.y + 0.35 * m.size), 0.42 * m.size, m.vel);
+      if (m.mode === 'ground' && Math.abs(m.pos.y - h.y) < m.size) R.shove(_f.copy(m.pos).setY(m.pos.y + 0.35 * m.size), 0.34 * m.size, m.vel);
+      // And the mace drives before it whoever is in its way as he falls.
+      const mace = g.hero.char?.mace;
+      if (m.blow && mace && !g.hero.char.stowed && h.distanceToSquared(m.pos) < (3 * m.size) ** 2) {
+        const w = reachOf(mace, gauge(mace, true));
+        R.shove(w.tip, mace.gauge.head * w.k, _v.set(1, 0, 0)); R.shove(_f.copy(w.neck).lerp(w.grip, 0.5), 0.05 * m.size, _v);
+      }
     }
   }
 }

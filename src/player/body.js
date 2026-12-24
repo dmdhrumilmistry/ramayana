@@ -39,7 +39,7 @@ export function shift(bone, v) {
   bone.updateMatrixWorld(true);
 }
 
-const _fwd = new THREE.Vector3(0, 0, 1);
+const _fwd = new THREE.Vector3(0, 0, 1), _cl = new THREE.Vector3();
 /** Bend a leg so that the ankle comes to `to`, the foot keeping its turn. */
 function reach(hip, knee, foot, to) {
   _a.setFromMatrixPosition(hip.matrixWorld);
@@ -201,6 +201,35 @@ export class Body {
         const up = (l.at.y - y0) / scale, w = on * (1 - smoothstep(0.14, 0.30, up));
         if (w > 0.01) turnWorld(l.foot, _q.setFromUnitVectors(UP, l.n).slerp(_f.identity(), 1 - w));
       }
+    }
+  }
+
+  /**
+   * Hands and feet on the rock or the wall he climbs. at: where his feet are;
+   * up, right: along the face; n: out of it; phase: hand over hand;
+   * touch(p): moves p onto the face, or returns false where there is none.
+   */
+  cling(on, scale, { at, up, right, n, phase, touch }) {
+    const B = this.char.bones;
+    if (on < 0.02) return;
+    const s = Math.sin(phase), lift = Math.cos(phase);
+    for (const [side, k] of [['Left', -1], ['Right', 1]]) {
+      // The left hand goes with the right foot.
+      const w = s * k, off = Math.max(0, lift * k) * 0.13;
+      const hand = [B[side + 'Arm'], B[side + 'ForeArm'], B[side + 'Hand']], leg = [B[side + 'UpLeg'], B[side + 'Leg'], B[side + 'Foot']];
+      for (const [bones, x, y, gap, out] of [[hand, 0.31, 1.70 + 0.24 * w, 0.05 + off, 0.5], [leg, 0.23, 0.20 - 0.22 * w, 0.08 + 0.13 - Math.min(off, 0.13), 0.9]]) {
+        if (bones.some((b) => !b)) continue;
+        const to = _cl.copy(at).addScaledVector(right, x * k * scale).addScaledVector(up, y * scale);
+        if (!touch(to)) continue;
+        to.addScaledVector(n, gap * scale);
+        to.lerp(_t.setFromMatrixPosition(bones[2].matrixWorld), 1 - on);
+        _fwd.copy(right).multiplyScalar(k * 0.8).addScaledVector(n, out).addScaledVector(up, bones === hand ? -0.8 : 0.5).normalize();
+        reach(bones[0], bones[1], bones[2], to.clone());
+      }
+      // Palms and soles against it.
+      const lay = (b, c, dir) => { if (b && c) { b.getWorldQuaternion(_w); _t.copy(c.position).normalize().applyQuaternion(_w); _q.setFromUnitVectors(_t, _d.copy(dir).normalize()).slerp(_f.identity(), 1 - on); setWorld(b, _w.premultiply(_q)); } };
+      lay(B[side + 'Foot'], B[side + 'ToeBase'], _k.copy(up).addScaledVector(n, -0.55).addScaledVector(right, k * 0.5));
+      lay(B[side + 'Hand'], B[side + 'HandMiddle1'] ?? B[side + 'HandIndex1'], _k.copy(up).addScaledVector(n, -0.12));
     }
   }
 

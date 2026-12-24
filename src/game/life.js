@@ -197,6 +197,12 @@ export class Life {
         if (a.state === 'walk' && Math.random() < dt * 0.6) { a.state = 'stand'; a.wait = 2; a.goal = null; }
       }
     }
+    // Shoved by something with more weight in it.
+    if (a.push && a.push.lengthSq() > 0.01) {
+      const nx = a.pos.x + a.push.x * dt, nz = a.pos.z + a.push.z * dt, y = K.floats ? s.y : this.ground(nx, nz, a.pos.y + 0.6);
+      if (K.floats ? this.afloat(s, nx, nz) : Math.abs(y - a.pos.y) < 0.8 && this.free(K, nx, nz, y)) { a.pos.x = nx; a.pos.z = nz; a.moved = true; } else a.push.set(0, 0, 0);
+      a.push.multiplyScalar(Math.exp(-(K.floats ? 1.5 : 4.5) * dt));
+    }
     // Stride: as long as the ground it covers.
     a.run = damp(a.run, a.speed > K.run * 0.45 ? 1 : 0, 5, dt);
     const amp = a.speed < 0.04 ? 0 : 0.24 + 0.34 * a.run;
@@ -231,20 +237,6 @@ export class Life {
     if (s.place !== 'moat') return Math.hypot(x - s.x, z - s.z) < s.r + 0.6;
     const r = Math.hypot(x, z), r0 = Math.hypot(s.x, s.z);
     return Math.abs(r - r0) < s.r + 0.4;
-  }
-
-  /** He cannot walk through a cow. */
-  push(a, m) {
-    const top = a.pos.y + a.K.leg * a.scale * 1.45;
-    if (m.pos.y > top || m.pos.y + 1.7 * m.size < a.pos.y || m.mode === 'fly') return;
-    const sn = Math.sin(a.yaw), cs = Math.cos(a.yaw), dx = m.pos.x - a.pos.x, dz = m.pos.z - a.pos.z;
-    const L = a.K.body[0] * a.scale, W = a.K.body[1] * a.scale + 0.28 * m.size;
-    const f = clamp(dx * sn + dz * cs, -L + W * 0.4, L - W * 0.4), ox = dx - sn * f, oz = dz - cs * f, d = Math.hypot(ox, oz);
-    if (d >= W || d < 1e-4) return;
-    const k = (W - d) / d;
-    m.pos.x += ox * k; m.pos.z += oz * k;
-    const v = (m.vel.x * ox + m.vel.z * oz) / d;
-    if (v < 0) { m.vel.x -= (ox / d) * v; m.vel.z -= (oz / d) * v; }
   }
 
   /** The gentle beast he stands beside, if any. */
@@ -314,7 +306,6 @@ export class Life {
     for (const list of this.live.values()) for (const a of list) {
       const dc = a.pos.distanceTo(cam);
       this.think(a, dt, ctx);
-      if (a.K.heavy && a.d < 4 + 2 * ctx.playerSize) this.push(a, this.game.m);
       if (a.K.call && dc < vd && Math.random() < 0.3) { voice = a; vd = dc; }
       const H = this.herds[a.kind], h = dc < near * FAR_OF[a.kind] ? H.near : H.far;
       if (h.mesh.count >= max) continue;

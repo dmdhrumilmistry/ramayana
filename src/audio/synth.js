@@ -1,57 +1,19 @@
 // Every sound in the game, worked out from sums: no samples. This runs in a
-// worker while the page loads (synth.worker.js), so the music is ready by the
+// worker while the page loads (synth.worker.js), so they are ready by the
 // first touch and making it never holds up a frame.
 
 export const SR = 44100;
-export const SA = 138.59; // C#3: every rāga here stands on the same Sa
 
 let seed = 12345;
 const noise = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
 const rnd = noise;
 const w = 2 * Math.PI;
 
-/** A sound is { ch: channels of samples }: one pair for the effects ... */
+/** A sound is a pair of channels of samples. */
 const stereo = (sec, fill) => () => {
   const n = Math.floor(sec * SR), L = new Float32Array(n), R = new Float32Array(n);
   fill(L, R, n);
   return [L, R];
-};
-/** ... and one, brought to full level with its end faded, for the instruments. */
-const mono = (sec, fill) => () => {
-  const n = Math.floor(sec * SR), d = new Float32Array(n);
-  fill(d, n);
-  let peak = 1e-6;
-  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
-  for (let i = 0; i < n; i++) d[i] *= (0.9 / peak) * Math.min(1, (n - i) / 900);
-  return [d];
-};
-
-/** A plucked string: a loop of noise that softens as it rings. bright 0..1, buzz the bridge's rattle. */
-function string(d, n, f, ring, bright, buzz) {
-  const period = SR / f, len = Math.floor(period), frac = period - len;
-  const line = new Float32Array(len + 2);
-  let lp = 0;
-  for (let i = 0; i < line.length; i++) { lp += (noise() - lp) * (0.25 + 0.75 * bright); line[i] = lp; }
-  const keep = Math.pow(0.001, 1 / (f * ring));
-  let at = 0, prev = 0, hold = 0;
-  for (let i = 0; i < n; i++) {
-    const a = line[at], b = line[(at + 1) % (len + 1)], s = a + (b - a) * frac;
-    const soft = s * (0.5 + 0.5 * bright) + prev * (0.5 - 0.5 * bright);
-    prev = s;
-    line[at] = soft * keep;
-    at = (at + 1) % (len + 1);
-    const t = i / SR, y = buzz ? Math.tanh(s * (1 + buzz * 7 * Math.exp(-t * 0.8))) : s;
-    hold += (y - hold) * (0.35 + 0.6 * bright);
-    d[i] += hold * Math.min(1, i / 40);
-  }
-}
-
-const DRUMS = {
-  D: (t, w) => Math.sin(w * (72 + 58 * Math.exp(-t * 10)) * t) * Math.exp(-t * 6) + 0.45 * (Math.sin(w * 277 * t) + 0.5 * Math.sin(w * 556 * t)) * Math.exp(-t * 9) + noise() * Math.exp(-t * 110) * 0.35,
-  G: (t, w) => Math.sin(w * (66 + 70 * Math.exp(-t * 8)) * t) * Math.exp(-t * 5.5) + noise() * Math.exp(-t * 120) * 0.15,
-  N: (t, w) => (Math.sin(w * 277 * t) * 0.6 + 0.6 * Math.sin(w * 556 * t) + 0.35 * Math.sin(w * 833 * t)) * Math.exp(-t * 16) + noise() * Math.exp(-t * 130) * 0.5,
-  T: (t, w) => (Math.sin(w * 277 * t) + 0.5 * Math.sin(w * 415 * t) + 0.25 * Math.sin(w * 556 * t)) * Math.exp(-t * 6) + noise() * Math.exp(-t * 160) * 0.2,
-  k: (t) => noise() * Math.exp(-t * 55),
 };
 
 function bell(L, R, at, f, amp, dur = 3) {
@@ -90,24 +52,6 @@ const swell = (t, u) => Math.min(1, u * 7) * Math.min(1, (1 - u) * 3.5);
 /** name → maker, the first needed first. */
 export const SOUNDS = {
   noise: stereo(4, (L, R, n) => { for (let i = 0; i < n; i++) { L[i] = rnd(); R[i] = rnd(); } }),
-  breath: mono(2, (d, n) => { for (let i = 0; i < n; i++) d[i] = noise(); }),
-  tanpura0: mono(5, (d, n) => string(d, n, SA * 0.75, 7, 0.9, 0.9)),
-  tanpura1: mono(5, (d, n) => string(d, n, SA * 1, 7, 0.9, 0.9)),
-  tanpura2: mono(5, (d, n) => string(d, n, SA * 0.5, 7, 0.9, 0.9)),
-  ...Object.fromEntries(Object.entries(DRUMS).map(([k, fn]) => [`drum${k}`, mono(0.7, (d, n) => { for (let i = 0; i < n; i++) d[i] = fn(i / SR, w); })])),
-  // The nagāra: a great kettledrum, felt as much as heard.
-  drumO: mono(1.6, (d, n) => {
-    let lp = 0;
-    for (let i = 0; i < n; i++) { const t = i / SR; lp += (noise() - lp) * 0.12; d[i] = Math.sin(w * (52 + 46 * Math.exp(-t * 14)) * t) * Math.exp(-t * 3.4) + 0.4 * Math.sin(w * 121 * t) * Math.exp(-t * 7) + lp * 1.4 * Math.exp(-t * 26); }
-  }),
-  // Manjīrā: small cymbals.
-  drumx: mono(0.9, (d, n) => { for (let i = 0; i < n; i++) { const t = i / SR; d[i] = ([2637, 3951, 5290, 7012, 8810].reduce((a, f, k) => a + Math.sin(w * f * t + k) / (1 + k * 0.5), 0) + noise() * 0.4) * Math.exp(-t * 9); } }),
-  santur0: mono(2.2, (d, n) => { for (const [k, r] of [[1, 2.4], [1.004, 2.2], [0.997, 2]]) string(d, n, SA * 1 * k, r, 0.97, 0); }),
-  sitar0: mono(2.6, (d, n) => { string(d, n, SA * 1, 2.6, 0.92, 0.5); string(d, n, SA * 1 * 1.003, 2.2, 0.9, 0.3); }),
-  santur1: mono(2.2, (d, n) => { for (const [k, r] of [[1, 2.4], [1.004, 2.2], [0.997, 2]]) string(d, n, SA * 2 * k, r, 0.97, 0); }),
-  sitar1: mono(2.6, (d, n) => { string(d, n, SA * 2, 2.6, 0.92, 0.5); string(d, n, SA * 2 * 1.003, 2.2, 0.9, 0.3); }),
-  santur2: mono(2.2, (d, n) => { for (const [k, r] of [[1, 2.4], [1.004, 2.2], [0.997, 2]]) string(d, n, SA * 4 * k, r, 0.97, 0); }),
-  sitar2: mono(2.6, (d, n) => { string(d, n, SA * 4, 2.6, 0.92, 0.5); string(d, n, SA * 4 * 1.003, 2.2, 0.9, 0.3); }),
   fire: stereo(3, (L, R, n) => {
   let lp = 0;
   for (let i = 0; i < n; i++) {
