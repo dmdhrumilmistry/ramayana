@@ -3,7 +3,7 @@
 import numpy as np
 from core import Surface, unit, lerp, smooth, srgb, mix, noise
 from groom import strand_sheet, fur_sheet, whisker_sheet, MASS, BREAK, THIN, STRAY
-from jewel import GOLD, RUBY, EMERALD, SAPPHIRE, PEARL, matte
+from jewel import GOLD, RUBY, EMERALD, SAPPHIRE, PEARL, matte, petal
 import regalia as rg
 from physique import sculpt
 from grace import graceful, makeup
@@ -527,6 +527,33 @@ def stubble(color='#0c0908', w=0.8):
 
 
 # -- faces -----------------------------------------------------------------------------
+
+def princely(B):
+    """The face the poets give Rāma: a smooth oval with a firm chin, long eyes
+    under full arched brows set well apart, a fine straight nose, full lips
+    that are about to smile. Strong, and nothing hard or hollow in it."""
+    L = B.rel(B.lips)
+    for d in (-1, 1):
+        push(B, (d * 0.052, 0.004, -0.046), (0.020, 0.034, 0.018), (d * 0.0016, -0.0010, 0.0006))   # cheekbones, set high
+        push(B, (d * 0.042, -0.004, -0.066), (0.018, 0.032, 0.020), (d * 0.0016, -0.0030, 0))       # no hollow under them
+        push(B, (d * 0.048, 0.006, -0.082), (0.018, 0.034, 0.018), (d * 0.0040, -0.0022, 0))        # and the jaw in one line with them
+        push(B, (d * 0.026, -0.018, -0.108), (0.016, 0.030, 0.014), (d * 0.0026, -0.0014, 0))       # chin
+        push(B, (d * 0.014, -0.030, 0.019), (0.012, 0.028, 0.009), (d * 0.0012, 0.0010, 0.0034))    # the frown let go
+        push(B, (d * 0.034, -0.030, 0.021), (0.018, 0.028, 0.008), (0, -0.0010, 0.0016))            # the arch
+        push(B, L + (d * 0.022, 0.006, 0.001), (0.008, 0.020, 0.008), (d * 0.0016, 0.0008, 0.0014)) # corners of the mouth
+    e = {d: B.rel(B.eyes[d][0]) for d in (-1, 1)}
+    for d in (-1, 1):
+        scale_about(B, e[d], (0.024, 0.050, 0.016), (1.07, 1.02, 1.03))                             # long as a petal
+        push(B, e[d] + (d * 0.018, 0, 0.002), (0.009, 0.030, 0.008), (d * 0.0012, 0, 0.0012))
+    scale_about(B, (0, -0.040, -0.040), (0.018, 0.030, 0.012), (0.92, 1, 1))                        # the nose, fine at the tip
+    scale_about(B, L, (0.030, 0.030, 0.015), (1.05, 1.0, 1.16))
+    push(B, L + (0, 0, -0.006), (0.014, 0.018, 0.007), (0, -0.0016, -0.0004))                       # the lower lip
+    push(B, (0, -0.030, -0.110), (0.018, 0.026, 0.012), (0, -0.0010, -0.0010))
+
+
+# The same face from the side: brow, a straight bridge, lips full, chin under them.
+PRINCELY = outline((0.004, -0.0325, 0.010, 0.010), (-0.020, -0.0435, 0.0095, 0.012), (-0.031, -0.0500, 0.0085, 0.008), (-0.0405, -0.0538, 0.0095, 0.008), (-0.050, -0.0465, 0.010, 0.006), (-0.057, -0.0405, 0.013, 0.005), (-0.096, -0.0360, 0.024, 0.008), (-0.111, -0.0420, 0.026, 0.013))
+
 
 def noble(B):
     """A hero's bones: a broad jaw, a firm chin, high cheeks, a deep-set brow."""
@@ -1209,17 +1236,31 @@ def topknot(f, dark, tip, flowers=False):
     B = f.body
     top = B.h(0, 0.070, 0.112)
     combed(f, count=820, fine=1100, front=0.0580, gather=(0, 0.070, 0.118), length=0.17, arch=True)
-    for k, (rr, h, t) in enumerate(((0.031, 0.0, 0.0130), (0.028, 0.019, 0.0125), (0.021, 0.037, 0.0115))):
-        a = np.linspace(0, 2 * np.pi, 36, endpoint=False)
-        ring = top + np.stack([np.cos(a) * rr, np.sin(a) * rr, h + 0.005 * np.sin(a + k * 2)], 1) * B.s
-        # Wound of three strands, so that it reads as hair and not as a ring.
-        for j in range(3):
-            q = a * 5 + j * 2.0944
-            out = np.stack([np.cos(a) * np.cos(q), np.sin(a) * np.cos(q), np.sin(q)], 1) * 0.0052 * B.s
-            f.smith.tube(ring + out, t * 0.62 * B.s, 'Head', seg=7, closed=True, color=matte(dark if j else tip, 0.0))
-    f.smith.ball(top + np.array([0, 0, 0.044]) * B.s, 0.019 * B.s, 'Head', matte(dark), rings=8, segs=14)
+    # One thick lock, wound twice round and tucked in at the top: fine strands
+    # laid side by side, a little unruly, over a dark core.
+    rng = np.random.default_rng(5)
+    a = np.linspace(0, 2 * np.pi * 2.35, 76)
+    u = a / a[-1]
+    rr, h, t = 0.027 - 0.017 * u ** 2.2, 0.002 + 0.040 * u ** 0.9, 0.0140 - 0.0035 * u
+    core_ = np.stack([np.cos(a) * rr, np.sin(a) * rr, h], 1)
+    f.smith.tube(top + core_ * B.s, t * 0.90 * B.s, 'Head', seg=8, color=matte(dark, 0.0))
+    d0, d1 = srgb(dark), srgb(tip)
+    for j in range(26):
+        q = j * 2 * np.pi / 26 + rng.normal(0, 0.06) + a * 0.42 + 0.10 * np.sin(a * rng.uniform(1.2, 2.4) + rng.uniform(0, 6))
+        o = t * (0.93 + rng.uniform(-0.04, 0.07))
+        out = np.stack([np.cos(a) * np.cos(q), np.sin(a) * np.cos(q), np.sin(q)], 1) * o[:, None]
+        k = rng.uniform(0, 0.8) ** 1.5
+        f.smith.tube(top + (core_ + out) * B.s, 0.0021 * B.s, 'Head', seg=4, color=petal('#%02x%02x%02x' % tuple(int(255 * (c0 * (1 - k) + c1 * k) ** (1 / 2.2)) for c0, c1 in zip(d0, d1))))
     if flowers:
         jasmine(f, top + np.array([0, 0, 0.006]) * B.s, (0, 0, 1), r=0.040, n=22)
+
+
+def groom_prince(f, flowers=True):
+    """Long dark hair, its upper half wound on the crown, and strong brows."""
+    sheets(f, '#0b0807', '#33221a', '#0b0807', '#33221a')
+    mane(f, count=1100, length=0.23, zmax=0.030, width=0.0140, wave=(0.007, 0.095), layer=0.016)
+    topknot(f, '#120c0a', '#2a1c15', flowers)
+    brows(f, thick=0.0040, count=230, length=0.0098)
 
 
 def dress_prince(f, silk='#dba01c', edge='#a3341a', cloak='#c8761c', stone=EMERALD, flowers=True):
@@ -1242,10 +1283,7 @@ def dress_prince(f, silk='#dba01c', edge='#a3341a', cloak='#c8761c', stone=EMERA
     P, W, c, r = rg.thread(f)
     f.smith.tube(P, r, 'Spine2', seg=5, closed=True, color=c, W=W)
     f.log('hair')
-    sheets(f, '#0b0807', '#33221a', '#0b0807', '#33221a')
-    mane(f, count=720, length=0.20, zmax=0.030, wave=(0.007, 0.10))
-    topknot(f, '#120c0a', '#2a1c15', flowers)
-    brows(f, thick=0.0034, count=180, length=0.0095)
+    groom_prince(f, flowers)
 
 
 def dress_sugriva(f):
@@ -1396,10 +1434,10 @@ ROLES = {
     ),
     # Rāma, "dark as a blue lotus, his eyes long as its petals", in the dress of the forest.
     'rama': dict(
-        expression={'browInnerUp': 0.22, 'mouthSmile': 0.34},
-        shape=both(heroic(0.75, 0.002), sculpt(0.9), graceful(0.35, 0.85, 0.0), noble, MANLY), dress=dress_prince, skin_size=2048, hair_size=2048,
-        look=dict(skin='#5f7f95', reds=0.5, contrast=0.7, lips='#8a4a5a', lips_w=0.5, warm='#8a5a78', blush=0.5, kohl=0.75, iris='#4a2c18', brow='#070608', lash='#050405', lash_w=0.5,
-                  marks=[brow_shade('#070608', 0.0030, 0.7), tilak()], cap=('#0c0908', long_cap(0.058, arch=True)), rough=0.46),
+        expression={'browInnerUp': 0.20, 'mouthSmile': 0.40, 'eyeSquintLeft': 0.25, 'eyeSquintRight': 0.25, 'eyeBlinkLeft': 0.10, 'eyeBlinkRight': 0.10},
+        shape=both(heroic(0.75, 0.002), sculpt(0.9), graceful(0.30, 1.0, 0.0), princely, PRINCELY), dress=dress_prince, skin_size=2048, hair_size=2048,
+        look=dict(skin='#6b8095', reds=0.95, contrast=0.85, lips='#8a5664', lips_w=0.5, warm='#a06c74', blush=0.6, kohl=0.8, shadow=0.35, iris='#6e4220', brow='#070608', lash='#050405', lash_w=0.6,
+                  marks=[brow_shade('#070608', 0.0036, 0.8), tilak()], cap=('#080605', long_cap(0.058, arch=True)), rough=0.57),
     ),
     # Lakṣmaṇa, golden as his brother is dark, and quicker to anger.
     'lakshmana': dict(
