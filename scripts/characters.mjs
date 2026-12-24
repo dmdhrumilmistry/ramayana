@@ -259,13 +259,15 @@ Object.assign(CAST, {
   sugriva: { ...CAST.hanuman, age: 0.52, height: 0.74, weight: 0.56 },
   vibhishana: { ...CAST.ravana, age: 0.6, muscle: 0.65, weight: 0.52, height: 0.78, attractiveness: 0.8 },
   mandodari: { ...CAST.sita, age: 0.54, height: 0.56, weight: 0.44 },
+  // Hanumān as his mother knew him: his own rig, made a small child's in child.py.
+  child: { rig: 'hanuman' },
 });
 
 const names = Object.keys(CAST).filter((n) => !only.length || only.includes(n));
 const rigs = {};
 for (const name of names) {
-  const cached = join(rigDir, `${name}.glb`);
-  rigs[name] = reuseRigs && existsSync(cached) ? cached : exportRig(name, CAST[name]);
+  const of = CAST[name].rig ?? name, cached = join(rigDir, `${of}.glb`);
+  rigs[name] = (reuseRigs || of !== name) && existsSync(cached) ? cached : exportRig(of, CAST[of]);
 }
 // Each figure takes a minute or two on one core: work on three at a time.
 if (!rigsOnly) {

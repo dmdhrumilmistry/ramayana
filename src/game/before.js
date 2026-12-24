@@ -43,16 +43,16 @@ const summit = () => onGround({ world: G.world }, RISHYAMUKA.x + 6, RISHYAMUKA.z
 let G = null;
 
 const sunChapter = {
-  id: 'sun', music: 'dawn', needs: ['lady'],
+  id: 'sun', music: 'dawn', needs: ['lady', 'child'],
   title: 'The Child Who Leapt at the Sun',
   line: 'He saw it rising, round and red, and took it for a ripe fruit.',
   close: 'He forgot his strength, as the sages had said he would. The world would wait for him to need it.',
   clock: [6.4, 9000], // the sun just risen
   start(g) {
     G = g;
-    if (g.hero.char.mace) g.hero.char.mace.visible = false; // that comes later
-    g.sizes = [0.5];
-    g.m.sizeTarget = g.m.size = 0.5;
+    g.hero.wear('child');
+    g.sizes = [0.42];
+    g.m.sizeTarget = g.m.size = 0.42;
     g.m.canFly = false;
     const p = onGround(g, RISHYAMUKA.x + 46, RISHYAMUKA.z + 66);
     g.m.place(p, -2.6);
@@ -141,7 +141,7 @@ const sunChapter = {
     }
   },
   checkpoint(g) { g.m.place(summit(), 0); return 2; },
-  end(g) { if (g.hero.char.mace) g.hero.char.mace.visible = true; g.rings.clear(); g.cam.cinematic = null; g.m.locked = false; g.hud.fadeTo(false); },
+  end(g) { g.hero.wear(null); g.rings.clear(); g.cam.cinematic = null; g.m.locked = false; g.hud.fadeTo(false); },
 };
 
 // ------------------------------------------------------------ Pampā
@@ -226,13 +226,12 @@ const pampaChapter = {
         if (s.enter()) g.goal('Go down to the two strangers by the lake', 'Swing from tree to tree with <kbd>E</kbd>, or run down through the woods.', g.shore, 'Strangers');
         if (m.pos.distanceTo(g.shore) < 34 && m.mode === 'ground' && !s.stop) {
           s.stop = true;
-          const you = g.cast.add('sage', { at: m.pos.clone(), yaw: m.heading, name: 'Hanumān' });
-          g.deeds.mask(you);
+          g.deeds.mask('sage');
           g.goal('Speak with them', 'Walk up to them. They see a mendicant.', g.shore, 'Strangers');
         }
         if (s.stop && !s.done && m.pos.distanceTo(g.shore) < 5 && m.mode === 'ground') {
           s.done = true;
-          g.talk(strangers, { 'Rāma': rama, 'Lakṣmaṇa': lak, ...(g.deeds.stand ? { 'Hanumān': g.deeds.stand } : {}) }, () => { g.checkpoint = 2; s.go(2); });
+          g.talk(strangers, { 'Rāma': rama, 'Lakṣmaṇa': lak }, () => { g.checkpoint = 2; s.go(2); });
         }
         break;
       case 2:

@@ -19,7 +19,6 @@ export class Deeds {
     this.arrows = [];
     this.fires = [];
     this.props = [];
-    this.stand = null; // a figure in Hanumān's place, while he goes disguised
     this.group = new THREE.Group();
     g.scene.add(this.group);
   }
@@ -81,19 +80,8 @@ export class Deeds {
 
   // ------------------------------------------------------ disguise
   /** He goes as someone else: `n` stands where he stands. */
-  mask(n) {
-    if (!n) return;
-    this.stand = n;
-    n.masks = true;
-    this.puff();
-  }
-  unmask() {
-    const n = this.stand;
-    if (!n) return;
-    this.stand = null;
-    if (this.g.cast.list.includes(n)) this.g.cast.remove(n);
-    this.puff();
-  }
+  mask(kind) { this.g.hero.wear(kind); if (this.g.hero.worn) this.puff(); }
+  unmask() { if (this.g.hero.worn !== 'sage') return; this.g.hero.wear(null); this.puff(); }
   puff() {
     const p = this.g.m.pos;
     for (let i = 0; i < 34; i++) { const a = Math.random() * 6.28; this.g.fx.spawn('spark', p.x + Math.cos(a) * 0.4, p.y + Math.random() * 1.9, p.z + Math.sin(a) * 0.4, Math.cos(a) * 1.5, 0.6 + Math.random(), Math.sin(a) * 1.5, 0.9, 0.12); }
@@ -124,7 +112,6 @@ export class Deeds {
 
   update(dt) {
     const g = this.g;
-    if (this.stand) { this.stand.pos.copy(g.m.pos); this.stand.yaw = g.m.heading; this.stand.turnTo = undefined; this.stand.behave = 'idle'; }
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i], step = Math.min(dt, a.left);
       a.o.position.addScaledVector(a.v, step);
