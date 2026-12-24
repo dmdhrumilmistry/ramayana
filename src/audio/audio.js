@@ -24,7 +24,7 @@ function synthesize() {
   });
 }
 
-const FOLEY = ['moo', 'bleat', 'trumpet', 'peacock', 'bell', 'bellLow', 'conch', 'whip', 'hit', 'clang', 'grunt', 'cry', 'thud', 'splash', 'strike', 'roar', 'ignite'];
+const FOLEY = ['moo', 'bleat', 'trumpet', 'peacock', 'bell', 'bellLow', 'conch', 'whip', 'hit', 'clang', 'grunt', 'cry', 'thud', 'splash', 'strike', 'roar', 'ignite', 'step', 'stepSoft', 'scrape', 'chirp', 'koel'];
 
 export class Audio {
   constructor() {
@@ -135,13 +135,17 @@ export class Audio {
     w.start();
     // Fire crackle bed.
     this.fire = this.loop(buf('fire'), 0, 0.1);
+    // The land's own sounds: the sea on its shore, and crickets after dark.
+    this.surf = this.loop(buf('surf'), 0, 0.1);
+    this.crickets = this.loop(buf('crickets'), 0, 0.05);
+    this.nextBird = 0;
     this.shots = Object.fromEntries(FOLEY.map((k) => [k, buf(k)]));
   }
 
   play(name, gain = 1, rate = 1) {
     if (!this.ready || !this.on) return;
     const s = this.ctx.createBufferSource();
-    s.buffer = this.shots[name];
+    if (!(s.buffer = this.shots[name] ?? null)) return;
     s.playbackRate.value = rate;
     const g = this.ctx.createGain();
     g.gain.value = gain;
@@ -168,5 +172,13 @@ export class Audio {
     this.windFilter.frequency.setTargetAtTime(250 + sp * 1600, t, 0.2);
     this.score.mix(state.drive ?? 0, state.quiet ?? 0, state.music ?? 1);
     this.fire.gain.gain.setTargetAtTime(Math.min(1, state.fire) * 0.7, t, 0.5);
+    this.surf.gain.gain.setTargetAtTime((state.sea ?? 0) * 0.55, t, 0.8);
+    this.crickets.gain.gain.setTargetAtTime((state.grass ?? 0) * (state.night ?? 0) * 0.16, t, 1.5);
+    // By day the birds call from the trees, now one and now another.
+    if (t > this.nextBird) {
+      this.nextBird = t + 1.5 + Math.random() * 7;
+      const k = (state.grass ?? 0) * (1 - (state.night ?? 0));
+      if (k > 0.2) this.play(Math.random() < 0.72 ? 'chirp' : 'koel', k * (0.05 + Math.random() * 0.13), 0.85 + Math.random() * 0.35);
+    }
   }
 }

@@ -391,7 +391,14 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         // Burning Lanka reflected.
         col += vec3(1.2, .4, .1) * uFire * fres * .5;
         float f = 1. - exp(-dist * uFogDensity * .7);
-        col = mix(col, uFogColor, f);
+        // Far out it takes the very colour the sky has there, so that the two
+        // meet in haze and not along a ruled line.
+        float sdh = max(dot(normalize(vec3(-V.x, 0., -V.z)), uSunDir), 0.);
+        vec3 brink = uSkyHorizon + uSkyGlow * (pow(sdh, 6.) * .9 + pow(sdh, 2.) * .25 * exp(-abs(uSunDir.y) * 3.));
+        col = mix(col, mix(uFogColor, brink, smoothstep(.55, .97, f)), f);
+        // At the edge of a sliver the values handed over can run far past
+        // their ends; one such pixel would blaze across the whole picture.
+        if (!(dot(col, col) < 1e5)) col = brink; else col = max(col, 0.);
         gl_FragColor = vec4(col, 1.);
       }`,
   });

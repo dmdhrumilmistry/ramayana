@@ -11,8 +11,8 @@ import { groundRing, heightAt, landAt } from './terrain.js';
 const CELL = 9;
 // kind: how many are tried in a cell, how big, how wide its foot is.
 const KINDS = {
-  tuft: { n: 46, s: [0.7, 1.5], foot: 0.15 },
-  sedge: { n: 8, s: [0.7, 1.35], foot: 0.2 },
+  tuft: { n: 72, s: [0.5, 1.15], foot: 0.15 },
+  sedge: { n: 4, s: [0.4, 0.85], foot: 0.2 },
   fern: { n: 3, s: [0.7, 1.4], foot: 0.25 },
   bush: { n: 1, s: [0.8, 1.7], foot: 0.5 },
   stone: { n: 5, s: [0.07, 0.3], foot: 0.2 },

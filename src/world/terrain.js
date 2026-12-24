@@ -340,11 +340,19 @@ export function landAt(x, z) {
   return L;
 }
 
-function buildTile(cx, cz, size, seg, mat, skip) {
+function buildTile(cx, cz, size, seg, mat, skip, outer = 0) {
   const step = size / seg, w = seg + 1, nv = w * w;
   const x0 = cx - size / 2, z0 = cz - size / 2;
   const hs = new Float32Array(nv);
   for (let j = 0; j <= seg; j++) for (let i = 0; i <= seg; i++) hs[j * w + i] = fieldAt(x0 + i * step, z0 + j * step);
+  // Set into a coarser tile, its edge runs as straight as that one's does: the
+  // two meet with no gap between them.
+  if (outer) for (let e = 0; e <= seg; e++) {
+    const f = Math.min(Math.floor((e * step) / outer + 1e-6), Math.round(size / outer) - 1), t = (e * step) / outer - f;
+    const on = (at) => at(f * outer) * (1 - t) + at((f + 1) * outer) * t;
+    hs[e] = on((d) => fieldAt(x0 + d, z0)); hs[seg * w + e] = on((d) => fieldAt(x0 + d, z0 + size));
+    hs[e * w] = on((d) => fieldAt(x0, z0 + d)); hs[e * w + seg] = on((d) => fieldAt(x0 + size, z0 + d));
+  }
   // The edge, once more, hung below: a skirt over any crack.
   const ring = [];
   for (let i = 0; i <= seg; i++) ring.push(i);
@@ -425,12 +433,22 @@ export function buildTerrain(quality = 1) {
   ];
   const inside = (t, x, z) => Math.abs(x - t.cx) < t.size / 2 - 2 && Math.abs(z - t.cz) < t.size / 2 - 2;
   const q = quality;
-  group.add(buildTile(WORLD.cx, WORLD.cz, WORLD.size, Math.round(420 * q), mat, (x, z) => inside(fine, x, z) || inside(mah, x, z) || lands.some((t) => inside(t, x, z))));
-  for (const t of lands) group.add(buildTile(t.cx, t.cz, t.size, Math.round((t.size / t.step) * Math.max(q, 0.7)), mat));
+  // Each finer tile ends on the lines of the one it is set into.
+  const wide = Math.round(420 * q), G = WORLD.size / wide;
+  const snap = (t, X0, Z0, step) => {
+    const a = Math.floor((t.cx - t.size / 2 - X0) / step), b = Math.floor((t.cz - t.size / 2 - Z0) / step);
+    const n = Math.max(Math.ceil((t.cx + t.size / 2 - X0) / step) - a, Math.ceil((t.cz + t.size / 2 - Z0) / step) - b);
+    t.size = n * step; t.cx = X0 + a * step + t.size / 2; t.cz = Z0 + b * step + t.size / 2;
+  };
+  for (const t of [fine, mah, ...lands]) snap(t, WORLD.cx - WORLD.size / 2, WORLD.cz - WORLD.size / 2, G);
+  group.add(buildTile(WORLD.cx, WORLD.cz, WORLD.size, wide, mat, (x, z) => inside(fine, x, z) || inside(mah, x, z) || lands.some((t) => inside(t, x, z))));
+  for (const t of lands) group.add(buildTile(t.cx, t.cz, t.size, Math.round((t.size / t.step) * Math.max(q, 0.7)), mat, null, G));
   // Each pool has a small tile of its own, fine enough for its dug sides.
+  const fs = Math.round(560 * q), F = fine.size / fs;
   const pools = POOLS.map((p) => ({ cx: p.x, cz: p.z, size: 2 * (p.r + 9) }));
-  group.add(buildTile(fine.cx, fine.cz, fine.size, Math.round(560 * q), mat, (x, z) => pools.some((t) => inside(t, x, z))));
-  for (const t of pools) group.add(buildTile(t.cx, t.cz, t.size, Math.round(t.size / 0.8), mat));
-  group.add(buildTile(mah.cx, mah.cz, mah.size, Math.round(420 * q), mat));
+  for (const t of pools) snap(t, fine.cx - fine.size / 2, fine.cz - fine.size / 2, F);
+  group.add(buildTile(fine.cx, fine.cz, fine.size, fs, mat, (x, z) => pools.some((t) => inside(t, x, z)), G));
+  for (const t of pools) group.add(buildTile(t.cx, t.cz, t.size, Math.round(t.size / 0.8), mat, null, F));
+  group.add(buildTile(mah.cx, mah.cz, mah.size, Math.round(420 * q), mat, null, G));
   return group;
 }

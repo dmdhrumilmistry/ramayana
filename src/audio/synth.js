@@ -173,6 +173,76 @@ export const SOUNDS = {
       L[i] = v; R[i] = v;
     }
   }),
+  // A bare sole on stone, and on grass or earth.
+  step: stereo(0.16, (L, R, n) => {
+    let lp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR; lp += (rnd() - lp) * 0.16;
+      L[i] = R[i] = (Math.sin(w * (58 + 60 * Math.exp(-t * 60)) * t) * Math.exp(-t * 38) * 0.7 + lp * Math.exp(-t * 70) * 1.5) * Math.min(1, t * 900);
+    }
+  }),
+  stepSoft: stereo(0.24, (L, R, n) => {
+    let lp = 0, hp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR, x = rnd(); lp += (x - lp) * 0.30; hp += (lp - hp) * 0.03;
+      const crush = 0.55 + 0.45 * Math.sin(t * 190 + 3 * Math.sin(t * 71));
+      L[i] = R[i] = (lp - hp) * crush * Math.exp(-t * 19) * Math.min(1, t * 90) * 0.8 + Math.sin(w * 62 * t) * Math.exp(-t * 34) * 0.4;
+    }
+  }),
+  // Heels dug in and dragged to a stop.
+  scrape: stereo(0.6, (L, R, n) => {
+    let lp = 0, hp = 0, grit = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR; lp += (rnd() - lp) * 0.42; hp += (lp - hp) * 0.08;
+      if (Math.abs(rnd()) > 0.9985 - 0.001 * t) grit = 1; grit *= 0.985;
+      L[i] = R[i] = (lp - hp) * (0.5 + 0.9 * grit) * Math.min(1, t * 40) * Math.exp(-t * 6.5) * 0.7;
+    }
+  }),
+  // The sea on a shore: long waves drawing up, breaking and running back. It loops.
+  surf: stereo(14, (L, R, n) => {
+    for (const [d, off] of [[L, 0], [R, 0.07]]) {
+      let a = 0, b = 0, c = 0;
+      const over = SR >> 1;
+      const at = (i) => {
+        const u = (i / n + off) % 1, x = rnd();
+        a += (x - a) * 0.02; b += (x - b) * 0.12; c += (x - c) * 0.5;
+        const wave = (p, k) => { const v = (u * k + p) % 1; return v < 0.38 ? (v / 0.38) ** 2.4 : Math.exp(-(v - 0.38) * 5.2); };
+        const one = wave(0, 2), two = wave(0.37, 3) * 0.6;
+        return a * (1.5 + one + two) * 1.1 + (b - a) * (0.12 + 0.85 * one + 0.5 * two) + (c - b) * 0.16 * (one ** 3 + two ** 3);
+      };
+      const lead = new Float32Array(over);
+      for (let i = 0; i < over; i++) lead[i] = at(n - over + i); // what leads into the start
+      for (let i = 0; i < n; i++) d[i] = at(i);
+      for (let i = 0; i < over; i++) { const k = i / over; d[n - over + i] = d[n - over + i] * (1 - k) + lead[i] * k; }
+      for (let i = 0; i < 400; i++) d[i] = d[i] * (i / 400) + d[n - 1] * (1 - i / 400);
+    }
+  }),
+  // Night in the grass: three crickets, each at its own pace. It loops.
+  crickets: stereo(6, (L, R, n) => {
+    for (const [f, per, pulses, l, r] of [[4180, 0.75, 3, 0.8, 0.3], [4620, 1, 4, 0.25, 0.7], [3890, 0.6, 2, 0.4, 0.45]]) for (let i = 0; i < n; i++) {
+      const t = i / SR, u = (t + per * f * 0.0003) % per, k = u / 0.042, j = Math.floor(k), e = j < pulses ? Math.sin((k - j) * Math.PI) ** 2 : 0;
+      const v = Math.sin(w * f * t) * e * 0.16;
+      L[i] += v * l; R[i] += v * r;
+    }
+  }),
+  // Birds: a small one's quick phrase, and the koel's rising call.
+  chirp: stereo(0.62, (L, R, n) => {
+    let ph = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR, j = Math.floor(t / 0.15), v = (t % 0.15) / 0.15, e = j < 4 ? Math.sin(Math.min(1, v * 1.5) * Math.PI) ** 1.4 : 0;
+      ph += (w * ([2900, 3500, 3200, 2600][j % 4] + 900 * Math.sin(v * 5) - 500 * v)) / SR;
+      L[i] = R[i] = Math.sin(ph) * e * 0.28;
+    }
+  }),
+  koel: stereo(0.95, (L, R, n) => {
+    let ph = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR, u = i / n, second = u > 0.34, v = second ? (u - 0.34) / 0.66 : u / 0.34;
+      ph += (w * (second ? 880 + 520 * Math.min(1, v * 1.9) - 90 * v : 760 + 60 * v)) / SR;
+      const e = Math.sin(Math.min(1, v * 1.02) * Math.PI) ** 0.8 * (second ? 1 : 0.55);
+      L[i] = R[i] = (Math.sin(ph) + 0.22 * Math.sin(2 * ph) + 0.06 * Math.sin(3 * ph)) * e * 0.26;
+    }
+  }),
   splash: stereo(1.4, (L, R, n) => {
     let lp = 0;
     for (let i = 0; i < n; i++) {

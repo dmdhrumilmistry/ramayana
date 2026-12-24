@@ -55,6 +55,8 @@ function girth(g, T) {
   return bins.map((b) => { if (b.length > 3) last = Math.min(last, b.sort((x, y) => x - y)[b.length >> 1]); return last; });
 }
 
+const bucket = (map, key, make) => { if (!map.has(key)) map.set(key, make()); return map.get(key); };
+
 /**
  * Plant trees. `list` is [{ type, x, y, z, s, yaw }]. Registers colliders and
  * anchors; returns a Group of InstancedMeshes with `update(camPos)` to call
@@ -79,7 +81,6 @@ export function plantTrees(list, mats, collider, anchors) {
     const metal = type === 'silver' || type === 'golden';
     return { hi: [{ geo: assets.nature.get(type), mat: metal ? mats.gilded : mats.nature }], lo: [{ geo: assets.nature.get(type + '_far'), mat: metal ? mats.gilded : mats.far }] };
   };
-  const bucket = (map, key, make) => { if (!map.has(key)) map.set(key, make()); return map.get(key); };
 
   // Sort trees into cells.
   const hiCells = new Map(), loCells = new Map();
@@ -184,9 +185,11 @@ export function plantTrees(list, mats, collider, anchors) {
 export function scatterRocks(list, mat, collider) {
   const group = new THREE.Group();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  for (let k = 0; k < 3; k++) {
-    const its = list.filter((_, i) => i % 3 === k);
-    const g = assets.nature.get('rock' + k);
+  // By square of land, so that what is behind or beyond is not drawn.
+  const cells = new Map();
+  list.forEach((r, i) => bucket(cells, `${i % 3},${Math.floor(r.x / 420)},${Math.floor(r.z / 420)}`, () => []).push(r));
+  for (const [key, its] of cells) {
+    const k = +key[0], g = assets.nature.get('rock' + k);
     const im = new THREE.InstancedMesh(g, mat, its.length);
     its.forEach((r, i) => {
       q.setFromAxisAngle(p.set(0, 1, 0), r.yaw);
@@ -199,5 +202,6 @@ export function scatterRocks(list, mat, collider) {
     im.computeBoundingSphere();
     group.add(im);
   }
+  group.update = (cam) => { for (const im of group.children) im.visible = im.boundingSphere.distanceToPoint(cam) < 1500; };
   return group;
 }

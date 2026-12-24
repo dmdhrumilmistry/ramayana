@@ -341,10 +341,15 @@ export class Motor {
       }
       this.roll = Math.max(0, this.roll - dt);
     } else {
-      const accel = sprint ? 70 : 42;
+      // A heavy body: it takes a few strides to reach a sprint, and a few to
+      // lose one. Turning back on himself he digs in harder.
+      const fast = hv.length(), back = W.len > 0.05 && hv.x * W.x + hv.z * W.z < 0;
+      const accel = (sprint ? 48 : 34) * (back ? 1.35 : 1);
+      if (fast > 15 * sz && (W.len < 0.05 || back) && !this.dug) { this.dug = true; this.emit('skid', clamp(fast / 34, 0, 1)); }
+      if (fast < 8 * sz || (W.len > 0.05 && !back)) this.dug = false;
       _c.copy(want).sub(hv);
       const l = _c.length();
-      const maxd = (W.len > 0.05 ? accel : Math.max(44, Math.min(146, 8.3 * hv.length()))) * dt;
+      const maxd = (W.len > 0.05 ? accel : Math.max(30, Math.min(70, 4.2 * fast))) * dt;
       if (l > maxd) _c.multiplyScalar(maxd / l);
       hv.add(_c);
     }
@@ -363,7 +368,8 @@ export class Motor {
     if (jumpNow) {
       const c = this.charge;
       const run = hv.length() > 10;
-      let vy = (run ? 21 : 18.5) * sz;
+      // A tap is a hop; held a moment longer, a full jump.
+      let vy = (run ? 21 : lerp(12.5, 18.5, smoothstep(0.08, 0.25, c))) * sz;
       const fwd = _d.set(Math.sin(this.heading), 0, Math.cos(this.heading));
       if (c > 0.25) {
         // A charged leap: up to a 40 m/s launch with a forward throw.
@@ -787,6 +793,18 @@ export class Motor {
     this.vel.set(ax * lat - w.nx * 2, into > -0.3 ? rise * Math.max(0.35, into + 0.3) * this.size ** 0.5 : -2, az * lat - w.nz * 2);
     // Left alone he holds on where he is.
     if (W.len < 0.1 && this.age > 0.5) this.vel.y = 0;
+    // Held under a swelling or a moulding that is no clean ledge: he feels his
+    // way out over it, further each time, and up.
+    if (!this.balk || Math.abs(this.pos.y - this.balk.y) > 1.2) this.balk = { t: 0, y: this.pos.y, out: 0, n: 0 };
+    const B = this.balk;
+    if (this.overhead && !this.touchingWall && B.out <= 0) { B.n++; B.out = 0.14 + 0.12 * Math.min(7, B.n); }
+    if (B.out > 0) {
+      B.out -= dt;
+      this.vel.set(w.nx * 3.2, 6.5 * this.size ** 0.5, w.nz * 3.2);
+      return;
+    }
+    if (into < 0.3 || this.pos.y > B.y + 0.12) { B.t = 0; B.y = this.pos.y; if (this.pos.y > (B.top ?? -1e9) + 1) { B.n = 0; B.top = this.pos.y; } }
+    else if ((B.t += dt) > 0.22) { B.t = 0; B.n++; B.out = 0.14 + 0.12 * Math.min(6, B.n); }
     // Lost the wall?
     if (this.age > 0.12 && !this.touchingWall) {
       // Mantle over the top.
@@ -1128,6 +1146,7 @@ export class Motor {
       this.setMode('air');
     }
     this.touchingWall = !!wallHit;
+    this.overhead = ceiling;
     if (wallHit) this.wall = wallHit;
     this.clearance = this.pos.y - this.groundAt(this.pos.x + v.x * 0.3, this.pos.z + v.z * 0.3, this.pos.y);
 

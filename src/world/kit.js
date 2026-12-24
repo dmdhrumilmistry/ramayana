@@ -75,6 +75,7 @@ export class Kit {
     this.chunkKey = '0,0';
     this.region = ''; // 'far': of the mainland, not drawn from across the sea
     this.detailMeshes = [];
+    this.bodies = []; // districts, with a short list of triangles for far off
   }
 
   get top() { return this.stack[this.stack.length - 1]; }
@@ -371,16 +372,40 @@ export class Kit {
         mesh.userData.reach = layer === 'body' ? 0 : layer === 'mid' ? 2.6 : 1;
         if (key.startsWith('in ')) { mesh.userData.inside = true; mesh.castShadow = layer === 'body'; this.detailMeshes.push(mesh); }
         else if (layer !== 'body') this.detailMeshes.push(mesh);
-        else if (key.startsWith('far')) { mesh.userData.land = true; this.detailMeshes.push(mesh); }
+        else {
+          if (key.startsWith('far')) { mesh.userData.land = true; this.detailMeshes.push(mesh); }
+          this.plain(mesh);
+        }
         parent.add(mesh);
       }
     }
     this.chunks.clear();
   }
 
+  /** What of a district can still be made out from far off: its large faces.
+   * The same corners with a shorter list of triangles, taken up at a distance. */
+  plain(mesh) {
+    const g = mesh.geometry, P = g.attributes.position.array, I = g.index?.array;
+    if (!I) return;
+    const far = [];
+    for (let i = 0; i < I.length; i += 3) {
+      const a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) > 0.9) far.push(I[i], I[i + 1], I[i + 2]);
+    }
+    if (far.length > I.length * 0.8) return;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    this.bodies.push({ mesh, near: g.index, far: new THREE.BufferAttribute(new I.constructor(far), 1) });
+  }
+
   /** Show fine detail only in districts near the camera, ornament a little
    * further off. Without `shadows` only the buildings themselves cast one. */
   updateDetail(cam, dist, shadows = true) {
+    for (const b of this.bodies) {
+      const s = b.mesh.geometry.boundingSphere, d = Math.hypot(cam.x - s.center.x, cam.y - s.center.y, cam.z - s.center.z) - s.radius;
+      const want = d > dist * 5 ? b.far : b.near;
+      if (b.mesh.geometry.index !== want) b.mesh.geometry.setIndex(want);
+    }
     for (const m of this.detailMeshes) {
       const s = m.geometry.boundingSphere;
       if (m.userData.inside) { m.visible = Math.hypot(cam.x - s.center.x, cam.z - s.center.z) < s.radius + 34 && cam.y < s.center.y + 26; continue; }

@@ -353,7 +353,8 @@ export function buildWorld(mats) {
       }
     }
   }
-  group.add(scatterRocks(rocks, mats.rock, collider));
+  const boulders = scatterRocks(rocks, mats.rock, collider);
+  group.add(boulders);
 
   // The launch rock on Mahendra's summit.
   const my = heightAt(MAHENDRA.x, MAHENDRA.z);
@@ -377,13 +378,21 @@ export function buildWorld(mats) {
 
   // Lamps: one instanced mesh of glowing gems; they bloom at night.
   const lampGeo = assets.parts.get('flame');
-  const lamps = new THREE.InstancedMesh(lampGeo, mats.lamp, kit.lamps.length);
-  const m = new THREE.Matrix4();
-  kit.lamps.forEach((l, i) => { m.makeScale(l.s, l.s * 1.3, l.s); m.setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, m); });
-  lamps.computeBoundingSphere();
-  group.add(lamps);
+  const m = new THREE.Matrix4(), lampCells = new Map(), lampMeshes = [];
+  for (const l of kit.lamps) { const key = `${Math.floor(l.x / 160)},${Math.floor(l.z / 160)}`; if (!lampCells.has(key)) lampCells.set(key, []); lampCells.get(key).push(l); }
+  for (const its of lampCells.values()) {
+    const lamps = new THREE.InstancedMesh(lampGeo, mats.lamp, its.length);
+    its.forEach((l, i) => { m.makeScale(l.s, l.s * 1.3, l.s); m.setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, m); });
+    lamps.computeBoundingSphere();
+    lampMeshes.push(lamps);
+    group.add(lamps);
+  }
 
-  const detail = { update: (cam, dist, shadows) => kit.updateDetail(cam, dist, shadows) };
+  const detail = { bodies: kit.bodies, update: (cam, dist, shadows) => {
+    kit.updateDetail(cam, dist, shadows);
+    for (const l of lampMeshes) l.visible = l.boundingSphere.distanceToPoint(cam) < 900;
+    boulders.update(cam);
+  } };
   return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, moats, pools, forest, bare, setu };
 }
 

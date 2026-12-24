@@ -235,6 +235,9 @@ const NATURE_COLOR = /* glsl */ `
   if (dLens < 2.6 && !((vMapUv.x > .5 && vMapUv.y > .5 && vMapUv.y < .75) || (vMapUv.x > .25 && vMapUv.x < .5 && vMapUv.y > .75)) && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > smoothstep(.7, 2.6, dLens)) discard;
   float wash = vnoise(vWPos.xz * .06 + vWPos.y * .05);
   diffuseColor.rgb *= mix(vec3(.88, .94, .92), vec3(1.10, 1.04, .92), wash);
+  // Living green is never pure: some red and a little blue in it always.
+  float pure = max(0., diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
+  diffuseColor.rgb += pure * vec3(.40, -.10, .13);
   vPatternGlow = vec3(0.);
   vRough = mix(.92, .62, vThin);
 }
@@ -323,6 +326,7 @@ const GROUND_COLOR = /* glsl */ `
     // The grass is no lawn: dry and fresh patches, wide and narrow.
     float dry = vnoise(p.xz * .021) * .6 + vnoise(p.xz * .11 + 9.) * .4;
     if (q.y > 0.) L1.c *= mix(vec3(.78, .92, .74), vec3(1.24, 1.04, .78), dry);
+    L1.c = mix(vec3(dot(L1.c, vec3(.3, .6, .1))), L1.c, .74);
     c = q.x * L0.c * mix(vec3(1.), tint, .55) + q.y * L1.c * tint + q.z * L2.c * mix(vec3(1.), tint, .5) + q.w * L3.c;
     #ifdef FINE
       float up = mix(1., .8, k);

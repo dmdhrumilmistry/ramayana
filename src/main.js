@@ -9,7 +9,7 @@ import { pores, makeMaterials } from './render/paint.js';
 import { Post } from './render/post.js';
 import { Cover } from './world/cover.js';
 import { makeWater, bakeHeightTexture, waveHeight, rippleSheet } from './render/water.js';
-import { buildTerrain, heightAt, normalAt } from './world/terrain.js';
+import { buildTerrain, heightAt, landAt, normalAt } from './world/terrain.js';
 import { buildWorld, buildMoatWater } from './world/lanka.js';
 import { loadAssets, loadLandFile, assets } from './world/assets.js';
 import { treeRange } from './world/nature.js';
@@ -44,7 +44,7 @@ const coarse = matchMedia('(pointer: coarse)').matches;
 const QUALITY = {
   high: { ratio: 1.5, shadow: 2048, terrain: 1, samples: 4, mirror: 20, minScale: 0.6, trees: 240, detail: 170, cover: { reach: 54, density: 1 } },
   medium: { ratio: 1.25, shadow: 1536, terrain: 0.75, samples: 2, mirror: 14, minScale: 0.55, trees: 130, detail: 95, cover: { reach: 36, density: 0.7 } },
-  low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, mirror: 0, minScale: 0.5, trees: 80, detail: 70, cover: null },
+  low: { ratio: 1, shadow: 1024, terrain: 0.5, samples: 0, mirror: 0, minScale: 0.5, trees: 64, detail: 70, cover: null },
 };
 const TIERS = ['low', 'medium', 'high'];
 
@@ -621,6 +621,14 @@ function tick(dt) {
   if (ev.catch) { A.play('whip', 0.35 + 0.4 * ev.catch, 0.9 + ev.catch * 0.3); I.rumble(0.3, 50); }
   if (ev.release) A.play('whip', 0.25, 1.4 + ev.release * 0.4);
   if (ev.land) { A.play('thud', 0.3 + ev.land * 0.7, 1.1 - ev.land * 0.3); if (ev.land > 0.5) { cam.shake = ev.land * 0.6; I.rumble(ev.land, 120); } }
+  // Dust: off his heels as he digs in, from under him as he lands, and a
+  // little at each footfall of a sprint. None from water or wet sand.
+  const dry = m.mode === 'ground' && !(m.wade > 0.02) && m.pos.y > 1.4 && !g.indoors.has(m.pos);
+  const dust = (n, v, r, k) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, q = r * (0.5 + Math.random() * 0.5); g.fx.spawn('dust', m.pos.x + Math.cos(a) * q, m.pos.y + 0.12 * m.size, m.pos.z + Math.sin(a) * q, Math.cos(a) * v + m.vel.x * k, 0.5 + Math.random() * 0.9, Math.sin(a) * v + m.vel.z * k, 0.7 + Math.random() * 0.7, (0.28 + Math.random() * 0.3) * m.size, 2.2); } };
+  if (dry && ev.land > 0.15) dust(Math.round(6 + 30 * ev.land), 1.5 + 5 * ev.land, 0.35 * m.size, 0.1);
+  if (ev.skid) { A.play('scrape', 0.35 + 0.4 * ev.skid, 0.9 + Math.random() * 0.2); if (dry) { dust(10, 1, 0.25 * m.size, 0.5); g.dig = 0.35; } }
+  if (g.dig > 0) { g.dig -= dt; if (dry && m.speed > 3) dust(1, 0.6, 0.2 * m.size, 0.45); }
+  if (dry && m.speed > 14 * Math.sqrt(m.size)) { g.kick = (g.kick ?? 0) - dt; if (g.kick <= 0) { g.kick = 0.16; dust(2, 0.5, 0.15 * m.size, 0.12); } }
   if (ev.splash) {
     A.play('splash', 0.35 + ev.splash * 0.65, 1.15 - ev.splash * 0.3);
     const y = Math.max(m.waterY, m.pos.y);
@@ -637,7 +645,9 @@ function tick(dt) {
   if (ev.leap) { A.play('thud', 0.9, 0.6); cam.shake = 0.5 * ev.leap; }
   if (ev.flight) A.play('conch', 0.5, 1);
   if (ev.zip || ev.spring) A.play('whip', 0.3, 1.8);
-  A.mix({ speed: m.speed, flow: m.flow, fire: U.uFire.value,
+  footfalls(A);
+  around(dt);
+  A.mix({ sea: air.sea, grass: air.grass, night: U.uNight.value, speed: m.speed, flow: m.flow, fire: U.uFire.value,
     // Stillness, then the run, the swing and the fight: the drums follow him.
     drive: clamp(Math.max(m.speed / 42, m.flow * 1.1, g.cast.list.some((n) => n.behave === 'chase' && !n.dead) ? 0.85 : 0, g.seen ?? 0), 0, 1) * (g.stealth ? 0.35 : 1),
     quiet: g.talkingTo || m.locked ? 1 : 0 });
@@ -713,6 +723,36 @@ function idling(dt, talk) {
   const m = g.m;
   still = talk || m.speed > 0.1 || m.charge || m.strike > 0 || !g.hero.char.actions.look ? 0 : still + dt;
   return still > 9 && still % 16 > 10.5;
+}
+
+/** Each foot as it comes down is heard: a slap on stone, a rustle on grass. */
+function footfalls(A) {
+  const m = g.m, c = g.hero.char, pace = hs0(m) / m.size;
+  if (!c || m.mode !== 'ground' || c.ragdoll || pace < 0.5) return;
+  for (const l of c.body.legs) {
+    const up = (l.at.y - m.pos.y) / m.size;
+    if (up > 0.17) l.high = true;
+    else if (l.high && up < 0.135) {
+      l.high = false;
+      const k = (0.10 + 0.034 * Math.min(pace, 14)) * (0.7 + 0.3 * m.size), rate = (1.06 + Math.random() * 0.16) / Math.sqrt(Math.max(0.4, m.size)) ** 0.7;
+      if (m.wade > 0.03) A.play('splash', k * 0.5, 1.5 + Math.random() * 0.4);
+      else A.play(m.groundTag === 'earth' && landAt(m.pos.x, m.pos.z).paved < 1 ? 'stepSoft' : 'step', k, rate);
+    }
+  }
+}
+
+/** What there is to hear about him: how near the sea is, how green the land. */
+const air = { t: 0, sea: 0, grass: 0 };
+function around(dt) {
+  if ((air.t -= dt) > 0) return;
+  air.t = 0.6;
+  const p = g.camera.position;
+  let wet = 0, dry = 0;
+  for (let i = 0; i < 12; i++) { const a = i * 2.4, r = 12 + i * 11; if (heightAt(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r) < 0.2) wet++; else dry++; }
+  const low = Math.exp(-Math.max(0, p.y - 4) / 45), under = p.y < -0.3 ? 0.25 : 1;
+  air.sea = (wet / 12) * low * under * (0.35 + 0.65 * Math.min(1, dry / 3));
+  const here = heightAt(p.x, p.z), L = here > 1 ? landAt(p.x, p.z) : null;
+  air.grass = L && !g.indoors.has(g.m.pos) ? (1 - L.rock) * (L.paved ? 0.35 : 1) * Math.exp(-Math.max(0, p.y - here - 6) / 25) : 0;
 }
 
 const hs0 = (m) => Math.hypot(m.vel.x, m.vel.z);

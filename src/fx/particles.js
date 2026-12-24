@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { WATER } from '../render/post.js';
 import { U } from '../render/look.js';
 
-const KIND = { flame: 0, ember: 1, smoke: 2, petal: 3, splash: 4, spark: 5, bubble: 6, blood: 7, mist: 8 };
+const KIND = { flame: 0, ember: 1, smoke: 2, petal: 3, splash: 4, spark: 5, bubble: 6, blood: 7, mist: 8, dust: 9 };
 
 export class Particles {
   constructor(max = 6000) {
@@ -51,6 +51,7 @@ export class Particles {
           else if (k < 2.5) p.y += t * 3.;            // smoke rises
           else if (k < 3.5) { p.y -= t * 1.6; p.x += sin(t*2.+aMisc.z*20.)*1.5; p.z += cos(t*1.7+aMisc.z*13.)*1.5; } // petal flutter
           else if (k < 4.5 || (k > 6.5 && k < 7.5)) p.y -= 9.8 * t * t * .5;  // splash and blood fall
+          else if (k > 8.5) p = aPos.xyz + aVel.xyz * (1. - exp(-t * 3.2)) / 3.2; // dust: soon spent on the air
           else if (k > 7.5) p.y -= t * t;
           else if (k > 5.5 && k < 6.5) { p.y += t * .5; p.x += sin(t * 7. + aMisc.z * 30.) * .05 * min(t, 1.); p.z += cos(t * 6. + aMisc.z * 17.) * .05 * min(t, 1.); } // a bubble wavers up
           float size = aMisc.x * (1. + aMisc.w * age);
@@ -105,6 +106,9 @@ export class Particles {
             // Torn water: thin at the edges, holes through it, gone as it falls.
             float a = smoothstep(1., .35, r + (n(q * 2.6 + vSeed * 31.) - .5) * 1.1) * smoothstep(1., .55, r) * (1. - vAge * vAge) * .55;
             c = vec4(vec3(.80, .88, .92) * a * (1. - uNight * .72), a);
+          } else if (k > 8.5) {
+            float a = smoothstep(1., .1, r + (n(q * 1.7 + vSeed * 17.) - .5) * .7) * smoothstep(0., .08, vAge) * (1. - vAge) * (1. - vAge) * .38;
+            c = vec4(vec3(.46, .40, .32) * a * (1. - uNight * .8), a);
           } else if (k > 7.5) {
             float a = smoothstep(1., .1, r) * (.5 + .5 * n(q * 2.4 + vSeed * 13.)) * (1. - vAge) * .42;
             c = vec4(vec3(.20, .006, .008) * a * (1. - uNight * .55), a);
