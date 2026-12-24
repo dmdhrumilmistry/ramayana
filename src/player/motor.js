@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { clamp, smoothstep, lerp, damp } from '../core/math.js';
 import { heightAt, normalAt } from '../world/terrain.js';
 import { SEA } from '../world/layout.js';
+import { BLOWS } from '../game/combat.js';
 
 const G = 23.5;
 // The chase camera's resting tilt: flight with the view here holds altitude.
@@ -52,8 +53,9 @@ export class AnchorIndex {
   }
 }
 
-// One blow leads to the next: across, back, and down with both arms behind it.
-const CHAIN = [{ kind: 'cut', len: 0.46 }, { kind: 'back', len: 0.44 }, { kind: 'smash', len: 0.66 }];
+// One blow leads to the next: across, back, round, and down with both arms behind it.
+// l is the quick blow, h the heavy one: a heavy blow ends a row in its own way.
+const ROWS = { l: 'cut', ll: 'back', lll: 'turn', llll: 'smash', h: 'smash', lh: 'rise', llh: 'whirl', lllh: 'quake', hl: 'back', hll: 'turn', hh: 'quake', hlh: 'rise', hllh: 'whirl' };
 
 export class Motor {
   constructor(world) {
@@ -108,7 +110,8 @@ export class Motor {
     this.locked = false;
     this.strike = 0; // above 0 while a blow is on its way
     this.blow = null; // { kind, t, len, hit }: see BLOWS in combat.js
-    this.chain = 0; this.chainT = 0; this.eager = 0;
+    this.row = ''; this.chainT = 0; this.eager = 0; this.asked = [];
+    this.feat = null; // a great move that has him now: see game/might.js
     this.foe = null; // whom the next blow is meant for
     this.stun = 0; this.dodgeCool = 0; this.slam = false;
   }
@@ -131,7 +134,7 @@ export class Motor {
     this.flow = 0;
     this.flying = false;
     this.zipCharges = 0; // no dash while dropping in: landing restores them
-    this.blow = null; this.slam = false; this.foe = null; this.stun = 0;
+    this.blow = null; this.slam = false; this.foe = null; this.stun = 0; this.row = '';
   }
 
   setMode(m) {
@@ -265,7 +268,9 @@ export class Motor {
 
   // ---------------- blows ----------------
   fight(dt, I) {
-    this.eager = I.pressed.act ? 0.3 : Math.max(0, this.eager - dt);
+    // Blows asked for wait their turn, two at most, and not for long.
+    if (I.pressed.act || I.pressed.heavy) { const k = I.pressed.heavy ? 'h' : 'l'; if (this.asked.length < 2) this.asked.push(k); else this.asked[1] = k; this.eager = 0.5; } else if ((this.eager = Math.max(0, this.eager - dt)) === 0) this.asked.length = 0;
+    if (this.feat) { this.eager = this.asked.length = 0; this.jumpBuffer = 0; this.stun = 0; }
     this.chainT = Math.max(0, this.chainT - dt);
     this.stun = Math.max(0, this.stun - dt);
     this.dodgeCool = Math.max(0, this.dodgeCool - dt);
@@ -276,17 +281,18 @@ export class Motor {
       // He steps in, or gives room, through the wind-up, so that the head of
       // the mace and not its haft, nor the empty air, meets them.
       const F = this.foe, left = b.len * 0.42 - b.t;
-      if (F && !this.slam && this.mode === 'ground' && left > -0.05 && !b.hit.size) {
+      if (F && !this.slam && !this.feat && this.mode === 'ground' && left > -0.05 && !b.hit.size) {
         const dx = F.x - this.pos.x, dz = F.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
-        const v = clamp((d - 1.2 * this.size - 0.55 * F.r) / Math.max(left, 0.05), -3, 13 * Math.sqrt(this.size));
+        const v = clamp((d - 1.2 * this.size - 0.55 * F.r) / Math.max(left, 0.05), -3, (b.kind === 'lunge' ? 26 : 13) * Math.sqrt(this.size));
         this.vel.x = (dx / d) * v; this.vel.z = (dz / d) * v;
       }
-      if (b.t >= b.len) { this.blow = null; this.chainT = 0.45; }
+      if (b.t >= b.len) { this.blow = null; this.chainT = 0.5; }
     }
     const free = this.mode === 'ground' || this.mode === 'air';
     // A blow asked for while the last is still following through comes next.
-    if (this.eager > 0 && free && this.stun <= 0 && !this.slam && (!this.blow || this.blow.t > this.blow.len * 0.72)) {
-      this.eager = 0;
+    if (this.asked.length && free && this.stun <= 0 && !this.slam && (!this.blow || this.blow.t > this.blow.len * 0.72)) {
+      const key = this.asked.shift();
+      this.eager = 0.5;
       if (this.mode === 'air' && this.clearance > 2.6 * this.size && this.vel.y < 14) {
         // From the air he drops on them with all his weight.
         this.slam = true;
@@ -294,10 +300,14 @@ export class Motor {
         this.blow = { kind: 'smash', t: 0.12, len: 9, hit: new Set() };
         this.emit('strike', 1);
       } else {
-        this.chain = this.blow || this.chainT > 0 ? (this.chain + 1) % 3 : 0;
-        const B = CHAIN[this.chain];
-        this.blow = { kind: B.kind, t: 0, len: B.len, hit: new Set() };
-        this.emit('strike', this.chain === 2 ? 1 : 0.6);
+        // At a run the first blow carries him into them.
+        const hs = Math.hypot(this.vel.x, this.vel.z), on = this.blow || this.chainT > 0;
+        this.row = (on ? this.row : '') + key;
+        if (!ROWS[this.row]) this.row = key;
+        const kind = !on && this.mode === 'ground' && hs > 10 * Math.sqrt(this.size) ? 'lunge' : ROWS[this.row];
+        this.blow = { kind, t: 0, len: BLOWS[kind].len, hit: new Set() };
+        this.emit('strike', BLOWS[kind].harm > 1.5 ? 1 : 0.6);
+        this.made = kind;
       }
     }
     this.strike = this.blow ? 1 : 0;
@@ -307,7 +317,7 @@ export class Motor {
       this.slam = false;
     }
     // A quick step out of the way of a blow.
-    if (this.mode === 'ground' && I.pressed.dive && this.dodgeCool <= 0) {
+    if (this.mode === 'ground' && I.pressed.dive && this.dodgeCool <= 0 && !this.feat) {
       const W = I.wish, s = Math.sqrt(this.size);
       const x = W.len > 0.1 ? W.x / W.len : -Math.sin(this.heading), z = W.len > 0.1 ? W.z / W.len : -Math.cos(this.heading);
       this.vel.x = x * 14 * s; this.vel.z = z * 14 * s;
@@ -345,7 +355,8 @@ export class Motor {
     // Water holds back the legs: knee-deep he slows, waist-deep he wades.
     top *= 1 - 0.68 * smoothstep(0.08, 0.6, this.wade);
     // His feet are set while the mace is moving, and a hard knock robs him of them.
-    if (this.blow) top *= 0.22;
+    if (this.blow) top *= BLOWS[this.blow.kind].glide ?? 0.22;
+    else if (this.feat) top = 0;
     if (this.stun > 0) top *= 0.1;
     const want = _a.set(W.x, 0, W.z).multiplyScalar(top * (W.len > 0.05 ? 1 : 0));
     const hv = _b.set(this.vel.x, 0, this.vel.z);

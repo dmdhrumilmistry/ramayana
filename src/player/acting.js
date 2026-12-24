@@ -20,6 +20,7 @@ export const MOODS = {
   fear: { wide: 0.80, sad: 0.55, aa: 0.08 },
   stern: { angry: 0.50 },
   angry: { angry: 1.0, wide: 0.15 },
+  roar: { angry: 1.0, aa: 0.95, wide: 0.5 },
   scorn: { angry: 0.45, smile: 0.45 },
   gasp: { wide: 0.95, aa: 0.75, brow: 0.6 },
   pain: { angry: 0.70, sad: 0.75, ee: 0.70, aa: 0.32, shut: 0.88 },

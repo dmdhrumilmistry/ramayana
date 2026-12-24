@@ -112,7 +112,7 @@ export class ChaseCam {
     this.pivot.lerp(target, lag);
 
     // Boom length: longer with speed and with size.
-    const want = (this.zoom + 2.2 * flight + 3 * rush + (flying ? 1 + 4 * (m.lift ?? 1) : 0)) * Math.max(0.55, Math.pow(s, 0.85));
+    const want = (this.zoom + 2.2 * flight + 3 * rush + (flying ? 1 + 4 * (m.lift ?? 1) : 0) + (this.wide = damp(this.wide ?? 0, m.feat ? 3.2 : m.blow || this.battle ? 1 : 0, 2.5, dt))) * Math.max(0.55, Math.pow(s, 0.85));
     // Collision: pull in to just short of whatever is between.
     const dir = new THREE.Vector3(), side = _u.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)), room = this.fallen ? 2 : 2.4 * s;
     const boom = (aside, up) => {

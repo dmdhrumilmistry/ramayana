@@ -497,7 +497,8 @@ const SUNDARA = [
               g.cam.shake = 0.8;
             });
             if (!g.cast.has('guard')) { s.go(1); break; }
-            g.goal('Hold the garden gate against the Kiṅkarās', 'Strike with the iron bar: <kbd>F</kbd>. Three in a row end in a smash. Dodge: <kbd>Q</kbd>.', null);
+            g.goal('Hold the garden gate against the Kiṅkarās', 'Strike with the iron bar: <kbd>F</kbd> quick, <kbd>G</kbd> heavy. Step aside: <kbd>Q</kbd>.', null);
+            g.hud.setStrip('<kbd>F</kbd><kbd>F</kbd><kbd>F</kbd><kbd>F</kbd> smashes · <kbd>F</kbd><kbd>G</kbd> throws them up · <kbd>F</kbd><kbd>F</kbd><kbd>G</kbd> whirls · <kbd>V</kbd> when the bar is half full: the roar; full: the storm');
 s.waves = new Waves(g, WAVES, () => {
               const base = Math.atan2(g.gateOut.z, g.gateOut.x), a = base + (Math.random() - 0.5) * 1.9, r = 26 + Math.random() * 16;
               return gate.clone().add(V(Math.cos(a) * r, 0, Math.sin(a) * r));

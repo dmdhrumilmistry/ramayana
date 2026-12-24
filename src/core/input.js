@@ -2,7 +2,7 @@
 // a camera-relative move stick, a look delta and a few buttons. Button edges
 // are latched so a tap between two physics ticks still counts once.
 
-const BUTTONS = ['jump', 'swing', 'dive', 'sprint', 'act', 'size', 'face', 'pause', 'restart', 'walk', 'map', 'next', 'c1', 'c2', 'c3', 'c4'];
+const BUTTONS = ['jump', 'swing', 'dive', 'sprint', 'act', 'size', 'face', 'pause', 'restart', 'walk', 'map', 'next', 'c1', 'c2', 'c3', 'c4', 'heavy', 'might'];
 
 export class Input {
   constructor(canvas, ui) {
@@ -60,7 +60,7 @@ export class Input {
   listen(canvas) {
     const KEYMAP = {
       Space: 'jump', KeyE: 'swing', KeyQ: 'dive', ControlLeft: 'dive', ShiftLeft: 'sprint', ShiftRight: 'sprint',
-      KeyF: 'act', KeyX: 'size', KeyT: 'face', Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'walk', KeyM: 'map', Tab: 'map', Enter: 'next', NumpadEnter: 'next', Digit1: 'c1', Digit2: 'c2', Digit3: 'c3', Digit4: 'c4',
+      KeyF: 'act', KeyX: 'size', KeyT: 'face', Escape: 'pause', KeyP: 'pause', KeyR: 'restart', KeyC: 'walk', KeyG: 'heavy', KeyV: 'might', KeyM: 'map', Tab: 'map', Enter: 'next', NumpadEnter: 'next', Digit1: 'c1', Digit2: 'c2', Digit3: 'c3', Digit4: 'c4',
     };
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
@@ -86,11 +86,13 @@ export class Input {
         return;
       }
       if (e.button === 0) this.press('act', 'm0');
-      if (e.button === 2) this.press('swing', 'm2');
+      if (e.button === 2) this.press(this.fighting ? 'heavy' : 'swing', 'm2');
+      if (e.button === 1) { e.preventDefault(); this.press('might', 'm1'); }
     });
     addEventListener('mouseup', (e) => {
       if (e.button === 0) this.release('act', 'm0');
-      if (e.button === 2) this.release('swing', 'm2');
+      if (e.button === 2) { this.release('swing', 'm2'); this.release('heavy', 'm2'); }
+      if (e.button === 1) this.release('might', 'm1');
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
@@ -190,13 +192,13 @@ export class Input {
       if (lx || ly) { mx = lx; my = -ly; this.device = 'pad'; }
       this.look.x += rx * 2.8 * dt * this.sens;
       this.look.y += ry * 1.6 * dt * this.sens * (this.invertY ? -1 : 1);
-      const map = { 0: 'jump', 7: 'swing', 1: 'dive', 6: 'sprint', 2: 'act', 3: 'size', 11: 'face', 9: 'pause', 8: 'restart' };
+      const map = { 0: 'jump', 7: 'swing', 1: 'dive', 6: 'sprint', 2: 'act', 3: this.fighting ? 'heavy' : 'size', 5: 'might', 11: 'face', 9: 'pause', 8: 'restart' };
       for (const [i, b] of Object.entries(map)) {
         const v = p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.4);
         if (v) { this.press(b, 'g' + i); this.device = 'pad'; } else this.release(b, 'g' + i);
       }
       if (p.buttons[4]?.pressed) this.zoom -= dt * 6;
-      if (p.buttons[5]?.pressed) this.zoom += dt * 6;
+      if (p.buttons[5]?.pressed && !this.fighting) this.zoom += dt * 6;
       this.padRef = p;
     }
     const m = Math.hypot(mx, my);

@@ -171,6 +171,9 @@ export class Waves {
     Object.assign(this, { g, list, place, wave: from, sent: 0, base: g.combat.felled, captain: null, wait: 1.5, done: false });
   }
 
+  /** Those of this company still on their feet. */
+  get up() { return this.g.combat.foes().length + this.g.cast.list.filter((n) => n.behave === 'flung' && n.hp > 0 && !n.peace).length; }
+
   enter(o) {
     const g = this.g, p = this.place();
     const n = g.cast.add('guard', { at: p, behave: 'chase', yaw: Math.atan2(g.m.pos.x - p.x, g.m.pos.z - p.z), ...o });
@@ -187,18 +190,23 @@ export class Waves {
       this.sent++;
       this.enter({ speed: 4 + Math.random() * 1.6, hp: W.hp, skill: W.skill, scale: 1.12 + Math.random() * 0.22 });
     }
+    g.combat.arena = this;
+    // If one of them is gone and nobody struck him down, he is not waited for.
+    const all = W.men + (W.name ? 1 : 0), sentAll = this.captain ? all : this.sent;
+    this.empty = this.sent >= W.men && this.up === 0 ? (this.empty ?? 0) + dt : 0;
+    if (this.empty > 2.5 && g.combat.felled - this.base < sentAll) this.base = g.combat.felled - sentAll;
     const fallen = g.combat.felled - this.base;
     if (!this.captain && this.sent >= W.men && fallen >= W.men - 1 && W.name) {
       this.captain = this.enter({ speed: 4.6, hp: W.captain, skill: 0.45, scale: W.scale, might: 1.35, big: true, name: W.name, haste: W.haste });
       if (this.captain) { g.combat.boss = this.captain; if (W.line) g.say(W.line, '', 5); g.audio.play('roar', 1, 0.8); }
     }
     g.combat.at = W.at;
-    const all = W.men + (W.name ? 1 : 0);
-    g.objectiveSub(`${W.title} · ${Math.min(fallen, all)} / ${all}`);
+    const left = all - Math.min(fallen, all);
+    g.objectiveSub(`${W.title} · ${left === 1 && W.name && this.captain ? `only ${W.name} is left` : left === 1 ? 'one left: follow the red mark' : `${left} left`}`);
     if (fallen < all) return null;
     g.combat.boss = null;
     this.wave++;
-    if (this.wave >= this.list.length) { this.done = true; return 'done'; }
+    if (this.wave >= this.list.length) { this.done = true; g.combat.arena = null; return 'done'; }
     this.base = g.combat.felled; this.sent = 0; this.captain = null; this.wait = 2.4;
     return 'next';
   }

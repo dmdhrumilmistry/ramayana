@@ -335,7 +335,7 @@ export class Cast {
       n.root.visible = !far;
       if (n.char.tail) n.char.tail.mesh.visible = !far;
       n.char.lod(d);
-      if (far && n.behave !== 'patrol' && n.behave !== 'walkTo') continue;
+      if (far && !['patrol', 'walkTo', 'chase', 'flung'].includes(n.behave)) continue;
       if (n.behave === 'ride') n.root.visible = true;
       n.update(dt, ctx);
       if (!n.alive) this.remove(n);

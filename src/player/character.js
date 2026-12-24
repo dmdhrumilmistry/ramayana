@@ -673,6 +673,12 @@ export class Character {
       aimBone(B.LeftForeArm, B.LeftHand, D(0.1, 0.75, 0.7), P.ward);
       this.point = D(-1, 0.25, 0.25); this.pointW = Math.max(P.arms, P.ward);
     }
+    if (P.roar > 0.01) {
+      // Chest out, arms flung wide, head back.
+      for (const [n, q] of [['Spine1', 0.14], ['Spine2', 0.16], ['Neck', 0.14], ['Head', 0.16]]) if (B[n]) turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), q * P.roar));
+      aimBone(B.LeftArm, B.LeftForeArm, D(-0.92, 0.05, -0.18), P.roar); aimBone(B.LeftForeArm, B.LeftHand, D(-0.55, 0.75, 0.25), P.roar);
+      aimBone(B.RightArm, B.RightForeArm, D(0.92, 0.05, -0.18), P.roar); aimBone(B.RightForeArm, B.RightHand, D(0.55, 0.75, 0.25), P.roar);
+    }
     if (this.blow) this.swing(this.blow, D);
     this.sway(ctx);
     const seat = ctx.seated ? this.weights.sit ?? 0 : 0;
@@ -709,6 +715,7 @@ export class Character {
       this.stow(!!this.stowed);
       if (this.stowed) return;
       if (this.blow) return this.hold(mace, this.point, this.pointW);
+      if (P.roar > 0.3) return this.hold(mace, D(0.35, 0.92, 0.1), P.roar); // held up to the sky
       mace.quaternion.identity();
       if (mace.home) mace.position.copy(mace.home.p);
       if (carry > 0.01) {
@@ -738,7 +745,7 @@ export class Character {
       return D(-Math.sin(q) * Math.cos(e), Math.sin(e), Math.cos(q) * Math.cos(e));
     };
     const k = sweep(S, u, 0, stop), turn = (S.from[0] + (S.to[0] - S.from[0]) * k) * 0.30;
-    const bend = S.from[1] > 1 ? (k - 0.35) * 0.65 : 0.12 * Math.sin(Math.PI * k);
+    const bend = S.lift && S.two ? (0.3 - k) * 0.7 : S.from[1] > 1 ? (k - 0.35) * 0.65 : 0.12 * Math.sin(Math.PI * k);
     // The trunk.
     for (const [n, q] of [['Spine', 0.35], ['Spine1', 0.35], ['Spine2', 0.30]]) if (B[n]) {
       turnWorld(B[n], _q2.setFromAxisAngle(_up, turn * q * w));
@@ -757,7 +764,7 @@ export class Character {
     }
     aimBone(B.RightArm, B.RightForeArm, dir(0), w);
     aimBone(B.RightForeArm, B.RightHand, dir(0.035), w);
-    if (S.from[1] > 1) { // both hands on it
+    if (S.from[1] > 1 || S.two) { // both hands on it
       aimBone(B.LeftArm, B.LeftForeArm, dir(0, -0.35), w);
       aimBone(B.LeftForeArm, B.LeftHand, dir(0.035, -0.5), w);
     } else { // the other arm swings wide against it

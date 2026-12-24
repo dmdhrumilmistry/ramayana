@@ -28,7 +28,10 @@ import { AIR, Particles, makeFlecks } from './fx/particles.js';
 import { Audio } from './audio/audio.js';
 import { Hud } from './ui/hud.js';
 import { Cast } from './game/npcs.js';
-import { Combat, BLOWS } from './game/combat.js';
+import { Combat, BLOWS, spinOf } from './game/combat.js';
+import { Might } from './game/might.js';
+import { Trail } from './fx/trail.js';
+import { gauge } from './player/shape.js';
 import { Blood } from './fx/blood.js';
 import { Fire } from './game/fire.js';
 import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
@@ -272,6 +275,8 @@ async function boot() {
   g.household = new Household(g);
   g.combat = new Combat(g, new Blood(scene, g.fx, footing, (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z))));
   if (coarse) g.combat.blood.share = 0.5;
+  g.might = new Might(g);
+  g.trail = new Trail(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
   g.sweep = localStorage.getItem('sundara.sweep') !== '0'; // motion blur
   await beastsReady;
   g.life = new Life(g, qualityName);
@@ -585,8 +590,12 @@ function frame(now) {
 function tick(dt) {
   const I = g.input, m = g.m, cam = g.cam;
   // A heavy blow is felt: for a few frames everything all but stops.
+  const real = dt;
+  dt *= g.might.pace(real);
   if (g.combat.slow > 0) { g.combat.slow -= dt; dt *= 0.07; }
   g.dt = dt;
+  I.fighting = g.fighting = !g.dialogue.active && (m.mode === 'ground' || m.mode === 'air') && g.combat.foes().some((n) => n.pos.distanceTo(m.pos) < 26 * m.size);
+  cam.battle = g.fighting && g.combat.foes().length > 2;
   hud.setPrompt('');
   // Size, face, restart.
   if (I.pressed.size) {
@@ -632,7 +641,7 @@ function tick(dt) {
   g.pressed = { ...I.pressed };
   const intent = { move: I.move, camYaw: cam.yaw, camPitch: cam.pitch, held: I.held, pressed: I.pressed, released: I.released };
   let first = true;
-  if (I.pressed.act || !m.blow) g.combat.aim(I.move, cam.yaw);
+  if (I.pressed.act || I.pressed.heavy || !m.blow) g.combat.aim(I.move, cam.yaw);
   while (acc >= STEP) {
     acc -= STEP;
     prev.copy(m.pos);
@@ -703,6 +712,8 @@ function tick(dt) {
   }
   wake(dt);
   g.combat.update(dt);
+  if (m.made) { g.might.began(m.made); m.made = null; }
+  g.might.update(dt, real);
   if (ev.strike) A.play('whip', 0.5, ev.strike > 0.9 ? 0.55 : 0.75);
   if (ev.dodge) A.play('whip', 0.25, 1.5);
   if (ev.slam) { A.play('thud', 1, 0.55); cam.shake = 0.9; I.rumble(1, 160); }
@@ -868,7 +879,10 @@ function poseHero(dt) {
   let root;
   if (c) {
     c.root.position.copy(m.pos);
-    c.root.rotation.set(0, h, 0);
+    // In some blows he goes round on his heel.
+    const round = m.blow && !m.slam ? spinOf(BLOWS[m.blow.kind], m.blow.t / m.blow.len) : 0;
+    c.root.rotation.set(0, h + round, 0);
+    if (round) { _f.set(Math.sin(h + round), 0, Math.cos(h + round)); _r.set(-Math.cos(h + round), 0, Math.sin(h + round)); }
     c.root.scale.setScalar(m.size);
     // On rock too steep to stand on, he lies along it: his feet where he is,
     // his head up the slope.
@@ -898,6 +912,7 @@ function poseHero(dt) {
     c.reached = m.reached;
     c.climbed = m.tree ? m.swayed * 7 : null;
     set('crouch', smoothstep(0.28, 1, m.charge)); // a mere tap needs no gathering
+    set('roar', g.might.feat && (g.might.feat.kind === 'roar' || g.might.feat.step === 0) ? 1 : 0);
     set('fall', m.mode === 'air' && m.vel.y < -12 ? 1 : 0);
     P.strike = m.blow ? 1 : damp(P.strike, 0, 12, dt);
     c.blow = m.blow ? { B: BLOWS[m.blow.kind], u: m.slam ? Math.min(0.36, m.blow.t / 1.2) : m.blow.t / m.blow.len, stop: m.blow.stop, pitch: m.foe ? clamp(Math.atan2(m.foe.y - m.pos.y - 1.4 * m.size, Math.max(0.8, Math.hypot(m.foe.x - m.pos.x, m.foe.z - m.pos.z))), -0.8, 0.6) : 0 } : null;
@@ -909,7 +924,7 @@ function poseHero(dt) {
     set('carry', c.mace && ((m.mode === 'ground' && !talk) || m.mode === 'air') && !fighting && !g.deeds.load && !g.deeds.riders.length ? 1 : 0);
     set('arms', fighting && hs0(m) < 5 * m.size ? 1 : 0);
     // What he is doing shows on his face.
-    c.act.flash = c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.scaling || m.mode === 'wallrun' ? 'effort' : null;
+    c.act.flash = g.might.feat && (g.might.feat.kind === 'roar' || g.might.feat.step === 0) ? 'roar' : c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.scaling || m.mode === 'wallrun' ? 'effort' : null;
     // Out of his depth: the crawl when he has somewhere to go, else he treads
     // water. Either way the mace is slung on his back and both arms work.
     const swim = m.mode === 'swim', prone = swim ? m.prone : 0;
@@ -920,7 +935,7 @@ function poseHero(dt) {
       g.maceClear = g.world.collider.resolveSphere(head, r).length ? 0 : (g.maceClear ?? 1) + dt;
     }
     set('hold', g.deeds.load ? 1 : 0);
-    c.stowed = swim || talk || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
+    c.stowed = swim || talk || g.might.feat?.kind === 'roar' || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
     hero.lift = damp(hero.lift ?? 0, 0, swim ? 0 : 9, dt);
     if (swim) {
       // Laid out, his back rides just under the surface: the clip moves the
@@ -965,6 +980,7 @@ function poseHero(dt) {
     if (rolled) { const b = m.bank * hero.laid, cb = Math.cos(b), sb = Math.sin(b); _lup.multiplyScalar(cb).addScaledVector(_r, -sb); _r.multiplyScalar(cb).addScaledVector(UP, sb); }
     else if (up) { _f.multiplyScalar(Math.cos(lie)); _f.y = -Math.sin(lie); }
     c.update(dt, { others: beside(), fwd: _f, right: _r, up, cling, toAnchor, time: U.uTime.value, planted, lean: planted, ground: footing, gaze: heroGaze(), solid: (m.mode === 'ground' || m.mode === 'air') && !m.scaling && !m.tree ? g.world.collider : null });
+    if (c.mace) { const b = m.blow, G = gauge(c.mace, true), B = b && BLOWS[b.kind], u = b ? b.t / b.len : 0; g.trail.update(dt, b && !c.stowed && u > B.hit[0] - 0.03 && u < B.hit[1] + 0.12 ? (B.harm > 1.5 ? 1 : 0.6) : 0, c.mace, G.neck, G.tip); }
     const hips = c.bones.Hips;
     root = hips ? hips.getWorldPosition(_t) : _t.copy(m.pos).setY(m.pos.y + 0.95 * m.size);
     root.addScaledVector(_f, -0.12 * m.size).y -= 0.05 * m.size;
@@ -1068,11 +1084,13 @@ function render(dt) {
   if (playing) {
     hud.update(dt, { charge: m.charge, flow: m.flow, seen: g.seen, health: g.combat.health / g.combat.max, fight: g.combat.foes().length > 0 && !g.dialogue.active, boss: g.combat.boss?.hp > 0 ? { name: g.combat.boss.name, k: g.combat.boss.hp / g.combat.boss.full } : null });
     hud.lives(dt, g.cast.list, camera, m.pos);
+    hud.foes(g.dialogue.active || g.cam.cinematic ? [] : g.combat.foes(), camera, m.pos, g.fighting ? g.combat.mark : null, 26 * m.size);
+    hud.fight(g.fighting, g.might, g.combat.foes().length > 0);
     hud.pointAt(g.target, camera, m.pos, g.targetLabel);
     mapT -= dt;
     if (mapT <= 0) {
       mapT = 1 / 12;
-      hud.drawMap(m.pos, g.cam.yaw, [g.target], g.fire.count ? g.fire.burning : null);
+      hud.drawMap(m.pos, g.cam.yaw, [g.target], g.fire.count ? g.fire.burning : null, g.combat.foes());
     }
   }
 }

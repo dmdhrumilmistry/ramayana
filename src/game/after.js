@@ -191,6 +191,7 @@ const bridgeChapter = {
 };
 
 // ------------------------------------------------------------ the battle
+const TEACH = '<kbd>F</kbd> quick · <kbd>G</kbd> or right mouse heavy · <kbd>F</kbd><kbd>G</kbd> throws them up · <kbd>F</kbd><kbd>F</kbd><kbd>G</kbd> whirls · <kbd>Q</kbd> steps aside · <kbd>V</kbd> when the bar is half full or more';
 const field = (d, side) => V(side, 0, -LANKA.wallR - 32 - d); // d metres out from the northern gate
 const COMPANIES = [
   { title: 'Dhūmrākṣa’s guard', men: 7, most: 3, at: 3, hp: 3, skill: 0.25, name: 'Dhūmrākṣa', scale: 1.65, captain: 13, haste: 1, line: 'Dhūmrākṣa of the smoke-coloured eyes came out laughing, swinging an iron mace.' },
@@ -266,7 +267,8 @@ const gateChapter = {
       case 1: {
         if (s.enter()) {
           s.on = true;
-          g.goal('Hold the northern gate', 'Three blows in a row end in a smash. Dodge with <kbd>Q</kbd>. Leap up and press <kbd>F</kbd> to come down on them.');
+          g.goal('Hold the northern gate', '');
+          g.hud.setStrip(TEACH);
           s.waves = new Waves(g, COMPANIES, () => { const e = field(4 + Math.random() * 5, (Math.random() - 0.5) * 9); return onGround(g, e.x, e.z); }, g.waveFrom);
         }
         const r = s.waves.update(g.dt);
