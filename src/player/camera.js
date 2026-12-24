@@ -96,7 +96,14 @@ export class ChaseCam {
     eye.addScaledVector(side, 0.45 * Math.min(1, s));
     const gy = heightAt(eye.x, eye.z) + 0.6;
     if (eye.y < gy) eye.y = gy;
-    if (eye.y < 0.6 && m.pos.y > -0.5) eye.y = 0.6; // never below the sea surface
+    // With his head out of the water the lens stays out of it too; when he
+    // dives it follows him under.
+    const wy = m.waterAt(eye.x, eye.z);
+    if (wy > heightAt(eye.x, eye.z)) {
+      const lift = 0.35 + 0.15 * s;
+      if (m.under < 0.35 * s) eye.y = Math.max(eye.y, wy + lift);
+      else if (eye.y > wy - 0.3 && eye.y < wy + lift) eye.y = m.under > 1.2 * s ? wy - 0.3 : wy + lift;
+    }
 
     // Lens and bank.
     const lateral = m.mode === 'swing' || flying ? clamp(-angleDelta(Math.atan2(v.x, v.z), this.yaw + Math.PI) * hs / 20, -1, 1) : 0;

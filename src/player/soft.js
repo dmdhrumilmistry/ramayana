@@ -24,6 +24,11 @@ const LIMBS = [
   ['LeftLeg', 'LeftFoot', 0.060, 0.042], ['RightLeg', 'RightFoot', 0.060, 0.042],
 ];
 
+/** Arms, which hair and shawls slide off. */
+const ARMS = [
+  ['LeftArm', 'LeftForeArm', 0.062, 0.050], ['RightArm', 'RightForeArm', 0.062, 0.050],
+];
+
 export class Soft {
   /**
    * data: the chains, as Blender wrote them. bones: name -> bone. model: the
@@ -36,6 +41,9 @@ export class Soft {
     this.h = STEP;
     this.live = false;
     this.idle = 0;
+    this.water = -Infinity; // height of the water he is in
+    this.wet = 0;           // 0 dry .. 1 dripping: heavy, and slow to stir
+    this.flow = new THREE.Vector3(); // the air as he meets it
     model.updateMatrixWorld(true);
     _toModel.copy(model.matrixWorld).invert();
     // The body bones that anything hangs from, and their places at rest.
@@ -57,7 +65,7 @@ export class Soft {
         links: c.b.map((b) => ({ bone: bones[b], rest: new THREE.Matrix4().multiplyMatrices(_toModel, bones[b].matrixWorld) })),
         w: c.w.map((row) => row.map(([b, w]) => [anchor(b), w]).filter((x) => x[0])),
         // Per node, in the world: place of rest, outward, turn; particle now and before.
-        T: [], O: [], Q: [], p: [], o: [], len: [], pull: [], loose: [], legs: c.kind !== 'hair' && c.kind !== 'drop' && c.kind !== 'beads',
+        T: [], O: [], Q: [], p: [], o: [], len: [], pull: [], loose: [], legs: !['hair', 'braid', 'beard', 'drop', 'beads'].includes(c.kind), phase: Math.random() * 6,
       };
       ch.e = ch.w.map((r) => r.map(([a]) => a.now.elements));
       // Weights are rounded in the file: they must add to exactly 1, or far from
@@ -90,7 +98,10 @@ export class Soft {
         for (let k = 1; k < Math.min(a.n, b.n); k++) this.pairs.push([a, b, k, a.at[k].distanceTo(b.at[k])]);
       }
     }
-    this.limbs = LIMBS.filter((l) => bones[l[0]] && bones[l[1]]).map((l) => ({ a: bones[l[0]], b: bones[l[1]], ra: l[2], rb: l[3], A: new THREE.Vector3(), B: new THREE.Vector3() }));
+    const rods = (list) => list.filter((l) => bones[l[0]] && bones[l[1]]).map((l) => ({ a: bones[l[0]], b: bones[l[1]], ra: l[2], rb: l[3], A: new THREE.Vector3(), B: new THREE.Vector3() }));
+    this.limbs = rods(LIMBS);
+    this.arms = rods(ARMS);
+    for (const c of this.chains) c.rods = c.kind === 'hair' || c.kind === 'braid' ? this.arms : c.legs ? this.limbs : null;
     // Skirts go round both legs, a trouser's hem round its own.
     this.skirts = [...rings.values()].filter((r) => r[0].kind === 'skirt' || r[0].kind === 'hem');
     for (const r of this.skirts) {
@@ -142,6 +153,7 @@ export class Soft {
       }
     }
     for (const l of this.limbs) { l.A.setFromMatrixPosition(l.a.matrixWorld); l.B.setFromMatrixPosition(l.b.matrixWorld); }
+    for (const l of this.arms) { l.A.setFromMatrixPosition(l.a.matrixWorld); l.B.setFromMatrixPosition(l.b.matrixWorld); }
     this.scale = scale;
   }
 
@@ -162,6 +174,7 @@ export class Soft {
     if (!full && this.live && this.idle++ % 4) return;
     const before = _before.copy(this.chains[0].T[0]);
     this.rest(scale);
+    if (dt > 0 && this.live) this.flow.lerp(_a.subVectors(before, this.chains[0].T[0]).divideScalar(dt).clampLength(0, 120).add(wind), 1 - Math.exp(-6 * dt));
     // A cut, a respawn: start again from the pose.
     if (!full || !this.live || before.distanceTo(this.chains[0].T[0]) > 6 * Math.max(1, scale)) this.settle();
     if (full && dt > 0) {
@@ -174,28 +187,41 @@ export class Soft {
 
   step(h, t, before, scale, floor) {
     this.time += h;
-    const g = 9.8 * Math.sqrt(scale);
+    const G = 9.8 * Math.sqrt(scale);
     const gust = 0.75 + 0.45 * Math.sin(this.time * 0.9) + 0.3 * Math.sin(this.time * 2.3 + 1);
     const wx = wind.x * gust, wz = wind.z * gust;
     // How far the whole body still has to go this frame.
     const T0 = this.chains[0].T[0];
+    // Swift air makes cloth and hair ripple: a wave runs down from the root.
+    const F = this.flow, speed = F.length() / Math.sqrt(scale), flap = Math.min(1, speed / 26) * (1 - 0.6 * this.wet);
     const lag = 1 - t, lx = (T0.x - before.x) * lag, ly = (T0.y - before.y) * lag, lz = (T0.z - before.z) * lag;
     for (const c of this.chains) {
-      const air = c.air / Math.sqrt(scale), damp = Math.exp(-(1.6 + air) * h) * (h / this.h);
+      const air = (c.air / Math.sqrt(scale)) * (1 - 0.45 * this.wet);
+      const dry = Math.exp(-(1.6 + air) * h) * (h / this.h), under = Math.exp(-(5.5 + 3 * c.air) * h) * (h / this.h);
+      const light = c.kind !== 'drop' && c.kind !== 'beads'; // gold sinks, cloth and hair hang in the water
       for (let i = 0; i < c.n; i++) {
         const p = c.p[i], o = c.o[i], T = c.T[i];
         const tx = T.x - lx, ty = T.y - ly, tz = T.z - lz;
         if (i === 0) { o.copy(p); p.set(tx, ty, tz); continue; }
+        const sunk = p.y < this.water, damp = sunk ? under : dry, g = sunk && light ? G * 0.06 : G;
         const vx = (p.x - o.x) * damp, vy = (p.y - o.y) * damp, vz = (p.z - o.z) * damp;
         o.copy(p);
         // The shape at rest already carries its own weight: what is left is
         // the difference between down and what the pose calls down.
-        _a.set(0, g, 0).applyQuaternion(c.Q[i]);
-        const k = c.pull[i], hh = h * h;
+        _a.set(0, sunk ? g : G, 0).applyQuaternion(c.Q[i]);
+        const k = c.pull[i] * (sunk && light ? 0.45 : 1), hh = h * h;
         const flick = 0.5 + 0.5 * Math.sin(this.time * 5.1 + i * 1.7 + T.x * 3 + T.z * 2);
         p.x += vx + hh * (k * (tx - p.x) + _a.x + air * wx * (1 + flick));
         p.y += vy + hh * (k * (ty - p.y) + _a.y - g);
         p.z += vz + hh * (k * (tz - p.z) + _a.z + air * wz * (1 + flick));
+        if (sunk && light) {
+          // A slow swell carries it about.
+          const s = this.time * 1.3 + i * 0.9;
+          p.x += hh * 2.2 * Math.sin(s + T.z * 2); p.y += hh * 1.6 * Math.sin(s * 0.8 + 2); p.z += hh * 2.2 * Math.cos(s + T.x * 2);
+        } else if (flap > 0.08 && light) {
+          const O = c.O[i], w = hh * flap * flap * c.air * 95 * (i / (c.n - 1)) * Math.sin(this.time * (13 + 12 * flap) - i * 1.9 + c.phase);
+          p.x += O.x * w; p.y += O.y * w; p.z += O.z * w;
+        }
       }
     }
     for (let it = 0; it < 2; it++) {
@@ -222,7 +248,7 @@ export class Soft {
           let dx = p.x - tx, dy = p.y - ty, dz = p.z - tz;
           const inn = dx * O.x + dy * O.y + dz * O.z + c.back * scale;
           if (inn < 0) { p.addScaledVector(O, -inn); dx = p.x - tx; dy = p.y - ty; dz = p.z - tz; }
-          if (c.legs && !c.round) { this.clear(p, scale, lx, ly, lz); dx = p.x - tx; dy = p.y - ty; dz = p.z - tz; }
+          if (c.rods && !c.round) { this.clear(c.rods, p, scale, lx, ly, lz); dx = p.x - tx; dy = p.y - ty; dz = p.z - tz; }
           // Not too far from its place; softly near the limit.
           const d = Math.hypot(dx, dy, dz);
           let lim = c.loose[i] * scale;
@@ -247,9 +273,9 @@ export class Soft {
     }
   }
 
-  /** Hold a point outside the legs (they are tapered rods). */
-  clear(p, scale, lx, ly, lz) {
-    for (const l of this.limbs) {
+  /** Hold a point outside these limbs (they are tapered rods). */
+  clear(rods, p, scale, lx, ly, lz) {
+    for (const l of rods) {
       const ax = l.A.x - lx, ay = l.A.y - ly, az = l.A.z - lz;
       const bx = l.B.x - l.A.x, by = l.B.y - l.A.y, bz = l.B.z - l.A.z;
       const t = clamp(((p.x - ax) * bx + (p.y - ay) * by + (p.z - az) * bz) / (bx * bx + by * by + bz * bz), 0, 1);

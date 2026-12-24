@@ -55,6 +55,10 @@ holds his height, pulling up over hills, rooftops and the sea. To come down,
 dive (`Q`) or look steeply down, and he lands with a roll; `E` lets go of the
 wind and drops him into a fall.
 
+Where his feet reach the bottom he wades, slower the deeper it is; out of his
+depth he swims. `Q` dives, `Space` brings him up, and near the shore he stands
+up again by himself.
+
 ## Conversations
 
 The story is told through conversations with choices. Hanumān's choices
@@ -142,7 +146,9 @@ missing cast is left out rather than replaced with stand-ins.
 
 - **Cloth, hair and jewellery** (`src/player/soft.js`): each chain is a row of
   particles with weight, drag and a breeze, held near its place on the body.
-  Skirts lie over the legs, and nothing sinks into the figure.
+  Skirts lie over the legs, and nothing sinks into the figure. Fast air makes
+  cloth and hair ripple; under water they float and drift, and come out dark,
+  heavy and shining until they dry.
 - **The body** (`src/player/body.js`): feet are planted on the ground they stand
   on and the hips drop to suit a slope; the body leans into speed and turns; the
   eyes and head follow whoever is near or speaking.
@@ -162,6 +168,12 @@ while someone speaks. Pause has separate switches for music and sound.
 The city, trees, rocks, lotuses and props, the flight rings, Maināka, Surasā
 and Siṃhikā are modelled in Blender too (`scripts/blender/world`):
 `npm run world` builds them and their texture sheet into `public/world`.
+Rock, bark and ground wear photographed surfaces from
+[Poly Haven](https://polyhaven.com) (CC0), which `npm run photos` fetches.
+The land itself is laid out by hand and then worn down by running water:
+`npm run land` cuts its valleys, spurs and screes and writes them to
+`public/world/land.bin`. Grass, ferns, bushes and stones grow round the camera
+as it moves (`src/world/cover.js`).
 `src/world/assets.js` loads them, and the collision shapes follow the models
 (a tree's trunk is solid, its crown gives way from below and holds from above).
 
@@ -180,8 +192,8 @@ and shadows with distance, and share one skeleton per character.
 
 ## How it is built
 
-Three.js and Vite. Models and their textures come from Blender; ground, sky,
-sea and weathering are drawn by shaders.
+Three.js and Vite. Models and their textures come from Blender; sky, sea,
+the blending of the ground and weathering are drawn by shaders.
 
 - `src/render`: the painterly look. The models' materials are patched
   with weathering, lamplight, a watercolour wash, shadow hatching, soft light bands and a
@@ -205,3 +217,4 @@ sea and weathering are drawn by shaders.
 Code: MIT. Narration: quoted from Krishna Dharma's *Rāmāyaṇa*. Characters:
 bodies from MakeHuman's CC0 base mesh via ara3d (MIT), sculpted, dressed and
 painted in this repository; animation from the CMU Graphics Lab Motion Capture Database.
+Ground, rock and bark photographs: Poly Haven, CC0.

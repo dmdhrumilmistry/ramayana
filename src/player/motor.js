@@ -6,7 +6,7 @@
 //   zip     Vāyu's dash to a perch, with a timed spring off it
 //   climb   up palace walls and gate towers
 //   wallrun along a wall met at a glance
-//   swim    the sea and the moats
+//   swim    where the water is over his depth; in the shallows he wades
 //   fly     the great leap across the ocean
 // The rope, release, flow and air-control rules follow the techniques of
 // swing city, retuned for a smaller, golden city and a much stronger hero.
@@ -22,6 +22,9 @@ export const FLY_LEVEL = 0.22;
 const UP = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
 const _n = new THREE.Vector3();
+// How deep a swimmer hangs, in body sizes: feet this far under, the water
+// at his collarbones. Shallower than this his feet reach the bottom.
+export const FLOAT = 1.36;
 
 /** Spatial hash for anchor points so the search stays local. */
 export class AnchorIndex {
@@ -90,6 +93,11 @@ export class Motor {
     this.contacts = [];
     this.lastAnchor = null;
     this.waterY = -Infinity;
+    this.wade = 0; // how much of his height is in the water, 0..1
+    this.prone = 0; // 1 stretched out in the crawl, 0 treading water
+    this.under = 0; // metres his head is below the surface
+    this.stroke = 0; // the crawl's beat
+    this.sea = false; // in the sea, not a moat or pool
     this.airTime = 0;
     this.clearance = 0;
     this.speed = 0;
@@ -127,13 +135,13 @@ export class Motor {
   }
 
   waterAt(x, z) {
-    let w = SEA;
-    for (const m of this.world.moats) {
-      const r = Math.hypot(x, z);
-      if (r > m.r0 && r < m.r1) w = Math.max(w, m.y);
-    }
+    let w = -Infinity;
+    const r = Math.hypot(x, z);
+    for (const m of this.world.moats) if (r > m.r0 && r < m.r1) w = Math.max(w, m.y);
     for (const p of this.world.pools) if (Math.hypot(x - p.x, z - p.z) < p.r) w = Math.max(w, p.y);
-    return w;
+    if (w > SEA) return w;
+    // The open sea, with the swell that is running there now.
+    return SEA + (this.world.swell?.(x, z) ?? 0);
   }
 
   /**
@@ -153,7 +161,7 @@ export class Motor {
       if (this.mode !== 'air') { this.vel.y = 0; return; }
       this.vel.y = Math.max(this.vel.y - G * dt, -40);
       this.pos.y += this.vel.y * dt;
-      const gy = this.groundAt(this.pos.x, this.pos.z, this.pos.y + 1);
+      const gy = Math.max(this.groundAt(this.pos.x, this.pos.z, this.pos.y + 1), this.waterAt(this.pos.x, this.pos.z) - FLOAT * this.size);
       if (this.pos.y <= gy) {
         this.pos.y = gy;
         this.vel.y = 0;
@@ -182,15 +190,28 @@ export class Motor {
     }
     this.strike = Math.max(0, this.strike - dt);
 
-    // Water.
+    // Water. Where his feet reach the bottom he wades; out of his depth he
+    // swims. (Except while Siṃhikā holds his shadow: then he plunges in
+    // still flying.)
     this.waterY = this.waterAt(this.pos.x, this.pos.z);
-    // (Except while Siṃhikā holds his shadow: then he plunges in still flying.)
-    if (this.pos.y < this.waterY - 0.9 * this.size && this.mode !== 'swim' && !(this.mode === 'fly' && this.shadowGrabbed > 0)) {
+    this.sea = this.waterY < SEA + 6 && this.pos.y < SEA + 6;
+    const deep = this.waterY - this.pos.y;
+    const wet = deep > 0.12 * this.size;
+    if (wet && !this.wet && this.vel.y < -3) this.emit('splash', clamp(-this.vel.y / 30, 0.12, 1));
+    this.wet = wet;
+    this.wade = clamp(deep / this.height, 0, 1);
+    this.under = Math.max(0, deep - 1.7 * this.size);
+    const seized = this.mode === 'fly' && this.shadowGrabbed > 0;
+    if (deep > (FLOAT + 0.04) * this.size && this.mode !== 'swim' && !seized && !(this.mode === 'air' && this.vel.y > 0)) {
       this.dropLine();
       this.flying = false;
+      this.charge = 0;
       this.setMode('swim');
-      this.emit('splash', clamp(-this.vel.y / 30, 0.2, 1));
-      this.vel.multiplyScalar(0.35);
+      this.airTime = 0;
+      this.zipCharges = 2;
+    } else if (wet && this.mode === 'air' && this.vel.y < 0) {
+      // Falling into the shallows: the water takes most of the fall.
+      this.vel.y *= Math.exp(-5 * this.wade * dt);
     }
 
     switch (this.mode) {
@@ -223,7 +244,7 @@ export class Motor {
       const target = Math.atan2(this.vel.x, this.vel.z);
       let d = target - this.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.heading += d * Math.min(1, dt * (this.mode === 'ground' ? 14 : 6));
+      this.heading += d * Math.min(1, dt * (this.mode === 'ground' ? 14 : this.mode === 'swim' ? 4.5 : 6));
     } else if (wishLen > 0.1 && this.mode === 'ground') {
       this.heading = Math.atan2(wx, wz);
     }
@@ -243,6 +264,8 @@ export class Motor {
       const uphill = clamp(-(gn.x * W.x + gn.z * W.z) / (gh * W.len), 0, 1);
       top *= 1 - uphill * 0.7 * (1 - smoothstep(0.5, 0.85, gn.y));
     }
+    // Water holds back the legs: knee-deep he slows, waist-deep he wades.
+    top *= 1 - 0.68 * smoothstep(0.08, 0.6, this.wade);
     const want = _a.set(W.x, 0, W.z).multiplyScalar(top * (W.len > 0.05 ? 1 : 0));
     const hv = _b.set(this.vel.x, 0, this.vel.z);
     if (this.skid > 0) {
@@ -300,7 +323,8 @@ export class Motor {
       } else {
         this.emit('jump');
       }
-      this.vel.y = vy;
+      this.vel.y = vy * (1 - 0.4 * smoothstep(0.1, 0.7, this.wade));
+      if (this.wade > 0.1) this.emit('splash', 0.2);
       // A running jump (made on the press) is cut short by letting go early;
       // a standing jump is made on the release, so it always goes full height.
       this.shortHop = c <= 0.25 && !I.released.jump;
@@ -776,22 +800,61 @@ export class Motor {
   }
 
   // ---------------- water ----------------
+  /**
+   * A body in water: it weighs nearly nothing, floats up to hang at the
+   * collarbones, and every movement is braked by the water it pushes aside.
+   */
   stepSwim(dt, I) {
-    const W = I.wish;
-    const surface = this.waterY - 0.75 * this.size;
-    this.vel.y = damp(this.vel.y, (surface - this.pos.y) * 4, 6, dt);
-    const sp = (I.held.sprint ? 8 : 5) * Math.sqrt(this.size);
-    this.vel.x = damp(this.vel.x, W.x * sp, 3, dt);
-    this.vel.z = damp(this.vel.z, W.z * sp, 3, dt);
-    if (this.jumpBuffer > 0) {
-      this.vel.y = 13;
+    const W = I.wish, sz = this.size, rt = Math.sqrt(sz);
+    const v = this.vel;
+    const line = this.waterY - FLOAT * sz;
+    const bed = this.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.6 * sz);
+    const over = this.pos.y - line; // above the floating line, or (-) below it
+    const dive = I.held.dive, up = I.held.jump && over < -0.5 * sz;
+    // Feet touch the bottom with his head out: he stands up and wades.
+    if (line < bed - 0.08 * sz && this.pos.y < bed + 0.12 * sz) {
+      this.setMode('ground');
+      this.grounded = true;
+      this.coyote = 0;
+      this.jumpBuffer = 0;
+      return;
+    }
+    // Lift against weight: a spring at the surface, a steady push from below.
+    let a = clamp(-over * 11 / sz, -G, 9.5 * rt);
+    if (dive) a = Math.min(a, 0) - 15 * rt;
+    else if (up) a += 10 * rt;
+    v.y += a * dt;
+    v.y -= (v.y * 3.4 + v.y * Math.abs(v.y) * 0.16) * dt;
+    if (dive && this.pos.y < bed + 0.3 * sz) v.y = Math.max(v.y, 0);
+    // The crawl drives in beats, one to each arm.
+    const hs = Math.hypot(v.x, v.z);
+    this.prone = damp(this.prone, W.len > 0.1 || hs > 2.2 * rt || (dive && this.under > 0.4) ? 1 : 0, 4.5, dt);
+    this.stroke += dt * (0.55 + 0.17 * hs / rt);
+    const top = (I.held.sprint ? 8.2 : 4.6) * rt * (1 + 0.14 * Math.sin(this.stroke * Math.PI * 4));
+    const k = W.len > 0.05 ? 2.6 : 1.5;
+    v.x = damp(v.x, W.x * top, k, dt);
+    v.z = damp(v.z, W.z * top, k, dt);
+    // A great plunge is spent against the water within a few body lengths.
+    const sp = v.length();
+    if (sp > 9 * rt) v.multiplyScalar(1 - Math.min(0.5, 0.11 * (sp - 9 * rt) * dt));
+    if (this.canFly && I.held.sprint && I.pressed.jump) {
+      this.startFlight(_a.set(Math.sin(this.heading), 0, Math.cos(this.heading)));
+      this.jumpBuffer = 0;
+      this.emit('splash', 0.6);
+      return;
+    }
+    // Out of the water: a kick at the surface throws him clear of it.
+    if (this.jumpBuffer > 0 && over > -0.5 * sz) {
+      v.y = 14.5 * rt;
       this.jumpBuffer = 0;
       this.setMode('air');
-      this.pos.y = Math.max(this.pos.y, this.waterY - 0.2);
+      this.airTime = 0;
       this.emit('jump');
+      this.emit('splash', 0.3);
+      return;
     }
-    if (this.canFly && I.held.sprint && I.pressed.jump) this.startFlight(_a.set(Math.sin(this.heading), 0, Math.cos(this.heading)));
-    if (this.pos.y > this.waterY + 0.2) this.setMode('air');
+    if (I.held.swing && this.recast <= 0 && over > -0.5 * sz) this.tryCatch(I, true);
+    if (over > 0.9 * sz) this.setMode('air');
   }
 
   // ---------------- the great leap ----------------

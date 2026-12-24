@@ -216,30 +216,22 @@ def bark(w, h, seed=1, col='#7a5a42', dark='#3a2a1e', moss=0.15):
     return relief(H, c, 3.2)
 
 
-def palmbark(w, h):
-    z = np.arange(h)[:, None] / h * 9 + 0.12 * noise((h, w), (200, 60), 4, 2)
-    s = z % 1
-    H = s ** 0.6 * (1 - smooth(0.92, 1.0, s)) + 0.18 * noise((h, w), (30, 4), 6, 3)
-    c = lerp(srgb('#5a4632'), srgb('#a48a68'), np.clip(H, 0, 1)[..., None])
-    return relief(H, c, 4.0)
+def photo(name, w, h, tint=(1, 1, 1), depth=1.0, bright=1.0, sat=1.0):
+    """A photographed surface (Poly Haven, CC0; see scripts/photos.mjs)."""
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.cache', 'world', 'photo')
+    im = lambda k: np.asarray(Image.open(os.path.join(d, f'{name}_{k}.jpg')).convert('RGB').resize((w, h), Image.LANCZOS)).astype(float)[::-1] / 255  # noqa: E731
+    c = srgb_array(im('diff'))
+    lum = c.mean(-1)
+    broad = ndimage.gaussian_filter(lum, w / 6, mode='wrap')
+    c = c * (lum.mean() / np.maximum(broad, 0.02))[..., None]
+    grey = c @ np.array([0.3, 0.6, 0.1])
+    c = (grey[..., None] + (c - grey[..., None]) * sat) * np.array(tint) * bright
+    n = im('nor_gl') * 2 - 1
+    return np.clip(c, 0, 1), unit(np.stack([n[..., 0] * depth, n[..., 1] * depth, np.maximum(n[..., 2], 0.1)], -1))
 
 
-def rock(w, h):
-    """Broken faces: the lower envelope of many tilted planes, plus grain."""
-    y, x = np.mgrid[0:h, 0:w]
-    r = np.random.default_rng(9)
-    H = np.full((h, w), 9.0)
-    for _ in range(90):
-        cx, cy = r.uniform(0, w), r.uniform(0, h)
-        dx = (x - cx + w / 2) % w - w / 2
-        dy = (y - cy + h / 2) % h - h / 2
-        a, b = r.uniform(-0.5, 0.5, 2)
-        H = np.minimum(H, np.hypot(dx * (1 + a), dy * (1 + b)) / 60 + a * dx / 160 + b * dy / 160 + r.uniform(0, 0.5))
-    H = H + 0.22 * noise((h, w), 40, 3, 5) + 0.06 * noise((h, w), 5, 8, 2)
-    H = (H - H.min()) / np.ptp(H)
-    c = lerp(srgb('#6d6257'), srgb('#b3a593'), smooth(0.05, 0.7, H)[..., None]) * (1 + 0.14 * noise((h, w), 60, 12, 4))[..., None]
-    c = lerp(c, srgb('#7b8450'), (0.5 * smooth(0.15, 0.6, noise((h, w), 90, 17, 4)))[..., None])
-    return relief(H * 3, c, 3.0)
+def srgb_array(c):
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
 # Sheet layout: pixels from the top left, and the size each card shows in metres.
@@ -252,8 +244,8 @@ CARDS = {
     'pad': (0, 2 * T + 256, 256, 256, 1, 1, pad), 'petal': (256, 2 * T + 256, 256, 256, 1, 1, petal),
 }
 FLATS = {
-    'bark': (2 * T, 2 * T, T, T, lambda w, h: bark(w, h)), 'palmbark': (3 * T, 2 * T, T, T, palmbark),
-    'rock': (0, 3 * T, T, T, rock), 'silverbark': (T, 3 * T, T, T, lambda w, h: bark(w, h, 21, '#c9cbd2', '#7a7c86', 0.0)),
+    'bark': (2 * T, 2 * T, T, T, lambda w, h: photo('bark_brown_02', w, h, depth=1.2)), 'palmbark': (3 * T, 2 * T, T, T, lambda w, h: photo('palm_tree_bark', w, h, depth=1.2)),
+    'rock': (0, 3 * T, T, T, lambda w, h: photo('rock_face_03', w, h, (0.92, 1.04, 1.22), 1.2, 1.45, 0.6)), 'silverbark': (T, 3 * T, T, T, lambda w, h: bark(w, h, 21, '#c9cbd2', '#7a7c86', 0.0)),
     'canopy': (2 * T, 3 * T, T, T, None), 'needles': (3 * T, 3 * T, T, T, None), 'white': (512, 2 * T + 256, 128, 128, None),
 }
 RECT = {k: v[:4] for k, v in {**CARDS, **FLATS}.items()}
@@ -718,6 +710,65 @@ def rocks(mat):
         t.mesh(f'rock{i}', mat)
 
 
+def blades(t, n, h, w, spread, col, dry=0.2):
+    """A tuft of grass: tapering blades leaning out from one root."""
+    for i in range(n):
+        a = i * 2.39996 + rng.uniform(-0.3, 0.3)
+        q = (i + 0.5) / n
+        d, sd = np.array([np.cos(a), np.sin(a), 0]), np.array([-np.sin(a), np.cos(a), 0])
+        L, lean = h * rng.uniform(0.65, 1.1), lerp(0.15, 0.95, q) * rng.uniform(0.7, 1.2)
+        s = np.array([0, 0.5, 1.0])
+        C = d * (spread * q * 0.35 + L * lean * s[:, None] ** 1.8 * 0.8) + np.array([0, 0, 1.0]) * (L * s * (1 - 0.35 * lean * s))[:, None] - [0, 0, 0.05]
+        ww = w * np.array([1, 0.72])
+        V = np.array([C[0] - sd * ww[0], C[0] + sd * ww[0], C[1] - sd * ww[1], C[1] + sd * ww[1], C[2]])
+        c = np.array(col) * rng.uniform(0.8, 1.2)
+        if rng.random() < dry:
+            c = np.array([0.52, 0.42, 0.17]) * rng.uniform(0.8, 1.1)
+        k = np.array([0.42, 0.42, 0.85, 0.85, 1.25])
+        N = unit(np.array([0, 0, 1.0]) + d * 0.35)
+        t.add(V, [[0, 1, 3], [0, 3, 2], [2, 3, 4]], np.repeat(N[None], 5, 0), np.full((5, 2), 0.5), 'white', np.c_[c * k[:, None], np.zeros(5)])
+
+
+def undergrowth(mat):
+    t = Tree()
+    blades(t, 13, 0.46, 0.017, 0.5, (0.115, 0.165, 0.035))
+    t.mesh('tuft', mat)
+    t = Tree()
+    blades(t, 15, 0.95, 0.020, 0.5, (0.20, 0.20, 0.055), 0.45)
+    t.mesh('sedge', mat)
+    t = Tree()                                  # a fern: fronds arching from the root
+    for i in range(9):
+        a = i * 2.39996
+        L, el = rng.uniform(0.75, 1.05), lerp(1.15, 0.45, i / 8)
+        s = np.linspace(0, 1, 4)
+        ang = el - 1.25 * s ** 1.2
+        st = L / 3
+        out = np.r_[0, np.cumsum(np.cos((ang[1:] + ang[:-1]) / 2) * st)]
+        up = np.r_[0, np.cumsum(np.sin((ang[1:] + ang[:-1]) / 2) * st)]
+        d, sd = np.array([np.cos(a), np.sin(a), 0]), np.array([-np.sin(a), np.cos(a), 0])
+        C = d * out[:, None] + np.array([0, 0, 1.0]) * up[:, None] - [0, 0, 0.03]
+        nn = -d * np.sin(ang)[:, None] + np.array([0, 0, 1.0]) * np.cos(ang)[:, None]
+        V = np.concatenate([C + sd * e * 0.17 - nn * abs(e) * 0.05 for e in (-1, 1)])
+        UV = np.concatenate([np.stack([s, np.full(4, (e + 1) / 2)], 1) for e in (-1, 1)])
+        j = np.arange(3)
+        F = np.stack([j, j + 1, j + 5], 1).tolist() + np.stack([j, j + 5, j + 4], 1).tolist()
+        sh = rng.uniform(0.6, 0.95)
+        t.add(V, F, np.concatenate([unit(nn + [0, 0, 0.8])] * 2), UV, 'palm', (sh * 0.72, sh * 0.92, sh * 0.62, 0))
+    t.mesh('fern', mat)
+    t = Tree()                                  # a low bush
+    cl = [(0, 0, 0.55, 0.62), (0.5, 0.2, 0.42, 0.45), (-0.4, 0.3, 0.45, 0.48), (0.05, -0.5, 0.4, 0.45)]
+    for c in cl[:3]:
+        t.limb(curve((c[0] * 0.2, c[1] * 0.2, -0.1), (c[0], c[1], c[2]), 0, 3), np.array([0.03, 0.022, 0.012]), 'bark', 4, (0.8, 0.75, 0.7, 0))
+    I = ico(1)
+    for i, (x, y, z, r) in enumerate(cl):
+        t.hull(lump(I[0], i) * r * 0.55 + [x, y, z], I[1], I[0], 'canopy', (0.42, 0.60, 0.36, 0), 4.0)
+        for k in range(12):
+            d = unit(rng.normal(size=3) + [0, 0, 0.35])
+            p = np.array([x, y, z]) + d * r * 0.6
+            t.card(p, unit(d * 0.6 + unit(np.cross(d, rng.normal(size=3))) * 0.8), d, 0.42, 'banyan', unit(d + [0, 0, 0.5]), np.r_[np.ones(3) * lerp(0.6, 1.05, np.clip(p[2], 0, 1)), 0], 0.1)
+    t.mesh('bush', mat)
+
+
 def lotus(mat):
     t = Tree()
     a = np.linspace(0.12, 2 * PI - 0.12, 15)
@@ -772,7 +823,7 @@ TREES = dict(
                 farc=(1.00, 0.98, 0.31, 0.60), core=(1.0, 0.60, 0.22), density=2.3),
     simshapa=tree('simshapa', 17.5, 1.9, 0.9, 1.2, yz([(0, 22, 0, 9), (7, 19, 2, 6.5), (-6.5, 20, -2, 7), (2, 26, -3, 6), (-2, 18, 7, 6), (4, 20, -7, 6), (-5, 24, 4, 5)]), 'simshapa', 3.4, (1, 1, 1, 0),
                   density=1.7, far=130, farc=(0.50, 0.92, 0.45, 0.00), flute=0.8, seg=14),
-    pine=pine, rocks=rocks, lotus=lotus,
+    pine=pine, rocks=rocks, lotus=lotus, undergrowth=undergrowth,
 )
 
 

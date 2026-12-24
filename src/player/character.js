@@ -113,6 +113,7 @@ const FINISH = {
   Skin: { skin: true },
   Eyes: { eyes: true }, // shaded by the lids
   Hair: { hair: true },
+  Cloth: { weave: true },
 };
 const PAINTED = new WeakMap(); // source material -> painted clone
 
@@ -389,7 +390,7 @@ export class Character {
     this.gait = gait(this); // metres a second of its walk and run
     this.weights = {};
     this.ornaments = [];
-    this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0 };
+    this.pose = { swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0, tread: 0 };
     this.talking = false;
     if (kind === 'hanuman') this.dressHanuman();
     if (kind === 'angada') {
@@ -427,6 +428,31 @@ export class Character {
     this.tail = new Tail(this.tailMat);
   }
 
+  /** Sling the mace across his back, or take it in hand again. */
+  stow(on) {
+    const m = this.mace, hand = this.bones.RightHand, back = this.bones.Spine2 ?? this.bones.Spine1;
+    if (!back || (m.parent === back) === on) return;
+    (m.home ??= { p: m.position.clone(), s: m.scale.x });
+    if (on) {
+      back.add(m);
+      // Along the spine from the left hip to over the right shoulder.
+      m.position.set(0, 0, 0);
+      back.updateWorldMatrix(true, false);
+      const inv = _q2.setFromRotationMatrix(_m0.extractRotation(back.matrixWorld)).invert();
+      const up = _v0.setFromMatrixPosition(this.bones.Neck.matrixWorld).sub(_v1.setFromMatrixPosition(this.bones.Hips.matrixWorld)).normalize();
+      const right = _v1.setFromMatrixPosition(this.bones.RightArm.matrixWorld).sub(_v2.setFromMatrixPosition(this.bones.LeftArm.matrixWorld)).normalize();
+      const rear = _v2.crossVectors(up, right).normalize().negate();
+      const s = this.root.scale.x, ws = back.getWorldScale(_v3).x || 1;
+      const dir = up.clone().multiplyScalar(0.9).addScaledVector(right, 0.42).normalize();
+      m.quaternion.copy(_q1.setFromUnitVectors(_v3.set(0, 1, 0), dir)).premultiply(inv);
+      m.position.copy(rear).multiplyScalar(0.19).addScaledVector(dir, -0.18).multiplyScalar(s / ws).applyQuaternion(inv);
+    } else {
+      hand.add(m);
+      m.position.copy(m.home.p);
+      m.quaternion.identity();
+    }
+  }
+
   dressRavana() {
     // His sword "shining like the blue sky".
     this.attach('RightHand', prop('sword'), [0, 0.07, 0.03], [0, 0, 0], 1.15);
@@ -437,6 +463,17 @@ export class Character {
     this.attach('RightHand', prop('spear'), [0, 0.07, 0.03], [Math.PI, 0, 0], 1.1);
     this.lantern = prop('lantern');
     this.attach('LeftHand', this.lantern, [0, 0.09, 0.03], [Math.PI, 0, 0], 1);
+  }
+
+  /** Where the head of the mace is, or would be were it in his hand. */
+  maceHead(out) {
+    this.bones.RightHand.getWorldPosition(out);
+    const s = this.root.scale.x, h = this.root.rotation.y;
+    // Carried aslant: up, and back over the shoulder.
+    out.x += (-Math.sin(h) * 0.86 - Math.cos(h) * 0.08) * 0.85 * s;
+    out.y += 0.5 * 0.85 * s;
+    out.z += (-Math.cos(h) * 0.86 + Math.sin(h) * 0.08) * 0.85 * s;
+    return out;
   }
 
   /** Blend clip weights toward targets. */
@@ -509,8 +546,22 @@ export class Character {
       aimBone(B.RightArm, B.RightForeArm, D(0.3, -0.85, 0.28), carry);
       aimBone(B.RightForeArm, B.RightHand, D(-0.12, 0.8, 0.55), carry);
     }
+    // Treading water: the hands scull flat before him, the legs circle.
+    if (P.tread > 0.01) {
+      const t = ctx.time * 3.4, a = Math.sin(t), b = Math.cos(t), L = Math.sin(t * 1.25), M = Math.cos(t * 1.25);
+      aimBone(B.LeftArm, B.LeftForeArm, D(-0.75, -0.35 + 0.08 * b, 0.45 + 0.25 * a), P.tread);
+      aimBone(B.RightArm, B.RightForeArm, D(0.75, -0.35 + 0.08 * b, 0.45 + 0.25 * a), P.tread);
+      aimBone(B.LeftForeArm, B.LeftHand, D(-0.35 - 0.45 * a, 0.12 * b, 0.9), P.tread);
+      aimBone(B.RightForeArm, B.RightHand, D(0.35 + 0.45 * a, 0.12 * b, 0.9), P.tread);
+      aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.22, -0.85, 0.30 + 0.38 * L), P.tread);
+      aimBone(B.RightUpLeg, B.RightLeg, D(0.22, -0.85, 0.30 - 0.38 * L), P.tread);
+      aimBone(B.LeftLeg, B.LeftFoot, D(-0.1, -1, -0.30 + 0.45 * M), P.tread);
+      aimBone(B.RightLeg, B.RightFoot, D(0.1, -1, -0.30 - 0.45 * M), P.tread);
+    }
     if (this.mace) {
       const mace = this.mace;
+      this.stow(!!this.stowed);
+      if (this.stowed) return;
       mace.quaternion.identity();
       if (carry > 0.01) {
         _q1.setFromUnitVectors(_v0.set(0, 1, 0), D(0.08, 0.5, -0.86));
@@ -629,4 +680,4 @@ export class Character {
 }
 
 const _up = new THREE.Vector3(0, 1, 0);
-const _v2 = new THREE.Vector3();
+const _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m0 = new THREE.Matrix4();

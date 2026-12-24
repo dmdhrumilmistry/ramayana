@@ -65,7 +65,7 @@ varying float vRoom;
 #endif
 uniform vec3 uFogColor, uSkyHorizon, uSkyGlow, uSunDir, uShadowTint, uPlayer, uKeyDir;
 uniform float uSeeThrough;
-#ifdef STRANDS
+#if defined(STRANDS) || defined(WEAVE)
 uniform vec3 uHairSun;
 #endif
 #ifdef PORES
@@ -124,36 +124,6 @@ vec3 surfacePattern(vec3 p, vec3 n, float kind, inout vec3 glow, inout float rou
     float l2 = vnoise3(p * 6.);
     return vec3(.6 + .6 * l) * (.85 + .3 * l2);
   }
-  if (kind < 6.5) {
-    // The sea bed opens under Siṃhikā's whirlpool.
-    if (uWhirl.z > 0. && distance(p.xz, uWhirl.xy) < uWhirl.z) discard;
-    // The ground: grass, strata on the steep, flagstones in the city
-    float R = length(p.xz);
-    float d = length(p - cameraPosition);
-    float fine = 1. - smoothstep(40., 160., d);
-    vec3 c = vec3(.80 + .36 * grain);
-    float steep = smoothstep(.86, .66, n.y);
-    float strata = vnoise(vec2(p.y * .8 + vnoise3(p * .06) * 7., (p.x + p.z) * .05));
-    c *= mix(vec3(1.), vec3(.66 + .62 * strata) * vec3(1.04, 1., .95), steep);
-    float blades = vnoise(p.xz * vec2(9., 7.)) * .6 + vnoise(p.zx * 23.) * .4;
-    c *= mix(1., .72 + .56 * blades, fine * (1. - steep));
-    float city = smoothstep(429., 426., R) * step(119., R) * smoothstep(70.6, 71.4, p.y) * smoothstep(75.5, 74.5, p.y) * smoothstep(.97, .985, n.y) * smoothstep(104., 107., length(p.xz - vec2(215., 150.)));
-    if (city > 0.) {
-      vec2 uv = p.xz / 2.6;
-      float row = floor(uv.y);
-      uv.x += .5 * mod(row, 2.);
-      vec2 q = fract(uv), id = floor(uv);
-      vec2 w = fwidth(p.xz / 2.6) + .012;
-      vec2 e = smoothstep(vec2(0.), w + .02, q) * smoothstep(vec2(0.), w + .02, 1. - q);
-      float joint = mix(1., .52 + .48 * e.x * e.y, 1. - smoothstep(60., 190., d));
-      float worn = .86 + .24 * hash12(id) + .12 * (fbm2(p.xz * 1.3) - .5);
-      vec3 flag = mix(vec3(.93, .82, .70), vec3(1.0, .93, .86), hash12(id + 7.)) * worn * joint;
-      // A darker border of inlay every ninth course.
-      flag *= mix(vec3(1.), vec3(.80, .56, .48), step(8.5, mod(row, 9.)) * .8);
-      c = mix(c, flag, city);
-    }
-    return c;
-  }
   if (kind < 7.5) { // woven cloth
     vec2 uv = (b.x > b.z ? p.zy : p.xy) * 12.;
     float w = .9 + .1 * sin(uv.x * 3.14) * sin(uv.y * 3.14);
@@ -202,6 +172,32 @@ const SHEET_COLOR = /* glsl */ `
   float lit = step(h, .66);
   float flick = .88 + .12 * sin(uTime * 2.7 + h * 50.);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(.30, .26, .30), vec3(1.), lit), glow);
+  // Gold as gold reflects: far less red than it is painted.
+  float metal = srf.b;
+  float yellow = smoothstep(.15, .5, diffuseColor.r - diffuseColor.b) * metal;
+  diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * vec3(1.12, 1.27, 2.2), vec3(1.)), yellow);
+  #ifdef FINE
+  {
+    // Seen from close by, every surface has its own grain: beaten gold with
+    // shallow dimples and rubbed high spots, stone with crystals and pits.
+    float d = distance(vWPos, cameraPosition), near = 1. - smoothstep(9., 34., d);
+    if (near > .01) {
+      vec3 p = vWPos;
+      if (metal > .5) {
+        float s = mix(5.5, 15., .35), h0 = vnoise3(p * s);
+        gBump = (vec3(vnoise3(p * s + vec3(.35, 0., 0.)), vnoise3(p * s + vec3(0., .35, 0.)), vnoise3(p * s + vec3(0., 0., .35))) - h0) * .62 * near;
+        float rub = vnoise3(p * 1.7) * .6 + vnoise3(p * 41.) * .4;
+        gWear = mix(0., (rub - .5) * .34, near);
+        diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.86, .76, .62), vec3(1.04), smoothstep(.15, .75, rub + ao * .3 - .1)), near);
+      } else {
+        float g1 = vnoise3(p * 34.), g2 = vnoise3(p * 9.);
+        diffuseColor.rgb *= 1. + ((g1 - .5) * .13 + (g2 - .5) * .12) * near;
+        gBump = vec3(g1 - .5, g2 - .5, vnoise3(p * 27.) - .5) * .05 * near;
+        gWear = (g2 - .5) * .22 * near;
+      }
+    }
+  }
+  #endif
   vPatternGlow = glow * lit * vec3(2.5, 1.22, .40) * flick * (.10 + uNight * 1.05);
   vRough = -1.;
 }
@@ -232,6 +228,127 @@ const BEAST_COLOR = /* glsl */ `
 }
 `;
 
+// The ground. Four photographed surfaces (rock, grass, scree, sand) laid by the
+// weights each corner of the land carries (vLand: rock, scree, sand, open sky;
+// grass is what is left) and settled by their own heights, so grass gives way
+// between stones and not along a line. Rock is laid on from the side, or it
+// would smear down the cliffs. Each has a near scale and a far one: from afar
+// the near one averages to a flat tint, and a mountain needs its crags.
+export const groundMaps = { color: { value: null }, normal: { value: null } };
+const GROUND_HEAD = /* glsl */ `
+precision highp sampler2DArray;
+uniform sampler2DArray tGround, tGroundN;
+varying vec4 vLand;
+vec3 gNormal; float gRough;
+struct Lay { vec3 c; vec3 n; };
+Lay lay(float i, vec2 uv, vec2 dx, vec2 dy){
+  Lay o;
+  o.c = textureGrad(tGround, vec3(uv, i), dx, dy).rgb;
+  #ifdef FINE
+    o.n = textureGrad(tGroundN, vec3(uv, i), dx, dy).xyz * vec3(2., -2., 1.) - vec3(1., -1., 0.);
+  #else
+    o.n = vec3(0., 0., dot(o.c, vec3(.333)));
+  #endif
+  return o;
+}
+// One surface at its two scales; k runs from the near one to the far.
+Lay both(float i, vec2 p, vec2 dx, vec2 dy, float near, float far, float k){
+  Lay a, b;
+  if (k < .995) a = lay(i, p * near, dx * near, dy * near);
+  if (k > .005) b = lay(i, p * far + .37, dx * far, dy * far);
+  if (k <= .005) return a;
+  if (k >= .995) return b;
+  a.c = mix(a.c, b.c, k); a.n = mix(a.n, b.n, k);
+  return a;
+}
+`;
+const GROUND_COLOR = /* glsl */ `
+{
+  if (uWhirl.z > 0. && distance(vWPos.xz, uWhirl.xy) < uWhirl.z) discard; // the sea bed opens under Siṃhikā's whirlpool
+  vec3 p = vWPos, N = normalize(vWNorm);
+  float d = length(p - cameraPosition);
+  float R = length(p.xz);
+  vec3 tint = vColor.rgb * 1.5;
+  gNormal = N; gRough = .94;
+  vec3 dx = dFdx(p), dy = dFdy(p);
+  float paved = vColor.a;
+  vec3 c = vec3(0.);
+  if (paved < .99) {
+    float k = smoothstep(18., 150., d);
+    vec4 w = vec4(vLand.x, 0., vLand.y, vLand.z);
+    // What the slope of this very spot says, finer than the corners know.
+    w.x = max(w.x, smoothstep(.80, .66, N.y) * (1. - vLand.z));
+    w.y = max(0., 1. - w.x - w.z - w.w);
+    Lay L0, L1, L2, L3;
+    vec4 h = vec4(0.);
+    if (w.x > .01) {
+      vec3 b = pow(abs(N) * vec3(1., .75, 1.), vec3(5.)); b /= b.x + b.y + b.z;
+      Lay x, y, z;
+      vec3 cc = vec3(0.), nn = vec3(0.); float hh = 0.;
+      if (b.x > .02) { x = both(0., p.zy, dx.zy, dy.zy, .125, .0135, k); cc += x.c * b.x; hh += x.n.z * b.x; nn += vec3(N.x, N.y + x.n.y, N.z + x.n.x) * b.x; }
+      if (b.y > .02) { y = both(0., p.xz, dx.xz, dy.xz, .125, .0135, k); cc += y.c * b.y; hh += y.n.z * b.y; nn += vec3(N.x + y.n.x, N.y, N.z + y.n.y) * b.y; }
+      if (b.z > .02) { z = both(0., p.xy, dx.xy, dy.xy, .125, .0135, k); cc += z.c * b.z; hh += z.n.z * b.z; nn += vec3(N.x + z.n.x, N.y + z.n.y, N.z) * b.z; }
+      // Beds of harder and softer stone, faint and tilted.
+      float bed = vnoise(vec2((p.y + p.x * .18 + p.z * .07) * .34 + vnoise(p.xz * .02) * 5., p.x * .006));
+      L0.c = cc * (.74 + .52 * bed); L0.n = nn; h.x = hh;
+    }
+    if (w.y > .01) { L1 = both(1., p.xz, dx.xz, dy.xz, .42, .041, k); h.y = L1.n.z * .8; }
+    if (w.z > .01) { L2 = both(2., p.xz, dx.xz, dy.xz, .30, .032, k); h.z = L2.n.z; }
+    if (w.w > .01) { L3 = both(3., p.xz, dx.xz, dy.xz, .27, .021, k); h.w = L3.n.z * .7; }
+    vec4 q = w * 1.6 + h * .55 * step(.01, w);
+    q = max(q - (max(max(q.x, q.y), max(q.z, q.w)) - .28), 0.) * step(.01, w);
+    q /= q.x + q.y + q.z + q.w + 1e-4;
+    // The grass is no lawn: dry and fresh patches, wide and narrow.
+    float dry = vnoise(p.xz * .021) * .6 + vnoise(p.xz * .11 + 9.) * .4;
+    if (q.y > 0.) L1.c *= mix(vec3(.78, .92, .74), vec3(1.24, 1.04, .78), dry);
+    c = q.x * L0.c * mix(vec3(1.), tint, .55) + q.y * L1.c * tint + q.z * L2.c * mix(vec3(1.), tint, .5) + q.w * L3.c;
+    #ifdef FINE
+      float up = mix(1., .8, k);
+      vec3 flat_ = vec3(N.x, N.y, N.z) + vec3(q.y * L1.n.x + q.z * L2.n.x * 1.1 + q.w * L3.n.x * .8, 0., q.y * L1.n.y + q.z * L2.n.y * 1.1 + q.w * L3.n.y * .8) * up;
+      gNormal = normalize(mix(flat_, L0.n, q.x));
+    #endif
+    // Ground the sea has just left is dark and shines.
+    float wet = smoothstep(1.3, .1, p.y);
+    c *= mix(1., .52, wet); gRough = mix(gRough, .38, wet * step(-.5, p.y));
+    // Sunlight broken up by the waves over it.
+    if (p.y < -.05 && p.y > -14.) {
+      vec2 u = p.xz * .42;
+      float a = vnoise(u + uTime * vec2(.55, .3)), e = vnoise(u * 1.4 - uTime * vec2(.35, .5) + 7.);
+      c *= 1. + (pow(1. - abs(a - e), 9.) * 1.5 - .25) * smoothstep(-14., -1., p.y) * (1. - uNight);
+    }
+  }
+  if (paved > .01) {
+    // Flagstones, laid in courses.
+    vec2 uv = p.xz / 2.6;
+    float row = floor(uv.y);
+    uv.x += .5 * mod(row, 2.);
+    vec2 q = fract(uv), id = floor(uv);
+    vec2 w = fwidth(p.xz / 2.6) + .006;
+    vec2 e = smoothstep(vec2(0.), w + .012, q) * smoothstep(vec2(0.), w + .012, 1. - q);
+    float near = 1. - smoothstep(60., 190., d);
+    float joint = mix(1., .42 + .58 * e.x * e.y, near);
+    float vein = fbm3(vec3(p.xz * .8, hash12(id) * 40.));
+    float worn = .80 + .26 * hash12(id) + .30 * (vein - .5) + .10 * (vnoise(p.xz * 9.) - .5) * near;
+    vec3 flag = mix(vec3(.60, .53, .45), vec3(.68, .63, .57), hash12(id + 7.)) * worn * joint;
+    flag *= mix(vec3(1.), vec3(.72, .50, .43), step(8.5, mod(row, 9.)) * .8); // a course of red stone
+    float dust = smoothstep(.45, .8, vnoise(p.xz * .09) * .7 + vnoise(p.xz * .5) * .3);
+    flag = mix(flag, vec3(.42, .33, .24), dust * .28);
+    c = mix(c, flag, paved);
+    gRough = mix(gRough, .62 + .25 * vein + .2 * dust, paved);
+    #ifdef FINE
+      // Each stone lies a little out of true, its edges rounded.
+      vec2 lean = (vec2(hash12(id + 3.), hash12(id + 5.)) - .5) * .035;
+      vec2 rim = (smoothstep(vec2(.05), vec2(0.), q) - smoothstep(vec2(.95), vec2(1.), q)) * .5;
+      gNormal = normalize(mix(gNormal, N + vec3(lean.x - rim.x, 0., lean.y - rim.y) * near, paved));
+    #endif
+  }
+  float open = vLand.w;
+  diffuseColor.rgb = c * mix(vec3(.42, .44, .52), vec3(1.), smoothstep(.35, .97, open));
+  vPatternGlow = vec3(0.);
+  vRough = gRough;
+}
+`;
+
 const FRAG_LIGHT_END = /* glsl */ `
 {
   // How much of this pixel faces away from the key light: lay
@@ -251,6 +368,17 @@ const FRAG_LIGHT_END = /* glsl */ `
     reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.60, .54, .56) * (.25 + .75 * max(dot(normalize(vWNorm), Vf), 0.)) * (.17 + .33 * uNight) * shade;
     float rimF = pow(max(1. - abs(dot(normalize(vWNorm), Vf)), 0.), 4.) * (1. - uHair * .75);
     reflectedLight.indirectDiffuse += (diffuseColor.rgb * .8 + .03) * (uSkyHorizon * .7 + uSkyGlow * .3) * rimF * .42;
+    #ifdef WEAVE
+    {
+      // Silk: the nap of the threads catches light where the cloth turns away,
+      // and thin folds let the sun through from behind.
+      float nv = abs(dot(normalize(vWNorm), Vf));
+      float nap = pow(1. - nv, 2.6) * (1. - metalnessFactor) * (1. - uWet * .7);
+      reflectedLight.directDiffuse += (diffuseColor.rgb * .75 + .02) * uHairSun * nap * smoothstep(.0, .5, lit) * .55;
+      reflectedLight.indirectDiffuse += (diffuseColor.rgb * .8 + .015) * uSkyHorizon * nap * .22;
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * diffuseColor.rgb * uHairSun * max(0., -nl) * .16 * (1. - metalnessFactor);
+    }
+    #endif
     #ifdef STRANDS
     {
       // Hair shines across its strands, in two bands: the light off the
@@ -277,14 +405,22 @@ const FRAG_LIGHT_END = /* glsl */ `
     }
     #endif
   } else {
+  // Metal has no colour of its own but what it mirrors: none of the matte
+  // terms below may touch it, or gold turns to orange paint.
+  #ifdef STANDARD
+  float matte = 1. - metalnessFactor;
+  reflectedLight.indirectSpecular *= mix(1., 1.75, metalnessFactor);
+  #else
+  const float matte = 1.;
+  #endif
   reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * 1.6 + .45, shade * .40);
   // Leaves let the sun through when it stands behind them.
   float through = pow(max(dot(normalize(vWPos - cameraPosition), uKeyDir), 0.), 3.) * .8 + .22 * max(0., -dot(normalize(vWNorm), uKeyDir));
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 1.2, .45) * vThin * through * (1. - uNight * .85) * .9;
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * matte * vec3(1.15, 1.2, .45) * vThin * through * (1. - uNight * .85) * .9;
   // Warm rim along silhouettes facing the sky glow.
   vec3 V = normalize(cameraPosition - vWPos);
   float rim = pow(clamp(1. - dot(normalize(vWNorm), V), 0., 1.), 3.);
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * uSkyGlow * rim * .35 * (1. - uNight * .6);
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * matte * uSkyGlow * rim * .35 * (1. - uNight * .6);
   }
 }
 `;
@@ -298,12 +434,15 @@ const FRAG_FOG = /* glsl */ `
   float sunward = pow(max(dot(V, uSunDir), 0.), 6.);
   vec3 fogC = mix(uFogColor, uSkyGlow * 1.1, sunward * .6);
   fogC += vec3(1., .3, .05) * uFire * .25;
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogC, clamp(f, 0., 1.));
+  // At the edge of a sliver a value can be carried far past its ends: hold
+  // it, or one pixel of thread flares red and blooms.
+  gl_FragColor.rgb = mix(clamp(gl_FragColor.rgb, 0., 24.), fogC, clamp(f, 0., 1.));
 }
 `;
 
 /** Fine skin detail, left out on the light tier. */
 export const pores = { on: true };
+
 let poreTex = null;
 /** Pores and the fine creases between them, as slopes in a tiling sheet. */
 function poreTexture() {
@@ -381,16 +520,31 @@ export function paint(mat, opts = {}) {
     uFigure: { value: opts.figure ? 1 : 0 },
     uSkin: { value: opts.skin ? 1 : 0 },
     uHair: { value: opts.hair ? 1 : 0 },
+    uWet: { value: 0 },
+    uWetTop: { value: 0 },
   };
+  if (opts.figure) mat.userData.wet = own; // set by the one who wears it
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, own);
+    if (surface === 'ground') Object.assign(sh.uniforms, { tGround: groundMaps.color, tGroundN: groundMaps.normal });
     if (opts.skin && pores.on) sh.uniforms.uPores = { value: poreTexture() };
     if (opts.skin) skinLight(sh);
-    const defs = (opts.hair ? '#define STRANDS\n' : '') + (opts.skin && pores.on ? '#define PORES\n' : '') + (opts.metalAttr ? '#define HAS_METAL\n' : '') + (surface === 'sheet' ? '#define HAS_ROOM\n' : '') + (surface && mat.normalMap ? '#define USE_PACKED_NORMALMAP\n' : '');
+    const defs = (opts.hair ? '#define STRANDS\nuniform float uSoft;\n' : '') + (opts.weave ? '#define WEAVE\n' : '') + (opts.figure ? 'uniform float uWet, uWetTop;\n' : '') + (opts.skin && pores.on ? '#define PORES\n' : '') + (opts.metalAttr ? '#define HAS_METAL\n' : '') + (surface === 'sheet' ? '#define HAS_ROOM\n' : '') + (surface && mat.normalMap ? '#define USE_PACKED_NORMALMAP\n' : '') + ((surface === 'ground' || surface === 'sheet') && pores.on ? '#define FINE\n' : '');
     sh.vertexShader = defs + VERT_HEAD + sh.vertexShader;
     if (opts.flutter) {
       sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed += objectNormal * .13 * sin(uTime * 5. + position.x * 1.6 + position.z * 1.6 + position.y);`);
+    }
+    if (opts.reach) {
+      // Undergrowth sinks into the ground at the edge of its circle.
+      sh.uniforms.uReach = opts.reach;
+      sh.vertexShader = 'uniform float uReach;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        { vec3 io = instanceMatrix[3].xyz; float far = distance(io.xz, cameraPosition.xz) / uReach;
+          float id = fract(io.x * 7.13 + io.z * 3.71);
+          transformed *= smoothstep(1., .82, far + id * .35 - .1);
+          vec2 push = io.xz - uPlayer.xz; float near = smoothstep(1.1, .2, length(push)) * step(abs(io.y - uPlayer.y), 1.2);
+          transformed.xz += normalize((push + .001) * mat2(instanceMatrix[0].xz, instanceMatrix[2].xz)) * near * max(transformed.y, 0.) * .7; transformed.y *= 1. - near * .45; }`)
+        .replace('void main() {', 'uniform vec3 uPlayer;\nvoid main() {');
     }
     if (opts.sway) {
       // Wind: sway foliage by height above its local origin.
@@ -409,21 +563,27 @@ export function paint(mat, opts = {}) {
       );
     }
     sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_BODY);
-    sh.fragmentShader = defs + FRAG_HEAD + 'vec3 vPatternGlow; float vRough; float vThin = 0.;\n' + sh.fragmentShader;
-    const own_color = { sheet: SHEET_COLOR, nature: NATURE_COLOR, beast: BEAST_COLOR }[surface];
+    sh.fragmentShader = defs + FRAG_HEAD + 'vec3 vPatternGlow; float vRough; float vThin = 0.; vec3 gBump = vec3(0.); float gWear = 0.;\n' + sh.fragmentShader;
+    if (surface === 'ground') {
+      sh.vertexShader = 'attribute vec4 land;\nvarying vec4 vLand;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLand = land;');
+      sh.fragmentShader = sh.fragmentShader.replace('vec3 vPatternGlow;', GROUND_HEAD + 'vec3 vPatternGlow;')
+        .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gNormal, 0.)).xyz);');
+    }
+    if (surface === 'sheet') sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal - (viewMatrix * vec4(gBump, 0.)).xyz);');
+    const own_color = { ground: GROUND_COLOR, sheet: SHEET_COLOR, nature: NATURE_COLOR, beast: BEAST_COLOR }[surface];
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <color_fragment>', own_color ?? '#include <color_fragment>\n' + FRAG_COLOR)
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n if (vRough >= 0.) roughnessFactor = vRough;',
+        '#include <roughnessmap_fragment>\n if (vRough >= 0.) roughnessFactor = vRough;\n roughnessFactor = clamp(roughnessFactor + gWear, .06, 1.);',
       )
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n totalEmissiveRadiance += vPatternGlow;',
+        '#include <emissivemap_fragment>\n totalEmissiveRadiance += vPatternGlow;\n diffuseColor.rgb = clamp(diffuseColor.rgb, 0., 1.);',
       )
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHT_END)
       .replace('#include <fog_fragment>', FRAG_FOG);
-    if (opts.metalAttr) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = vMetal; roughnessFactor = mix(roughnessFactor, .34, vMetal);');
+    if (opts.metalAttr) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = clamp(vMetal, 0., 1.); roughnessFactor = mix(roughnessFactor, .34, metalnessFactor);');
     // Leaf cards are lit as parts of a round crown, the same on both faces.
     if (surface === 'nature') sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `
       float faceDirection = gl_FrontFacing ? 1. : -1.;
@@ -436,7 +596,43 @@ export function paint(mat, opts = {}) {
     if (opts.eyes) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       reflectedLight.indirectSpecular *= .2 + .8 * vColor.r;`);
     // Hair cards are lit from the head's own roundness on both sides.
-    if (opts.hair) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
+    if (opts.hair) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')
+      // Hairs are finer than a pixel: a strand covers part of one. Cut on or
+      // off they turn to shards, so the part is dealt out over the samples of
+      // the pixel, or without samples over its neighbours.
+      .replace('#include <alphatest_fragment>', `
+      {
+        vec2 tx = vMapUv * vec2(textureSize(map, 0));
+        float lod = max(0., .5 * log2(max(dot(dFdx(tx), dFdx(tx)), dot(dFdy(tx), dFdy(tx)))));
+        float a = min(1., diffuseColor.a * (1. + .16 * min(lod, 4.)));
+        float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+        if (uSoft > .5) {
+        a = smoothstep(.10, .86, a) + (n - .5) * .26;
+        if (a < .10) discard;
+        diffuseColor.a = min(a, 1.);
+        } else {
+          if (a < .34 + .24 * n) discard;
+          diffuseColor.a = 1.;
+        }
+      }`);
+    if (opts.weave) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {
+        // The weave: thread over thread, where one is near enough to see it.
+        vec2 q = vMapUv * vec2(textureSize(map, 0)) * 2.7;
+        vec2 w = fwidth(q);
+        float near = (1. - smoothstep(.35, 1.1, max(w.x, w.y))) * smoothstep(.50, .56, roughnessFactor); // not on leather or gold thread
+        float up = sin(q.x) * sin(q.y);
+        diffuseColor.rgb *= 1. + .13 * up * near;
+        normal = normalize(normal + tbn * vec3(cos(q.x) * sin(q.y), sin(q.x) * cos(q.y), 0.) * .12 * near);
+      }`);
+    if (opts.figure) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `
+      {
+        // Water: cloth and hair drink it and go dark, and everything shines.
+        float wet = uWet * smoothstep(uWetTop + .10, uWetTop - .06, vWPos.y) * (1. - metalnessFactor);
+        diffuseColor.rgb *= mix(vec3(1.), mix(vec3(.50, .49, .52), vec3(.86), uSkin), wet);
+        roughnessFactor = mix(roughnessFactor, uSkin > .5 ? .24 : .30, wet * .85);
+      }
+      #include <lights_physical_fragment>`);
     if (opts.sway) {
       // Foliage is not in the camera's collider, so open a hole through any
       // leaves at the lens or on the line from the camera to Hanumān.
@@ -456,7 +652,7 @@ export function paint(mat, opts = {}) {
       );
     }
   };
-  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}-${opts.skin ? 1 + +pores.on : 0}-${opts.eyes ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}-${opts.weave ? 1 : 0}-${opts.skin ? 1 + +pores.on : 0}-${opts.eyes ? 1 : 0}${surface === 'ground' || surface === 'sheet' ? +pores.on : ''}${opts.reach ? 'r' : ''}`;
   return mat;
 }
 
@@ -470,6 +666,7 @@ export function painted(params, opts) {
 export function makeMaterials(assets) {
   const { color, normal, surface } = assets.sheet, L = assets.leaves;
   const sheetMaps = { map: color, normalMap: normal, normalScale: new THREE.Vector2(1.1, -1.1), roughnessMap: surface, metalnessMap: surface, roughness: 1, metalness: 1, vertexColors: true };
+  const reach = { value: 45 };
   const leafy = (o) => paint(new THREE.MeshLambertMaterial({ map: L.color, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, ...o }), { surface: 'nature', sway: 1 });
   const mats = {
     sheet: painted({ ...sheetMaps, envMapIntensity: 2.6 }, { surface: 'sheet' }),
@@ -480,9 +677,12 @@ export function makeMaterials(assets) {
     far: leafy({}),
     gilded: painted({ map: L.color, normalMap: L.normal, normalScale: new THREE.Vector2(0.8, -0.8), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, envMapIntensity: 1.8 }, { surface: 'nature', sway: 1, metalAttr: true }),
     rock: paint(new THREE.MeshLambertMaterial({ map: L.color, normalMap: L.normal, normalScale: new THREE.Vector2(1.2, -1.2), vertexColors: true }), { surface: 'nature' }),
+    pebble: paint(new THREE.MeshLambertMaterial({ map: L.color, vertexColors: true }), { surface: 'nature', reach }),
+    cover: paint(new THREE.MeshLambertMaterial({ map: L.color, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }), { surface: 'nature', sway: 3, reach, through: true }),
     beast: painted({ vertexColors: true, roughness: 0.42, envMapIntensity: 2 }, { surface: 'beast', metalAttr: true }),
     lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.9), toneMapped: false }),
   };
+  mats.cover.userData.reach = reach;
   assets.mats = mats;
   return mats;
 }

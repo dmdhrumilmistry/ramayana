@@ -10,7 +10,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "characters": "node scripts/characters.mjs",
-    "world": "node scripts/world.mjs"
+    "world": "node scripts/world.mjs",
+    "land": "node scripts/land.mjs",
+    "photos": "node scripts/photos.mjs"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.1",

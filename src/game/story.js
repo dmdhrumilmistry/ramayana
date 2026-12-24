@@ -566,7 +566,7 @@ export const CHAPTERS = [
           break;
         case 4:
           if (s.enter()) g.goal('Quench your tail in the sea', 'Arista rises on the northern shore.', V(0, 0, -LANKA.islandR - 40), 'Sea');
-          if (g.m.mode === 'swim' && g.m.waterY <= 0.01) {
+          if (g.m.sea && (g.m.mode === 'swim' || g.m.wade > 0.45)) {
             g.tailFire = false;
             g.fx.burst('smoke', g.m.pos, 60, 6, 4, 4, 1);
             g.audio.play('splash', 1);

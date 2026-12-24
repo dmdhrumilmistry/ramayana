@@ -102,10 +102,15 @@ def dome_d(m):
     n = 18
     for i in range(n):
         with m.at(0, 0, 0.03, yaw=i / n * 2 * PI):
-            m.petal(0, -0.40, 0, 2.2 * PI * 0.40 / n, 0.17, GOLD, thick=0.22, pitch=0.42, n=5, rib=False, tile='gold')
+            m.petal(0, -0.40, 0, 2.2 * PI * 0.40 / n, 0.17, GOLD, thick=0.24, pitch=0.42, n=9, rib=True, tile='gold')
     for i in range(8):
         with m.at(0, 0, 0.80, yaw=(i + 0.5) / 8 * 2 * PI):
-            m.petal(0, -0.045, 0, 0.07, 0.12, GOLD, thick=0.2, pitch=0.8, n=4, rib=False, tile='gold')
+            m.petal(0, -0.045, 0, 0.07, 0.12, GOLD, thick=0.2, pitch=0.8, n=7, rib=True, tile='gold')
+
+
+def crownpot(m):
+    """The kalaśa on a great dome, turned finely enough to stand beside."""
+    kalasha(m, 1, 1, seg=18)
 
 
 def domelet(m):
@@ -577,7 +582,7 @@ def ring(m):
 
 
 PARTS = dict(
-    dome=dome, domelet=domelet, dome_white=dome_white, finial=finial, chhatri_legs=chhatri_legs, chhatri_top=chhatri_top, chhatri_top_white=chhatri_top_white, dome_d=dome_d,
+    dome=dome, domelet=domelet, dome_white=dome_white, finial=finial, chhatri_legs=chhatri_legs, chhatri_top=chhatri_top, chhatri_top_white=chhatri_top_white, dome_d=dome_d, crownpot=crownpot,
     vimana4_d=vimana(4, True), vimana5_d=vimana(5, True), vimana8_d=vimana(8, True),
     vimana4=vimana(4), vimana5=vimana(5), vimana8=vimana(8), barrel=barrel, arch=arch_torana, post=post, pillar=pillar, column=column_near,
     jharokha=jharokha, balcony=balcony, corbel=corbel, merlon=merlon, tower=tower, lamppost=lamppost, flame=flame, gem=gem,

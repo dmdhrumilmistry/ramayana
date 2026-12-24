@@ -1,8 +1,7 @@
 // The final pass. The scene renders into a floating-point target with a depth
-// texture; then a bloom pyramid lifts the lamps, gold and fire; then one
-// composite shader draws ink outlines from depth discontinuities, grades the
-// colour like a painted plate, adds paper grain and a slight misregistration
-// of the inks, and tone maps to the screen.
+// texture; a bloom pyramid lifts the lamps, sun on gold, and fire; one shader
+// tone maps and grades it (and, when the lens is under water, lets the water
+// take the distance); and a last one smooths the edges that are left.
 
 import * as THREE from 'three';
 import { U } from './look.js';
@@ -40,6 +39,7 @@ export class Post {
       samples: opts.samples ?? 4,
       depthBuffer: true,
     });
+    U.uSoft.value = this.main.samples > 0 ? 1 : 0;
     this.main.depthTexture = new THREE.DepthTexture(1, 1);
     this.main.depthTexture.type = THREE.UnsignedIntType;
 
@@ -93,93 +93,86 @@ export class Post {
     this.composite = fsPass(/* glsl */ `
       uniform sampler2D tColor, tDepth, tBloom;
       uniform vec2 uRes;
-      uniform float uNear, uFar, uTime, uNight, uExposure, uBloom, uInkAmt, uSpeed, uFlash, uFire;
-      uniform vec3 uShadowTint, uSkyGlow;
+      uniform float uNear, uFar, uTime, uNight, uExposure, uBloom, uSpeed, uFlash, uUnder;
+      uniform vec3 uShadowTint;
       varying vec2 vUv;
 
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       float lin(float d){ float z = d * 2. - 1.; return 2. * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
-      float depthAt(vec2 uv){ return lin(texture2D(tDepth, uv).x); }
 
-      vec3 aces(vec3 x){
+      // A film curve: straight through the middle, with a long shoulder, so
+      // that sunlit marble and gold keep their modelling instead of burning out.
+      vec3 film(vec3 x){
         const float a = 2.51, b = .03, c = 2.43, d = .59, e = .14;
+        // Very bright colour drains toward white a little, as it does to the eye.
+        float m = max(x.r, max(x.g, x.b));
+        x = mix(x, vec3(m), smoothstep(1.2, 9., m) * .55);
         return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0., 1.);
       }
 
       void main(){
-        vec2 px = 1. / uRes;
-        // Speed: a faint radial pull at high velocity.
         vec2 fromC = vUv - .5;
-        vec2 uv = vUv - fromC * uSpeed * .012;
-
-        // Misregistered inks: red and blue plates drift slightly at the edges.
         float edgeK = dot(fromC, fromC);
-        vec2 shift = fromC * edgeK * .012 * (1. + uSpeed);
-        vec3 col;
-        col.r = texture2D(tColor, uv + shift).r;
-        col.g = texture2D(tColor, uv).g;
-        col.b = texture2D(tColor, uv - shift).b;
+        // Speed: a faint radial pull at high velocity.
+        vec2 uv = vUv - fromC * uSpeed * .012;
+        if (uUnder > .5) uv += vec2(sin(uv.y * 22. + uTime * 1.7), cos(uv.x * 19. + uTime * 1.3)) * .0016;
+        vec3 col = texture2D(tColor, uv).rgb;
+        if (uUnder > .5) {
+          // Water takes the red first, then everything, with distance.
+          float d = min(lin(texture2D(tDepth, uv).x), 400.);
+          vec3 left = exp(-d * vec3(.17, .055, .048));
+          vec3 water = vec3(.020, .150, .150) * mix(1., .12, uNight) * (.55 + .75 * smoothstep(.1, 1., vUv.y));
+          col = col * left * .85 + water * (1. - left);
+        }
+        col += texture2D(tBloom, vUv).rgb * uBloom;
+        col = film(col * uExposure);
 
-        // Ink outline from linear depth: compare the centre with a cross of
-        // neighbours; a jump relative to distance is an edge. A second ring
-        // at wider spacing catches creases (normal changes) more softly.
-        float d0 = depthAt(uv);
-        float w = mix(1.3, .8, clamp(d0 / 300., 0., 1.));
-        float dl = depthAt(uv - vec2(px.x, 0.) * w), dr = depthAt(uv + vec2(px.x, 0.) * w);
-        float dd = depthAt(uv - vec2(0., px.y) * w), du = depthAt(uv + vec2(0., px.y) * w);
-        float jump = max(max(abs(dl - d0), abs(dr - d0)), max(abs(dd - d0), abs(du - d0)));
-        float edge = smoothstep(.02, .06, jump / max(d0, .5));
-        // Crease: second derivative of depth (curvature) across the cross.
-        float crease = abs((dl + dr - 2. * d0)) + abs((dd + du - 2. * d0));
-        edge = max(edge, smoothstep(.012, .04, crease / max(d0, .5)) * .6);
-        // Wobble the line weight like a brush pen.
-        edge *= .75 + .5 * hash(floor(gl_FragCoord.xy / 3.) + floor(uTime * 6.));
-        // The pen belongs to the distance: near things stand as solid forms.
-        edge *= smoothstep(14., 70., d0) * (1. - smoothstep(250., 1400., d0));
-        bool sky = d0 > uFar * .98;
-        if (sky) edge = 0.;
-        vec3 ink = mix(vec3(.05, .03, .08), uShadowTint * .4, .5);
-        col = mix(col, col * .25 + ink * .6, edge * uInkAmt);
-
-        // Bloom glow.
-        vec3 bloom = texture2D(tBloom, vUv).rgb;
-        col += bloom * uBloom;
-
-        // Exposure and tone map.
-        col *= uExposure;
-        col = aces(col);
-
-        // Painted grade: lift shadows toward the shadow tint, warm highlights.
-        float l = dot(col, vec3(.299, .587, .114));
-        // (This runs in linear light, so a small lift is already a lot on
-        // screen: keep it to the deep darks or the whole frame goes milky.)
+        // A light grade: cool in the deepest shade, warm in the lights.
+        float l = dot(col, vec3(.2126, .7152, .0722));
         float dark = (1. - l) * (1. - l);
-        col += uShadowTint * .06 * dark * smoothstep(.0, .12, l);
-        col = mix(vec3(l), col, 1.2); // saturation
-        col = mix(col, col * vec3(1.05, 1., .93), smoothstep(.5, 1., l) * .5);
-
-        // Vignette, then paper: tooth and fibres.
-        col *= 1. - edgeK * .65;
-        float tooth = hash(gl_FragCoord.xy) * .5 + hash(floor(gl_FragCoord.xy * .5) + 3.) * .5;
-        col *= .965 + .07 * tooth;
-        col = mix(col, vec3(1., .96, .9), .02);
-
+        col += uShadowTint * .035 * dark * smoothstep(.0, .12, l);
+        col = mix(vec3(l), col, 1.10);
+        col *= mix(vec3(1.), vec3(1.03, 1., .955), smoothstep(.45, 1., l));
+        col *= 1. - edgeK * .42;
         col += vec3(1., .95, .8) * uFlash;
-        // Linear to sRGB.
-        col = pow(max(col, 0.), vec3(1. / 2.2));
-        gl_FragColor = vec4(col, 1.);
+        col = pow(clamp(col, 0., 1.), vec3(1. / 2.2));
+        // The least grain, to keep the sky from banding.
+        col += (hash(gl_FragCoord.xy + fract(uTime) * 61.) - .5) * .012;
+        gl_FragColor = vec4(col, dot(col, vec3(.299, .587, .114)));
       }`, {
       tColor: { value: null }, tDepth: { value: null }, tBloom: { value: null },
       uRes: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 1000 },
-      uTime: U.uTime, uNight: U.uNight, uExposure: { value: 1 }, uBloom: { value: 0.55 }, uInkAmt: { value: 0.4 },
-      uSpeed: { value: 0 }, uFlash: { value: 0 }, uFire: U.uFire, uShadowTint: U.uShadowTint, uSkyGlow: U.uSkyGlow,
+      uTime: U.uTime, uNight: U.uNight, uExposure: { value: 1 }, uBloom: { value: 0.32 },
+      uSpeed: { value: 0 }, uFlash: { value: 0 }, uShadowTint: U.uShadowTint, uUnder: { value: 0 },
     });
+
+    // Edges the multisampling missed (bright against dark, cut-out leaves):
+    // blur along the edge where the brightness jumps. Alpha holds brightness.
+    this.ldr = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    this.smooth = fsPass(/* glsl */ `
+      uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
+      void main(){
+        vec4 M = texture2D(tSrc, vUv);
+        float nw = texture2D(tSrc, vUv + vec2(-.5, -.5) * uTexel).a, ne = texture2D(tSrc, vUv + vec2(.5, -.5) * uTexel).a;
+        float sw = texture2D(tSrc, vUv + vec2(-.5, .5) * uTexel).a, se = texture2D(tSrc, vUv + vec2(.5, .5) * uTexel).a;
+        float lo = min(M.a, min(min(nw, ne), min(sw, se))), hi = max(M.a, max(max(nw, ne), max(sw, se)));
+        if (hi - lo < max(.045, hi * .11)) { gl_FragColor = vec4(M.rgb, 1.); return; }
+        vec2 dir = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
+        float k = 1. / (min(abs(dir.x), abs(dir.y)) + max((nw + ne + sw + se) * .03125, .0078));
+        dir = clamp(dir * k, -8., 8.) * uTexel;
+        vec3 A = .5 * (texture2D(tSrc, vUv + dir * (1. / 3. - .5)).rgb + texture2D(tSrc, vUv + dir * (2. / 3. - .5)).rgb);
+        vec4 b0 = texture2D(tSrc, vUv - dir * .5), b1 = texture2D(tSrc, vUv + dir * .5);
+        vec3 B = A * .5 + .25 * (b0.rgb + b1.rgb);
+        float lb = dot(B, vec3(.299, .587, .114));
+        gl_FragColor = vec4(lb < lo || lb > hi ? A : B, 1.);
+      }`, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
   }
 
   /** Change the scene target's MSAA sample count (re-allocated on next use). */
   setSamples(n) {
     if (this.main.samples === n) return;
     this.main.samples = n;
+    U.uSoft.value = n > 0 ? 1 : 0;
     this.main.dispose();
   }
 
@@ -187,6 +180,8 @@ export class Post {
     const pr = this.renderer.getPixelRatio() * this.scale;
     const W = Math.max(1, Math.floor(w * pr)), H = Math.max(1, Math.floor(h * pr));
     this.main.setSize(W, H);
+    this.ldr.setSize(W, H);
+    this.smooth.uniforms.uTexel.value.set(1 / W, 1 / H);
     let mw = W >> 1, mh = H >> 1;
     for (let i = 0; i < this.bloomLevels; i++) {
       this.mips[i].setSize(Math.max(1, mw), Math.max(1, mh));
@@ -234,6 +229,8 @@ export class Post {
     c.tBloom.value = src.texture;
     c.uNear.value = camera.near;
     c.uFar.value = camera.far;
-    this.blit(this.composite, null);
+    this.blit(this.composite, this.ldr);
+    this.smooth.uniforms.tSrc.value = this.ldr.texture;
+    this.blit(this.smooth, null);
   }
 }

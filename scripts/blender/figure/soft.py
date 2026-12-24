@@ -23,6 +23,7 @@ KIND = {
     'skirt': dict(pull=(16, 9.0), air=1.0, loose=0.26, back=0.010),
     'hem': dict(pull=(15, 11.0), air=1.0, loose=0.22, back=0.008),
     'hair': dict(pull=(15, 6.5), air=1.1, loose=0.62, back=0.008),
+    'beard': dict(pull=(20, 11.0), air=0.9, loose=0.42, back=0.004),
     'braid': dict(pull=(11, 5.4), air=0.6, loose=0.75, back=0.006),
     'drop': dict(pull=(11, 11), air=0.35, loose=0.75, back=0.010),
     'beads': dict(pull=(16, 9.0), air=0.30, loose=0.14, back=-0.003, free=2.5),
@@ -123,11 +124,12 @@ class Soft:
                 out[i] = self.give(base[i], bones, np.full(cc, bd), np.tile(ln, (cc, 1)), chains)
         return out.reshape(rr * cc, -1)
 
-    def fall(self, V, W, kind, m, k, top, centre, low=None, spread=None):
+    def fall(self, V, W, kind, m, k, top, centre, low=None, spread=None, front=False):
         """Chains down a loose mass (hair, a braid, beads) that hangs from
         height `top`. Returns a function giving any vertices their weights."""
         z0, z1 = top, V[:, 2].min() if low is None else low
-        ang = lambda P: (np.arctan2(P[:, 0] - centre[0], P[:, 1] - centre[1]))  # noqa: E731  0 behind, + to his left
+        way = -1 if front else 1     # 0 is behind him, or before him for a beard
+        ang = lambda P: (np.arctan2(P[:, 0] - centre[0], way * (P[:, 1] - centre[1])))  # noqa: E731
         hang = V[:, 2] < z0
         A = ang(V)
         if m == 1:

@@ -8,6 +8,8 @@ import { clamp, lerp, smoothstep } from '../core/math.js';
 export const U = {
   uWhirl: { value: new THREE.Vector3(0, 0, 0) }, // x, z, radius of the hole Siṃhikā opens in the sea
   uTime: { value: 0 },
+  uWake: { value: new THREE.Vector4(0, 0, 1, 0) }, // x, z, size, strength of whoever stands or swims in the water
+  uWakeDir: { value: new THREE.Vector4(0, 1, 0, 0) }, // heading x, z, and how fast (0..1)
   uSunDir: { value: new THREE.Vector3(0.4, 0.3, -0.8).normalize() },
   uKeyDir: { value: new THREE.Vector3(0, 1, 0) }, // the light that casts shadows: sun by day, moon by night
   uMoonDir: { value: new THREE.Vector3(-0.5, 0.55, 0.66).normalize() },
@@ -22,6 +24,7 @@ export const U = {
   uShadowTint: { value: new THREE.Color() },
   uFire: { value: 0 }, // 0..1, how much of Lanka is burning (reddens the sky)
   uPlayer: { value: new THREE.Vector3() },
+  uSoft: { value: 1 }, // 1 where the picture has several samples a pixel for fine edges
   uHairSun: { value: new THREE.Color(1, 1, 1) }, // the key light, for the shine of hair
   uSeeThrough: { value: 1 }, // 0 in cinematics: foliage stays whole
 };

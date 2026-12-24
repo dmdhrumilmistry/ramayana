@@ -104,7 +104,9 @@ class Figure:
         rng = np.random.default_rng(seed + (d > 0))
         t = np.linspace(0, 1, rows)[:, None]
         wob = sum(rng.uniform(0.4, 1) * np.sin(a * f + rng.uniform(0, 6.3)) for f in (folds, folds + 3, folds * 2 - 1)) / 1.6
-        R = R + ease + flare * t ** 1.3 + fold * (0.15 + t) * wob[None, :]
+        # Held flat where the sash is wound over it, full below.
+        full = smooth_(0.03, 0.18, t)
+        R = R + 0.008 + (ease - 0.008) * full + flare * t ** 1.3 + fold * (0.06 + 0.09 * full + t) * wob[None, :]
         out = np.zeros((rows, cols - 1, 3))
         for i, zz in enumerate(z):
             t_ = np.clip((hip[2] - zz) / (hip[2] - knee[2]), 0, 1)
@@ -422,6 +424,7 @@ class Figure:
         nb = B.bones
         body_srf = [s for s in self.sheets if s.covers]
         covered = self.covered(body_srf)
+        self.draw_in(body_srf)
         self.log('skin texture')
         size = self.role.get('skin_size', 2048)
         col, nrm, rough = skin.paint(B, self.role['look'], size, min(size, 1024))
@@ -497,6 +500,23 @@ class Figure:
             bind = self.soft.fall(V, W, kind, 1, k, top, c)
         for p in P:
             p['W'] = bind(p['V'], np.array(p['W'], float))
+
+    def draw_in(self, sheets):
+        """The skin that stays under a hem, a finger's breadth thinner the higher
+        it goes, so that a bending calf does not come through the cloth."""
+        B = self.body
+        ids = np.unique(B.tris['Skin'])
+        ids = ids[self.arms(B.W)[ids] < 0.3]
+        k = np.zeros(len(B.V))
+        for s in sheets:
+            if not getattr(s, 'closed', False) or s.P.shape[0] <= 20:
+                continue
+            z = s.P[..., 2].mean(1)
+            lo, hi = min(z[0], z[-1]), max(z[0], z[-1])
+            for i in ids:
+                if lo < B.V[i, 2] < hi and inside(s.P[np.argmin(np.abs(z - B.V[i, 2])), :, :2], B.V[i, :2]):
+                    k[i] = max(k[i], smooth_(lo + 0.015, lo + 0.10, B.V[i, 2]) * smooth_(hi, hi - 0.05, B.V[i, 2]))
+        B.V = B.V - B.N * (0.015 * k)[:, None]
 
     def covered(self, sheets):
         """Skin vertices hidden well under a garment."""

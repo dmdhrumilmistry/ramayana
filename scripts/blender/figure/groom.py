@@ -20,19 +20,20 @@ def strand_sheet(size, strips=4, root='#1a100a', tip='#3a2414', seed=0, density=
         for j in range(-density // 4, density):
             # First a few broad dark locks behind, so the hair reads as a mass.
             under = j < 0
-            x0 = rng.uniform(-1, 1)
-            L = 1 - ragged * rng.random() ** 1.4 * (0.5 + 0.5 * abs(x0))
+            # Thick in the middle, single hairs at the sides: a card must not end in an edge.
+            x0 = rng.uniform(-0.62, 0.62) if under else np.clip(rng.normal(0, 0.46), -1, 1)
+            L = 1 - ragged * (0.10 + 0.90 * rng.random() ** 1.2) * (0.55 + 0.45 * abs(x0)) - (0.22 if under else 0)
             conv = 1 - (0.35 + 0.3 * rng.random()) * s ** 1.5
             wob = rng.normal(0, 0.05) * np.sin(s * rng.uniform(2, 6) + rng.uniform(0, 6))
             x = cx + sw * (spread * x0 * conv + wob * s)
             # Single hairs, about a pixel and a half wide, over the mass of the lock.
             fine = np.maximum(0.62, 1.05 * (1 - 0.55 * s / L)) * rng.uniform(0.75, 1.35)
-            r = np.maximum(0.8, sw * 0.040 * (1 - 0.8 * s / L)) if under else fine
+            r = np.maximum(0.8, sw * 0.040 * (1 - 0.8 * s / L)) if under else fine * (0.45 + 0.55 * smooth(0, 0.3, s))
             # Locks come to a point at the root too, or their ends show as blocks.
             s0 = rng.uniform(0.02, 0.20) if under else 0.20 * rng.random() ** 1.3
             if under:
                 r = np.maximum(0.6, r * smooth(-0.02, 0.22, s - s0))
-            a = np.clip((L - s) / 0.12, 0, 1) * np.clip((s - s0) / 0.02, 0, 1)
+            a = np.clip((L - s) / 0.22, 0, 1) * np.clip((s - s0) / 0.02, 0, 1)
             tone = rng.uniform(0.38, 0.55) if under else rng.uniform(0.45, 1.45) ** 1.1
             if not under and rng.random() < grey:
                 tone = 2.6
