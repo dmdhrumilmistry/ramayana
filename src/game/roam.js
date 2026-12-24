@@ -19,7 +19,7 @@ const CLOCKS = { dawn: 5.8, noon: 12, dusk: 17.7, night: 22 };
 const placesOf = (P) => [
   ['mahendra', 'Mount Mahendra', P.mahendra, 60, 'From this rock he leapt. The print of his feet is still in it.'],
   ['shore', 'The Southern Shore', V(SETU.x0, 0, SETU.z0 - 40), 90, 'Here the vānaras sat down to die, before anybody remembered who he was.'],
-  ['pampa', 'Lake Pampā', P.pampa, 130, 'Red lotuses and blue, and water so clear that the fish think they are flying.'],
+  ['pampa', 'Lake Pampā', P.pampa, 165, 'Red lotuses and blue, and water so clear that the fish think they are flying.'],
   ['hermitage', 'Śabarī’s Hermitage', P.hermitage, 26, 'An old woman waited here all her life for one guest, and he came.'],
   ['rishyamuka', 'Ṛṣyamūka', P.rishyamuka, 40, 'Vālī could not set foot on this hill. For Sugrīva it was the size of the world.'],
   ['kishkindha', 'Kiṣkindhā', P.kishkindha, 70, 'The city of the vānaras, in its ring of crags. It smells of honey.'],
@@ -49,10 +49,10 @@ const flights = (P) => {
   const way = (list) => list.map((p) => V(...p));
   return [
     { id: 'wall', name: 'Round the golden wall', at: V(0, 0, -LANKA.wallR - 60), pts: ring(LANKA, LANKA.wallR + 60, 14, LANKA.plateauY + 40, 14, -Math.PI / 2) },
-    { id: 'pampa', name: 'The swans’ way', at: V(PAMPA.x + 60, 0, PAMPA.z + 150), pts: [...ring(PAMPA, 150, 5, 34, 10, 1.2), V(RISHYAMUKA.x, 230, RISHYAMUKA.z), V(KISHKINDHA.x + 120, 190, KISHKINDHA.z + 110), V(KISHKINDHA.x, 120, KISHKINDHA.z), V(KISHKINDHA.x - 190, 220, KISHKINDHA.z + 190), V(RISHYAMUKA.x + 60, 150, RISHYAMUKA.z + 330), V(PAMPA.x, 40, PAMPA.z)] },
-    { id: 'river', name: 'Down the Sarayū', at: V(AYODHYA.x - 40, 0, AYODHYA.z + 240), pts: way([[1700, 60, -4560], [1640, 40, -4640], [1800, 34, -4470], [1930, 34, -4445], [2060, 34, -4420], [2160, 34, -4330], [2250, 34, -4240], [2240, 34, -4070], [2230, 34, -3900], [2295, 30, -3700], [2360, 30, -3500], [2330, 40, -3200]]) },
+    { id: 'pampa', name: 'The swans’ way', at: V(PAMPA.x + 60, 0, PAMPA.z + 150), pts: [...ring(PAMPA, 150, 5, 34, 10, 1.2), V(RISHYAMUKA.x, 230, RISHYAMUKA.z), V(KISHKINDHA.x + 120, 190, KISHKINDHA.z + 110), V(KISHKINDHA.x, 165, KISHKINDHA.z), V(KISHKINDHA.x - 190, 215, KISHKINDHA.z + 190), V(RISHYAMUKA.x + 60, 150, RISHYAMUKA.z + 330), V(PAMPA.x, 40, PAMPA.z)] },
+    { id: 'river', name: 'Down the Sarayū', at: V(1610, 0, -4610), pts: way([[1800, 34, -4470], [1930, 34, -4445], [2060, 34, -4420], [2160, 34, -4330], [2250, 34, -4240], [2240, 34, -4070], [2230, 34, -3900], [2295, 30, -3700], [2360, 30, -3500], [2330, 40, -3200]]) },
     { id: 'snow', name: 'The ridge of the snows', at: V(OSHADHI.x, OSHADHI.y, OSHADHI.z), pts: Array.from({ length: 11 }, (_, i) => V(OSHADHI.x - 150 - i * 190, 430 + 40 * Math.sin(i * 1.4), -5700 - 90 * Math.sin(i * 0.9))) },
-    { id: 'bridge', name: 'The length of the bridge', at: V(SETU.x0, 0, SETU.z0 - 40), pts: Array.from({ length: 12 }, (_, i) => { const t = (i + 0.5) / 12; return V(SETU.x0 + (SETU.x1 - SETU.x0) * t + Math.sin(i * 1.7) * 26, 22 + 10 * Math.sin(i * 2.3), SETU.z0 + (SETU.z1 - SETU.z0) * t); }) },
+    { id: 'bridge', name: 'The length of the bridge', at: V(SETU.x0, 0, SETU.z0 - 40), pts: Array.from({ length: 12 }, (_, i) => { const t = (i + 0.5) / 12; return V(SETU.x0 + (SETU.x1 - SETU.x0) * t + Math.sin(i * 1.7) * 26, 44 + 12 * Math.sin(i * 2.3), SETU.z0 + (SETU.z1 - SETU.z0) * t); }) },
   ];
 };
 
@@ -100,8 +100,20 @@ class Wander {
     const j = read();
     this.journal = { found: [], jewels: [], pearls: [], bands: [], best: {}, clock: 7.2, at: null, ...j };
     this.places = placesOf(g.P);
+    for (const p of this.places) if (p.at.y === 0) p.at = p.at.clone().setY(Math.max(0, heightAt(p.at.x, p.at.z)));
     this.flights = flights(g.P);
-    for (const f of this.flights) f.at = onGround(g, f.at.x, f.at.z);
+    for (const f of this.flights) {
+      f.at = onGround(g, f.at.x, f.at.z);
+      // No course runs through a hill: lift the rings until the way between them is clear.
+      for (let k = 0; k < 40; k++) {
+        let low = false;
+        f.pts.forEach((p, i) => {
+          const a = i ? f.pts[i - 1] : V(f.at.x, f.at.y + 25, f.at.z);
+          for (let t = 0.1; t <= 1.001; t += 0.1) if (a.y + (p.y - a.y) * t < heightAt(a.x + (p.x - a.x) * t, a.z + (p.z - a.z) * t) + 20) { p.y += 6; if (i && t < 0.6) a.y += 6; low = true; break; }
+        });
+        if (!low) break;
+      }
+    }
     this.strew();
     this.people = [];
     this.fightOn = null;
@@ -277,7 +289,7 @@ class Wander {
       const d = f.at.distanceTo(m.pos);
       if (d < 200 && Math.random() < 0.35) g.fx.spawn('spark', f.at.x + (Math.random() - 0.5) * 1.6, f.at.y + Math.random() * 2, f.at.z + (Math.random() - 0.5) * 1.6, 0, 5 + Math.random() * 5, 0, 1.6, 0.22);
       if (d < 7 * Math.max(1, m.size) && m.mode === 'ground' && act(`<kbd>F</kbd> ${f.name}: fly the course${j.best[f.id] ? ` · best ${j.best[f.id].toFixed(1)} s` : ''}`)) {
-        g.rings.set(f.pts.map((p) => ({ p: p.clone(), r: 17 })));
+        g.rings.set(f.pts.map((p) => ({ p: p.clone(), r: 20 })));
         this.course = { f, t: 0 };
         g.audio.play('conch', 0.8);
         g.goal(f.name, 'Leap, and fly through every ring. The clock starts when you do.');

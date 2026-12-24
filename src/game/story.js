@@ -146,6 +146,7 @@ const SUNDARA = [
     },
     update(g, s) {
       g.setHour(0.2 + 0.15 * clamp((g.m.pos.z - MAHENDRA.z) / (MAHENDRA.z * -1), 0, 1), 0.3);
+      if (s.i) g.checkpoint = s.i;
       switch (s.i) {
         case 0:
           if (s.enter()) g.goal('Fly south through the rings', 'Steer with the view. <kbd>Shift</kbd> to speed, <kbd>Q</kbd> to dive.', null);
@@ -203,6 +204,15 @@ const SUNDARA = [
           if (g.m.mode === 'ground' && Math.hypot(g.m.pos.x, g.m.pos.z) < LANKA.islandR) { g.mainaka.stop(); g.next(); }
           break;
       }
+    },
+    checkpoint(g, n) {
+      const back = [null, [g.mainaka.peak, -260, 40], [g.surasa.centre, -300, 0], [V(SIMHIKA.x, 90, SIMHIKA.z), -420, 0], [V(0, 90, -LANKA.islandR), -420, 0]][n];
+      g.surasa.stop(); g.simhika.stop(g.m); g.rings.clear();
+      g.sizes = [1]; g.m.sizeTarget = 1;
+      g.m.place(back[0].clone().add(V(0, back[2], back[1])), 0);
+      g.m.startFlight(V(0, 0, 1));
+      g.cam.yaw = Math.PI;
+      return n;
     },
     end(g) { g.mainaka.stop(); g.surasa.stop(); g.simhika.stop(g.m); g.rings.clear(); },
   },
@@ -353,8 +363,8 @@ const SUNDARA = [
       }
     },
     checkpoint(g, n) {
-      const spots = [null, V(0, 0, -150), V(0, 0, -100), g.P.pushpaka.clone().add(V(0, 0, -20)), V(0, 0, 0).copy(g.P.inside.doors[1]), g.P.inside.throne.clone().add(V(0, 0, -14)), g.P.inside.throne.clone().add(V(0, 0, -14)), g.P.groveGate.clone()];
-      const p = spots[n];
+      const spots = [null, V(0, 0, -162), V(0, 0, -100), g.P.pushpaka.clone().add(V(0, 0, -20)), V(0, 0, 0).copy(g.P.inside.doors[1]), g.P.inside.throne.clone().add(V(0, 0, -14)), g.P.inside.throne.clone().add(V(0, 0, -14)), g.P.groveGate.clone()];
+      const p = spots[n]?.clone();
       if (!p) return false;
       p.y = Math.max(p.y, heightAt(p.x, p.z)) + 0.3;
       g.m.place(p, Math.PI);
@@ -529,6 +539,7 @@ s.waves = new Waves(g, WAVES, () => {
   // ------------------------------------------------------------------ 7
   {
     id: 'fire', music: 'fire',
+    close: 'He put out his tail in the sea, and remembered with a start that Sītā was in the city. But fire does not burn what it honours. She was safe.',
     title: 'Lanka Ablaze',
     line: '“Set his tail alight. Then parade him around the city.”',
     hour: 0.3,
@@ -626,6 +637,7 @@ s.waves = new Waves(g, WAVES, () => {
   // ------------------------------------------------------------------ 8
   {
     id: 'home', music: 'home',
+    close: 'They came to Rāma dancing, their mouths full of honey, and Hanumān said the two words he had carried across the sea: “I saw Her.”',
     title: 'Return',
     line: 'From Arista, back across the sea to the waiting monkeys.',
     hour: 0.18,

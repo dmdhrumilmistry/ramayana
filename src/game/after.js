@@ -657,6 +657,7 @@ const ayodhyaChapter = {
     }
     if (n === 3) { if (g.sita && g.cast.list.includes(g.sita)) g.cast.remove(g.sita); g.m.place(g.fieldAt(50, 3), 0); return 3; }
     if (n === 4) { for (const x of [g.brother]) if (x && g.cast.list.includes(x)) g.cast.remove(x); g.m.place(g.P.sita.clone().add(V(4, 1, 4)), Math.PI); return 4; }
+    if (n >= 5) return 5;
     return false;
   },
   end(g) { g.m.locked = false; g.cam.cinematic = null; g.hud.fadeTo(false); },

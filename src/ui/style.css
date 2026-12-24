@@ -204,3 +204,19 @@ kbd { font-family: var(--serif); font-weight: 700; display: inline-block; min-wi
 .done .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
 .title .chapters button.roam { border-color: #ffcf6a88; color: #ffcf6a; }
 .pause h4 { font-family: var(--display); font-weight: 400; color: var(--gold); font-size: 22px; margin: 18px 0 4px; }
+
+/* A phone on its side: little height for the title and the map. */
+@media (max-height: 560px) {
+  .title { overflow-y: auto; align-items: start; }
+  .title .inner { padding: 12px 24px 8px; }
+  .title h1 { font-size: 46px; } .title .deva { font-size: 20px; }
+  .title h2 { font-size: 17px; margin: 6px 0; }
+  .title .quote { display: none; }
+  .title .play { margin-top: 4px; font-size: 22px; padding: 7px 32px; }
+  .title .chapters { margin-top: 10px; }
+  .title .credit { position: static; margin-top: 12px; }
+  .bigmap .box { padding: 8px 14px 6px; }
+  .bigmap canvas { width: min(calc(100vh - 96px), 86vw); height: min(calc(100vh - 96px), 86vw); margin: 0 auto; }
+  .bigmap h3 { font-size: 22px; } .bigmap .legend { font-size: 12px; }
+}
+body:has(.bigmap.show, .done.show) .tbtn { visibility: hidden; }
