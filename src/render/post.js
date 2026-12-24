@@ -6,6 +6,9 @@
 import * as THREE from 'three';
 import { U } from './look.js';
 
+const _s = new THREE.Vector3(), _d = new THREE.Vector3();
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
 /** The layer drawn second: water, and see-through things in front of it. */
 export const WATER = 1;
 
@@ -102,9 +105,35 @@ export class Post {
         gl_FragColor = vec4(texture2D(tBase, vUv).rgb + s * .8, 1.);
       }`, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() } });
 
+    // Shafts of sunlight: how much bright sky lies between each point and the
+    // sun. Whatever stands in the way (a tree, a tower, a hill) leaves its
+    // shadow in the air. Drawn small, then drawn out again from the sun.
+    this.shaftA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.shaftB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.open = fsPass(/* glsl */ `
+      uniform sampler2D tSrc; uniform vec2 uSun; uniform float uAspect; varying vec2 vUv;
+      void main(){
+        vec4 c = texture2D(tSrc, vUv);
+        vec2 d = (vUv - uSun) * vec2(uAspect, 1.);
+        float r = length(d), l = max(c.r, max(c.g, c.b));
+        float sky = smoothstep(2000., 4000., c.a);
+        gl_FragColor = vec4(vec3(sky * min(l, 3.) * (exp(-r * r * 26.) * 1.1 + exp(-r * 3.4) * .30)), 1.);
+      }`, { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uAspect: { value: 1 } });
+    this.draw = fsPass(/* glsl */ `
+      uniform sampler2D tSrc; uniform vec2 uSun; uniform float uReach; varying vec2 vUv;
+      void main(){
+        vec2 step_ = (uSun - vUv) * uReach / 12.;
+        float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), s = 0., w = 0.;
+        for (float i = 0.; i < 12.; i++) { float k = 1. - i / 16.; vec2 p = vUv + step_ * (i + j); s += texture2D(tSrc, p).r * k * step(0., p.x) * step(p.x, 1.) * step(0., p.y) * step(p.y, 1.); w += k; }
+        gl_FragColor = vec4(vec3(s / w), 1.);
+      }`, { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uReach: { value: 1 } });
+
     this.composite = fsPass(/* glsl */ `
-      uniform sampler2D tColor, tDepth, tBloom;
+      uniform sampler2D tColor, tDepth, tBloom, tShaft, tSpark;
       uniform vec2 uRes;
+      uniform vec4 uSunAt; // where the sun stands in the picture, how strong, and the picture's shape
+      uniform vec3 uSunColor, uSkyGlow, uSunDir, uEye;
+      uniform mat4 uInv; uniform float uWaterY;
       uniform float uNear, uFar, uTime, uNight, uExposure, uBloom, uSpeed, uFlash, uUnder;
       uniform vec3 uShadowTint;
       varying vec2 vUv;
@@ -122,6 +151,14 @@ export class Post {
         return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0., 1.);
       }
 
+      // The net of light that waves throw down, at a point p metres under them.
+      float net(vec3 p){
+        // (Light bends downward as it enters: never flatter than the window overhead.)
+        vec2 q = p.xz + uSunDir.xz * .75 / sqrt(1. - .5625 * dot(uSunDir.xz, uSunDir.xz)) * (uWaterY - p.y);
+        float a = texture2D(tSpark, q * .085 + uTime * vec2(.017, .023)).z, b = texture2D(tSpark, q.yx * .103 - uTime * vec2(.021, .015)).z;
+        return pow(1. - min(abs(a - b) * 2.4, 1.), 7.);
+      }
+
       void main(){
         vec2 fromC = vUv - .5;
         float edgeK = dot(fromC, fromC);
@@ -131,12 +168,37 @@ export class Post {
         vec3 col = texture2D(tColor, uv).rgb;
         if (uUnder > .5) {
           // Water takes the red first, then everything, with distance.
-          float d = min(lin(texture2D(tDepth, uv).x), 400.);
-          vec3 left = exp(-d * vec3(.17, .055, .048));
-          vec3 water = vec3(.020, .150, .150) * mix(1., .12, uNight) * (.55 + .75 * smoothstep(.1, 1., vUv.y));
-          col = col * left * .85 + water * (1. - left);
+          float zb = texture2D(tDepth, uv).x;
+          vec4 w4 = uInv * vec4(uv * 2. - 1., zb * 2. - 1., 1.);
+          vec3 at = w4.xyz / w4.w, ray = at - uEye;
+          float d = min(length(ray), 400.); ray /= max(length(ray), .001);
+          float sunIn = (1. - uNight) * smoothstep(-.02, .35, uSunDir.y);
+          // The net of light plays over the bed and whatever swims there.
+          float under = uWaterY - at.y;
+          col *= 1. + (net(at) * 1.9 - .3) * smoothstep(.1, 1.2, under) * exp(-under * .09) * sunIn * smoothstep(45., 18., d);
+          vec3 left = exp(-d * vec3(.115, .034, .030));
+          // Brighter towards the light, dimmer with the depth of the lens and of what is looked into.
+          float gloom = exp(-max(uWaterY - uEye.y, 0.) * .035);
+          vec3 water = mix(vec3(.008, .070, .100), vec3(.030, .200, .205), smoothstep(-.7, .9, ray.y)) * mix(1., .10, uNight) * gloom;
+          col = col * left * .92 + water * (1. - left);
+          // Shafts of sun, slanting down with the swell above.
+          float beam = 0., j = hash(gl_FragCoord.xy);
+          for (float i = 0.; i < 10.; i++) { float t = (i + j) * 1.7 + .8; if (t > d) break; vec3 p = uEye + ray * t; if (p.y < uWaterY) beam += net(p) * exp(-t * .10 - (uWaterY - p.y) * .05); }
+          col += uSunColor * vec3(.40, .85, .80) * beam * .032 * sunIn * (.35 + .65 * pow(max(dot(ray, normalize(uSunDir + vec3(0., .8, 0.))), 0.), 2.));
         }
         col += texture2D(tBloom, vUv).rgb * uBloom;
+        if (uSunAt.z > 0.) {
+          vec3 warm = mix(uSunColor, uSkyGlow, .35);
+          col += warm * texture2D(tShaft, vUv).r * uSunAt.z;
+          // The lens answers when it looks into the sun: a veil of light, and
+          // two faint ghosts across the picture.
+          float seen = texture2D(tShaft, clamp(uSunAt.xy, .01, .99)).r;
+          seen *= smoothstep(-.02, .06, uSunAt.x) * smoothstep(1.02, .94, uSunAt.x) * smoothstep(-.02, .06, uSunAt.y) * smoothstep(1.02, .94, uSunAt.y);
+          vec2 asp = vec2(uSunAt.w, 1.), c0 = (.5 - uSunAt.xy);
+          float g1 = length((vUv - uSunAt.xy - c0 * 1.45) * asp), g2 = length((vUv - uSunAt.xy - c0 * 2.3) * asp);
+          col += warm * seen * uSunAt.z * (.05 * exp(-length((vUv - uSunAt.xy) * asp) * 1.8)
+            + .035 * smoothstep(.055, .045, g1) * vec3(.5, .9, 1.) + .025 * smoothstep(.11, .06, g2) * smoothstep(.05, .11, g2) * vec3(1., .7, .45));
+        }
         col = film(col * uExposure);
 
         // A light grade: cool in the deepest shade, warm in the lights.
@@ -155,6 +217,8 @@ export class Post {
       tColor: { value: null }, tDepth: { value: null }, tBloom: { value: null },
       uRes: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 1000 },
       uTime: U.uTime, uNight: U.uNight, uExposure: { value: 1 }, uBloom: { value: 0.32 },
+      tShaft: { value: null }, tSpark: { value: null }, uSunAt: { value: new THREE.Vector4() }, uSunColor: U.uSunColor, uSkyGlow: U.uSkyGlow, uSunDir: U.uSunDir,
+      uEye: { value: new THREE.Vector3() }, uInv: { value: new THREE.Matrix4() }, uWaterY: { value: 0 },
       uSpeed: { value: 0 }, uFlash: { value: 0 }, uShadowTint: U.uShadowTint, uUnder: { value: 0 },
     });
 
@@ -195,6 +259,8 @@ export class Post {
     this.ldr.setSize(W, H);
     this.behind.setSize(Math.max(1, W >> 1), Math.max(1, H >> 1));
     this.smooth.uniforms.uTexel.value.set(1 / W, 1 / H);
+    this.shaftA.setSize(Math.max(1, W >> 2), Math.max(1, H >> 2));
+    this.shaftB.setSize(Math.max(1, W >> 2), Math.max(1, H >> 2));
     let mw = W >> 1, mh = H >> 1;
     for (let i = 0; i < this.bloomLevels; i++) {
       this.mips[i].setSize(Math.max(1, mw), Math.max(1, mh));
@@ -208,6 +274,29 @@ export class Post {
     this.quad.material = mat;
     this.renderer.setRenderTarget(target);
     this.renderer.render(this.qScene, this.qCam);
+  }
+
+  /** Where the sun is in the picture, and the light it throws across it. */
+  shafts(camera) {
+    const at = this.composite.uniforms.uSunAt.value, s = _s.copy(U.uSunDir.value);
+    const front = s.dot(camera.getWorldDirection(_d));
+    s.multiplyScalar(1000).add(camera.getWorldPosition(_d)).project(camera);
+    const x = s.x * 0.5 + 0.5, y = s.y * 0.5 + 0.5, off = Math.max(Math.abs(s.x), Math.abs(s.y));
+    const low = 1 - Math.min(1, Math.max(0, U.uSunDir.value.y) / 0.9);
+    // Strongest when the sun is low; gone as it leaves the picture or sets.
+    const k = front > 0.05 && !this.composite.uniforms.uUnder.value ? clamp01((1.9 - off) / 0.8) * (1 - U.uNight.value) * clamp01((U.uSunDir.value.y + 0.10) / 0.12) * (0.16 + 0.26 * low) : 0;
+    at.set(x, y, k, camera.aspect);
+    if (k <= 0) return;
+    const o = this.open.uniforms, d = this.draw.uniforms;
+    o.tSrc.value = this.behind.texture;
+    o.uSun.value.set(x, y); d.uSun.value.set(x, y);
+    o.uAspect.value = camera.aspect;
+    this.blit(this.open, this.shaftA);
+    d.tSrc.value = this.shaftA.texture; d.uReach.value = 0.92;
+    this.blit(this.draw, this.shaftB);
+    d.tSrc.value = this.shaftB.texture; d.uReach.value = 0.22;
+    this.blit(this.draw, this.shaftA);
+    this.composite.uniforms.tShaft.value = this.shaftA.texture;
   }
 
   render(scene, camera) {
@@ -237,6 +326,8 @@ export class Post {
     scene.background = back;
     camera.layers.set(0);
 
+    this.shafts(camera);
+
     // Bloom pyramid.
     const p = this.prefilter.uniforms;
     p.tSrc.value = this.main.texture;
@@ -262,6 +353,8 @@ export class Post {
     c.tColor.value = this.main.texture;
     c.tDepth.value = this.main.depthTexture;
     c.tBloom.value = src.texture;
+    camera.getWorldPosition(c.uEye.value);
+    c.uInv.value.copy(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
     c.uNear.value = camera.near;
     c.uFar.value = camera.far;
     this.blit(this.composite, this.ldr);

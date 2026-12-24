@@ -75,7 +75,7 @@ float bedAt(vec2 p){
 
 let ripples = null;
 /** Wind ripples: many small waves of whole periods, as slopes in one tile. */
-function rippleSheet() {
+export function rippleSheet() {
   if (ripples) return ripples;
   const n = 256, d = new Uint8Array(n * n * 4), w = [];
   let seed = 7;

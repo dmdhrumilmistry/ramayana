@@ -1,12 +1,12 @@
 // Sundara: Hanumān's Leap. Boot, world, cast, the fixed-step loop.
 
 import * as THREE from 'three';
-import { U, lighting, setHour } from './render/look.js';
+import { U, lighting, setHour, setClock } from './render/look.js';
 import { makeSky, makeSurround } from './render/sky.js';
 import { pores, makeMaterials } from './render/paint.js';
 import { Post } from './render/post.js';
 import { Cover } from './world/cover.js';
-import { makeWater, bakeHeightTexture, waveHeight } from './render/water.js';
+import { makeWater, bakeHeightTexture, waveHeight, rippleSheet } from './render/water.js';
 import { buildTerrain, heightAt } from './world/terrain.js';
 import { buildWorld, buildMoatWater, lotuses } from './world/lanka.js';
 import { loadAssets, loadLandFile, assets } from './world/assets.js';
@@ -132,10 +132,11 @@ async function boot() {
   const heightTex = bakeHeightTexture(coarse ? 512 : 768);
   const ocean = makeWater({ seg: qualityName === 'low' ? 130 : 190, level: 0, heightTex });
   scene.add(ocean);
+  post.composite.uniforms.tSpark.value = rippleSheet();
   // A calm far sea out to the horizon, under the near waves.
   const farSea = makeWater({ level: -1.2, size: 40000, seg: 80, amp: 0, heightTex, hole: 1720 });
   farSea.renderOrder = -1;
-  scene.add(farSea);
+  scene.add((g.farSea = farSea));
   scene.add(buildMoatWater(world.moats, world.pools, (geo, y) => {
     const m = makeWater({ level: y, size: 1, seg: 1, heightTex, still: true });
     m.geometry.dispose();
@@ -172,6 +173,7 @@ async function boot() {
     g.env = pmrem.fromScene(envScene, 0, 0.1, 20000);
     scene.environment = g.env.texture;
     g.envHour = g.hour;
+    (g.envSun ??= new THREE.Vector3()).copy(U.uSunDir.value);
   };
   scene.environmentIntensity = 0.3;
 
@@ -413,7 +415,8 @@ function setPaused(v) {
 
 // ------------------------------------------------------------------ light
 function applyLight() {
-  setHour(g.hour);
+  // In a chapter the story sets the hour; in the open world the clock runs.
+  if (g.clock != null) { setClock(g.clock); g.hour = g.hourTarget = lighting.hour; } else setHour(g.hour);
   const { hemi, sun } = g.lights;
   hemi.color.copy(lighting.hemiSky);
   hemi.groundColor.copy(lighting.hemiGround);
@@ -518,10 +521,11 @@ function tick(dt) {
   if (!g.target && g.goalTarget) { g.target = g.goalTarget; g.targetLabel = g.goalLabel; }
 
   // Hour.
-  if (g.hourRate) g.hour = g.hour + clamp(g.hourTarget - g.hour, -g.hourRate * dt, g.hourRate * dt);
+  if (g.clock != null) g.clock = (g.clock + (dt * 24) / (g.dayLength ?? 1200)) % 24;
+  else if (g.hourRate) g.hour = g.hour + clamp(g.hourTarget - g.hour, -g.hourRate * dt, g.hourRate * dt);
   else g.hour = g.hourTarget;
   applyLight();
-  if (Math.abs(g.hour - g.envHour) > 0.04) g.refreshEnv();
+  if (Math.abs(g.hour - g.envHour) > 0.04 || (g.clock != null && U.uSunDir.value.angleTo(g.envSun) > 0.10)) g.refreshEnv();
 
   // Stealth.
   if (g.stealth && !g.dialogue.active) {
@@ -759,10 +763,15 @@ function render(dt) {
   const pc = post.composite.uniforms;
   pc.uSpeed.value = playing ? smoothstep(40, 110, m.speed) : 0;
   pc.uFlash.value = g.flash;
-  pc.uExposure.value = exposure();
+  // Looking into the sun, the eye narrows.
+  const glare = Math.max(0, camera.getWorldDirection(_t).dot(U.uSunDir.value)) ** 6 * (1 - U.uNight.value) * smoothstep(-0.05, 0.05, U.uSunDir.value.y);
+  g.squint = damp(g.squint ?? 0, glare, 2.2, dt || 1);
+  pc.uExposure.value = exposure() * (1 - 0.34 * g.squint);
   // Under water: how far the lens is below the surface it is in.
   const wy = playing ? m.waterAt(camera.position.x, camera.position.z) : -1e9;
   pc.uUnder.value = wy > camera.position.y && wy > heightAt(camera.position.x, camera.position.z) ? 1 : 0;
+  pc.uWaterY.value = wy;
+  g.farSea.visible = !pc.uUnder.value;
   g.fx.update();
   if (!playing) {
     // The title view: a slow orbit of Mahendra's summit.

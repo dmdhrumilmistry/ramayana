@@ -37,6 +37,7 @@ export const U = {
 // Key frames, hour 0..1: afternoon, golden, sunset, dusk, night.
 // Colours are linear-ish RGB chosen by eye, painted rather than physical.
 const KEYS = [
+  { t: -0.6, elev: 1.05, sun: [2.0, 1.88, 1.66], top: [0.13, 0.31, 0.68], hor: [0.62, 0.73, 0.82], glow: [0.85, 0.78, 0.62], fog: [0.60, 0.67, 0.72], amb: 0.60, shadow: [0.30, 0.38, 0.55], stars: 0 },
   { t: 0.0, elev: 0.55, sun: [1.9, 1.6, 1.2], top: [0.18, 0.34, 0.62], hor: [0.78, 0.74, 0.66], glow: [1.0, 0.75, 0.45], fog: [0.62, 0.62, 0.6], amb: 0.55, shadow: [0.32, 0.36, 0.55], stars: 0 },
   { t: 0.3, elev: 0.22, sun: [2.2, 1.35, 0.7], top: [0.16, 0.24, 0.5], hor: [0.95, 0.62, 0.38], glow: [1.4, 0.7, 0.3], fog: [0.75, 0.52, 0.4], amb: 0.45, shadow: [0.34, 0.26, 0.5], stars: 0 },
   { t: 0.5, elev: 0.04, sun: [2.1, 0.75, 0.35], top: [0.11, 0.12, 0.34], hor: [0.95, 0.42, 0.28], glow: [1.5, 0.5, 0.22], fog: [0.6, 0.34, 0.33], amb: 0.36, shadow: [0.3, 0.18, 0.42], stars: 0.1 },
@@ -46,6 +47,7 @@ const KEYS = [
 
 const mix3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
+const _c = new THREE.Color();
 export const lighting = {
   hour: 0.3,
   ambient: 0.4,
@@ -55,9 +57,56 @@ export const lighting = {
   hemiGround: new THREE.Color(),
 };
 
-/** Recompute every lighting uniform for `hour` in [0, 1]. */
+/**
+ * Recompute every lighting uniform for `hour`: 0 afternoon, 0.3 golden, 0.5
+ * sunset, 0.7 dusk, 1 night (and below 0, towards noon). The story sets the
+ * hour; its sun always goes down in the same quarter.
+ */
 export function setHour(hour) {
   hour = clamp(hour, 0, 1);
+  const elev = paint(hour);
+  const az = -2.6;
+  U.uSunDir.value.set(Math.cos(az) * Math.cos(elev), Math.sin(elev), Math.sin(az) * Math.cos(elev)).normalize();
+  // A rising moon in the east.
+  const mElev = lerp(0.05, 0.62, smoothstep(0.45, 1, hour));
+  U.uMoonDir.value.set(Math.cos(0.5) * Math.cos(mElev), Math.sin(mElev), Math.sin(0.5) * Math.cos(mElev)).normalize();
+  const night = U.uNight.value;
+  key(lighting.keyDir.copy(U.uSunDir.value).lerp(U.uMoonDir.value, night), 1);
+}
+
+const ELEV = KEYS.map((k) => k.elev);
+/**
+ * The same for a time of day in hours, 0..24: the sun comes up in the east at
+ * six, stands high in the south at noon and goes down in the west at six; the
+ * moon keeps the other half.
+ */
+export function setClock(h) {
+  const a = ((h - 6) / 12) * Math.PI, tilt = 0.42;
+  const s = U.uSunDir.value.set(Math.cos(a), Math.sin(a) * Math.cos(tilt), Math.sin(a) * Math.sin(tilt)).normalize();
+  const elev = Math.asin(s.y);
+  // The hour of the palette whose sun stands as high as this one.
+  let i = 0;
+  while (i < KEYS.length - 2 && ELEV[i + 1] > elev) i++;
+  const k = clamp((ELEV[i] - elev) / (ELEV[i] - ELEV[i + 1]), 0, 1);
+  paint(lerp(KEYS[i].t, KEYS[i + 1].t, k), h < 12 ? 1 : 0);
+  U.uMoonDir.value.set(-Math.cos(a + 0.35), -Math.sin(a + 0.35) * Math.cos(0.3), Math.sin(a + 0.35) * Math.sin(0.3) + 0.25).normalize();
+  // One light gives way to the other while both are too low to throw a shadow.
+  const night = U.uNight.value;
+  key(lighting.keyDir.copy(night < 0.5 ? s : U.uMoonDir.value), 0.12 + 0.88 * smoothstep(0.04, 0.5, Math.abs(night - 0.5)));
+}
+
+/** Point the light that casts shadows, never quite level with the ground. */
+function key(dir, k) {
+  dir.normalize();
+  if (dir.y < 0.12) dir.y = 0.12;
+  dir.normalize();
+  U.uKeyDir.value.copy(dir);
+  lighting.keyColor.multiplyScalar(k);
+  U.uHairSun.value.copy(lighting.keyColor).multiplyScalar(0.9);
+}
+
+/** Mix the colours of an hour; returns how high its sun stands. */
+function paint(hour, morning = 0) {
   lighting.hour = hour;
   let i = 0;
   while (i < KEYS.length - 2 && KEYS[i + 1].t < hour) i++;
@@ -69,14 +118,9 @@ export function setHour(hour) {
   const glow = mix3(a.glow, b.glow, t);
   const fog = mix3(a.fog, b.fog, t);
   const sh = mix3(a.shadow, b.shadow, t);
-  const elev = lerp(a.elev, b.elev, t);
-
-  // The sun sets in the west (-X), slightly south.
-  const az = -2.6;
-  U.uSunDir.value.set(Math.cos(az) * Math.cos(elev), Math.sin(elev), Math.sin(az) * Math.cos(elev)).normalize();
-  // A rising moon in the east.
-  const mElev = lerp(0.05, 0.62, smoothstep(0.45, 1, hour));
-  U.uMoonDir.value.set(Math.cos(0.5) * Math.cos(mElev), Math.sin(mElev), Math.sin(0.5) * Math.cos(mElev)).normalize();
+  // Morning air is clean and cool: rose and pale gold, not the evening's rust.
+  const low = morning * smoothstep(0.05, 0.4, hour) * smoothstep(1, 0.7, hour);
+  hor[1] *= 1 + 0.12 * low; hor[2] *= 1 + 0.42 * low; fog[1] *= 1 + 0.10 * low; fog[2] *= 1 + 0.30 * low; glow[1] *= 1 + 0.15 * low; top[2] *= 1 + 0.1 * low;
 
   U.uSunColor.value.setRGB(...sun);
   U.uSkyTop.value.setRGB(...top);
@@ -84,21 +128,15 @@ export function setHour(hour) {
   U.uSkyGlow.value.setRGB(...glow);
   U.uFogColor.value.setRGB(...fog);
   U.uShadowTint.value.setRGB(...sh);
-  U.uNight.value = smoothstep(0.55, 0.95, hour);
+  const night = (U.uNight.value = smoothstep(0.55, 0.95, hour));
   U.uStars.value = lerp(a.stars, b.stars, t);
-  U.uFogDensity.value = lerp(0.00055, 0.0011, smoothstep(0.3, 1, hour));
-
-  // The key light follows the sun until it is down, then the moon takes over.
-  const night = U.uNight.value;
-  lighting.keyDir.copy(U.uSunDir.value).lerp(U.uMoonDir.value, night).normalize();
-  if (lighting.keyDir.y < 0.12) lighting.keyDir.y = 0.12;
-  lighting.keyDir.normalize();
-  U.uKeyDir.value.copy(lighting.keyDir);
+  // Mist lies in the first light, and burns off.
+  U.uFogDensity.value = lerp(0.00055, 0.0011, smoothstep(0.3, 1, hour)) * (1 + 0.8 * low);
   lighting.keyColor.setRGB(...sun).multiplyScalar(lerp(1, 0.55, night));
-  U.uHairSun.value.copy(lighting.keyColor).multiplyScalar(0.9);
   lighting.ambient = lerp(a.amb, b.amb, t);
-  lighting.hemiSky.setRGB(...top).lerp(new THREE.Color(...hor), 0.5).multiplyScalar(1.4);
+  lighting.hemiSky.setRGB(...top).lerp(_c.setRGB(...hor), 0.5).multiplyScalar(1.4);
   lighting.hemiGround.setRGB(...sh).multiplyScalar(0.8);
+  return lerp(a.elev, b.elev, t);
 }
 
 setHour(0.3);
