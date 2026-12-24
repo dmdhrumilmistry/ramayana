@@ -974,6 +974,21 @@ export class Motor {
       this.emit('splash', 0.3);
       return;
     }
+    // At a bank too steep to wade up: he puts his hands on the edge and heaves
+    // himself out.
+    if (W.len > 0.5 && over > -0.4 * sz && v.x * W.x + v.z * W.z < 0.25 * top * W.len) this.bank = (this.bank ?? 0) + dt; else this.bank = 0;
+    if (this.bank > 0.22) for (let reach = 0.5; reach < 1.5 + 1.4 * sz; reach += 0.25) {
+      const x = this.pos.x + (W.x / W.len) * reach, z = this.pos.z + (W.z / W.len) * reach, edge = this.groundAt(x, z, this.waterY + 1.7 * sz);
+      if (edge < this.waterY - 0.5 * sz || edge > this.waterY + 1.6 * sz) continue;
+      const rise = Math.max(0.4, edge - this.pos.y + 0.35 * sz), t = Math.sqrt((2 * rise) / G) * 1.7;
+      v.set(((W.x / W.len) * (reach + 0.5 * sz)) / t, Math.sqrt(2 * G * rise), ((W.z / W.len) * (reach + 0.5 * sz)) / t);
+      this.bank = 0;
+      this.setMode('air');
+      this.airTime = 0;
+      this.emit('mantle');
+      this.emit('splash', 0.25);
+      return;
+    }
     if (I.held.swing && this.recast <= 0 && over > -0.5 * sz) this.tryCatch(I, true);
     if (over > 0.9 * sz) this.setMode('air');
   }

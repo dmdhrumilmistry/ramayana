@@ -16,6 +16,7 @@ import { paint, WOUNDS } from '../render/paint.js';
 import { Reel, sweep } from '../game/combat.js';
 import { assets } from '../world/assets.js';
 import { clamp, damp, smoothstep, lerp } from '../core/math.js';
+import { lendFigure } from '../render/lean.js';
 import { Acting } from './acting.js';
 import { Soft } from './soft.js';
 import { Body, gait, shift, turnWorld } from './body.js';
@@ -24,12 +25,29 @@ import { Ragdoll, restPose } from './ragdoll.js';
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map();
+let last = Promise.resolve();
+/** Files come side by side, but are unpacked one by one: together they would need all the memory there is. */
+async function fetchModel(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const file = await res.arrayBuffer(), turn = last.then(() => unpack(file, url.slice(0, url.lastIndexOf('/') + 1)));
+  last = turn.catch(() => {});
+  return turn;
+}
+async function unpack(file, from) {
+  const g = await loader.parseAsync(file, from);
+  await lendFigure(g);
+  return g;
+}
 
-export function loadGLB(url) {
+/** `once`: whoever asks takes it over, and it is not kept for another. */
+export function loadGLB(url, once = false) {
   if (!cache.has(url)) {
-    cache.set(url, loader.loadAsync(url).then((g) => {
+    cache.set(url, fetchModel(url).then((g) => {
       // The bones of cloth and hair are the game's to move, not the clips'.
       for (const c of g.animations) c.tracks = c.tracks.filter((t) => !t.name.startsWith('soft'));
+      g.parser = null; // and with it the file
+      if (once) cache.delete(url);
       return g;
     }));
   }

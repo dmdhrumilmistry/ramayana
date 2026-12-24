@@ -11,7 +11,7 @@ import { loadGLB } from '../player/character.js';
 const models = new Map(); // name -> { near, far }
 
 export async function loadWaterlife(url) {
-  const gltf = await loadGLB(url);
+  const gltf = await loadGLB(url, true);
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => {
     if (!o.isMesh) return;

@@ -236,7 +236,8 @@ export function buildWorld(mats) {
   const trees = [];
   // A tree stands with the downhill side of its root flare in the earth, and
   // does not grow where the ground falls away under it.
-  const ring = {};
+  const ring = {}, close = [];
+  let crowded = 0;
   // Trees keep company: woods with clear pasture between, thick in the
   // hollows where water runs and thin on the dry backs.
   const wooded = (x, z) => {
@@ -249,6 +250,13 @@ export function buildWorld(mats) {
     const foot = s * (type === 'simshapa' ? 2.4 : type === 'banyan' ? 1.5 : 0.7);
     groundRing(x, z, foot, ring);
     if (ring.hi - ring.lo > foot * 1.5) return;
+    // Nor where a house, its eaves or a balcony would stand in the stem.
+    const room = s * (type === 'palm' || type === 'pine' ? 1.6 : 2.6);
+    for (const b of collider.near(x, z, room, close)) {
+      if (b.cy + b.hy < ring.lo + 1.5 || b.cy - b.hy > ring.lo + 15 * s) continue;
+      const dx = x - b.cx, dz = z - b.cz, u = Math.abs(dx * b.c - dz * b.s) - b.hx, v = Math.abs(dx * b.s + dz * b.c) - b.hz;
+      if (Math.max(u, v) < room) { crowded++; return; }
+    }
     trees.push({ type, x, y: ring.lo - 0.12, z, s, yaw: R() * 6.28 });
   };
   // The grove: silver trees with golden flowers, ashokas "made entirely of flowers".
@@ -328,6 +336,7 @@ export function buildWorld(mats) {
     return Math.hypot(x - TEMPLE_HILL.x, z - TEMPLE_HILL.z) < TEMPLE_HILL.r * 0.5;
   };
   const anchors = kit.anchors;
+  if (import.meta.env?.DEV) console.info(`${trees.length} trees, ${crowded} left out for want of room`);
   const forest = plantTrees(trees, mats, collider, anchors);
   group.add(forest);
 

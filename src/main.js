@@ -6,6 +6,7 @@ import { Indoors } from './world/indoors.js';
 import { U, lighting, setHour, setClock } from './render/look.js';
 import { makeSky, makeSurround } from './render/sky.js';
 import { pores, makeMaterials } from './render/paint.js';
+import { lendShapes, lendTo } from './render/lean.js';
 import { Post } from './render/post.js';
 import { Cover } from './world/cover.js';
 import { makeWater, bakeHeightTexture, waveHeight, rippleSheet } from './render/water.js';
@@ -109,7 +110,11 @@ async function boot() {
   const camera = (g.camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.25, 14000));
   const post = (g.post = new Post(renderer, { samples: Qs.samples }));
 
+  // The device took the graphics away and has given them back empty.
+  renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
+
   // Characters load while the world builds.
+  lendTo(renderer, qualityName === 'low' ? 1024 : 4096);
   const base = import.meta.env.BASE_URL + 'characters/';
   const kinds = ['hanuman', 'sita', 'ravana', 'guard', 'rakshasi', 'angada', 'jambavan'];
   const models = {};
@@ -165,6 +170,7 @@ async function boot() {
   hud.progress(0.72, 'Mapping the city…');
   await nextFrame();
   hud.buildMap(world);
+  lendShapes(world.group.children.filter((o) => o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh).map((o) => o.geometry));
 
   // Light.
   const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);

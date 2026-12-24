@@ -395,7 +395,9 @@ export class Kit {
     }
     if (far.length > I.length * 0.8) return;
     if (!g.boundingSphere) g.computeBoundingSphere();
-    this.bodies.push({ mesh, near: g.index, far: new THREE.BufferAttribute(new I.constructor(far), 1) });
+    const short = new THREE.BufferAttribute(new I.constructor(far), 1);
+    short.onUpload(function () { this.array = null; });
+    this.bodies.push({ mesh, near: g.index, far: short });
   }
 
   /** Show fine detail only in districts near the camera, ornament a little
