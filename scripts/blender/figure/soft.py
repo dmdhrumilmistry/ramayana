@@ -31,7 +31,7 @@ KIND = {
 
 
 class Soft:
-    def __init__(self, body, reserve=80):
+    def __init__(self, body, reserve=120):
         self.B = body
         self.first = len(body.bones)
         body.bones += [f'soft{i:02d}' for i in range(reserve)]

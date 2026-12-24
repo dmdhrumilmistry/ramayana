@@ -39,6 +39,7 @@ export function shift(bone, v) {
   bone.updateMatrixWorld(true);
 }
 
+const _fwd = new THREE.Vector3(0, 0, 1);
 /** Bend a leg so that the ankle comes to `to`, the foot keeping its turn. */
 function reach(hip, knee, foot, to) {
   _a.setFromMatrixPosition(hip.matrixWorld);
@@ -49,9 +50,11 @@ function reach(hip, knee, foot, to) {
   _d.subVectors(to, _a);
   const L = clamp(_d.length(), Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.999);
   _d.normalize();
-  // The knee stays on the side it already bends to.
-  _k.subVectors(_b, _a).addScaledVector(_d, -_k.dot(_d));
-  if (_k.lengthSq() < 1e-8) _k.set(0, 0, 1).addScaledVector(_d, -_d.z);
+  // The knee stays on the side it already bends to, and a nearly straight
+  // leg bends forward.
+  _k.subVectors(_b, _a).addScaledVector(_fwd, 0.05 * l1);
+  _k.addScaledVector(_d, -_k.dot(_d));
+  if (_k.lengthSq() < 1e-8) _k.copy(_fwd).addScaledVector(_d, -_d.dot(_fwd));
   _k.normalize();
   const x = (l1 * l1 - l2 * l2 + L * L) / (2 * L), y = Math.sqrt(Math.max(0, l1 * l1 - x * x));
   _k.multiplyScalar(y).addScaledVector(_d, x); // from the hip to the knee
@@ -104,6 +107,12 @@ export class Body {
     this.last = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.has = false;
     this.yaw = 0; this.tilt = 0; this.gaze = 0; // head
     this.eyeT = 0; this.eyeX = 0; this.eyeY = 0; this.ex = 0; this.ey = 0;
+    // Heel, ball and toe tip: the points of the sole that can bear weight,
+    // each held by its own bone. Taken as he stands at rest, facing +z.
+    const y0 = char.root.getWorldPosition(new THREE.Vector3()).y;
+    const under = (b, dz) => { const v = b.getWorldPosition(new THREE.Vector3()); return b.worldToLocal(v.set(v.x, y0, v.z + dz)); };
+    for (const l of this.legs) l.sole = [[l.foot, under(l.foot, -0.075)], ...(l.toe ? [[l.toe, under(l.toe, 0)], [l.toe, under(l.toe, 0.08)]] : [])];
+    this.air = 0;       // how far the clip holds the lower foot off the ground
     const rest = (b) => b && b.getWorldQuaternion(new THREE.Quaternion()).invert();
     this.headRest = rest(B.Head); this.chestRest = rest(B.Spine2);
   }
@@ -131,11 +140,15 @@ export class Body {
     c.model.rotation.set(this.pitch, 0, this.roll);
   }
 
-  /** Feet on the ground as it is. on: 0..1; ground(x, z, y): its height. */
-  stand(dt, scale, on, ground, seated = false) {
+  /**
+   * Feet on the ground as it is. on: 0..1; ground(x, z, y): its height;
+   * crouch: 0..1, how far he gathers himself: his weight sinks over his feet.
+   */
+  stand(dt, scale, on, ground, seated = false, crouch = 0) {
     const B = this.char.bones;
     if (!this.legs.length || !B.Hips) return;
-    const y0 = this.char.root.matrixWorld.elements[13];
+    const y0 = this.char.root.matrixWorld.elements[13], h = this.char.root.rotation.y;
+    _fwd.set(Math.sin(h), 0, Math.cos(h));
     let low = 0;
     // The trunk leans; the feet stay where the step put them.
     const root = this.char.root, leant = Math.abs(this.pitch) + Math.abs(this.roll) > 1e-3 && on > 0.01;
@@ -162,11 +175,23 @@ export class Body {
       low = Math.min(low, l.lift);
     }
     this.drop = damp(this.drop, seated ? 0 : low, 14, dt); // a seat holds the hips where they are
-    const sink = this.drop + this.squat * scale * on;
-    if (Math.abs(sink) > 1e-4) shift(B.Hips, _d.set(0, sink, 0));
+    // Whatever the clips and poses make of the legs, one sole at least bears
+    // his weight. (A run has its moment in the air, and a seat its own.)
+    let off = Infinity;
+    for (const l of this.legs) for (const [b, p] of l.sole) off = Math.min(off, _t.copy(p).applyMatrix4(b.matrixWorld).y - y0);
+    const w = this.char.weights, bears = on * (seated ? 0 : 1) * (1 - clamp((w.run ?? 0) * 2, 0, 1));
+    this.air = damp(this.air, Number.isFinite(off) ? clamp(off, -0.2 * scale, 0.5 * scale) * bears : 0, 25, dt);
+    const settle = leant ? 0 : this.air;
+    if (settle) for (const l of this.legs) l.at.y -= settle;
+    // Gathering for the leap: the hips go down, the feet stay put.
+    const deep = 0.40 * scale * crouch * on;
+    const sink = this.drop + this.squat * scale * on - settle - deep;
+    if (Math.abs(sink) > 1e-4) {
+      shift(B.Hips, _d.set(-Math.sin(h) * deep * 0.12, sink, -Math.cos(h) * deep * 0.12));
+    }
     for (const l of this.legs) {
       const flat = l.n.y > 0.99995;
-      if (Math.abs(l.lift - sink) < 1e-4 && flat && !leant) continue;
+      if (Math.abs(l.lift - sink - settle) < 1e-4 && flat && !leant) continue;
       reach(l.hip, l.knee, l.foot, _k.copy(l.at).setY(l.at.y + l.lift).clone());
       if (leant) turnWorld(l.foot, _upright);
       if (!flat) {

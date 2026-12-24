@@ -10,6 +10,7 @@ import { U } from '../render/look.js';
 import { NOISE_GLSL } from '../render/sky.js';
 import { assets } from '../world/assets.js';
 import { damp, smoothstep } from '../core/math.js';
+import { heightAt } from '../world/terrain.js';
 import { MAINAKA, SURASA, SIMHIKA } from '../world/layout.js';
 
 const _v = new THREE.Vector3();
@@ -34,9 +35,31 @@ export class Rings {
     this.list = [];
   }
 
-  /** points: [{p: Vector3, r}] in order. */
+  /**
+   * points: [{p: Vector3, r}] in order. Whatever course is asked for, every
+   * ring hangs clear of the land and the sea, and so does the way between
+   * one ring and the next.
+   */
   set(points) {
     this.clear();
+    const land = (x, z) => Math.max(0, heightAt(x, z));
+    const lift = (pt) => {
+      let floor = -Infinity;
+      for (let a = 0; a < 12; a++) for (const k of [0, 0.55, 1.1]) {
+        const x = pt.p.x + Math.cos(a * Math.PI / 6) * pt.r * k, z = pt.p.z + Math.sin(a * Math.PI / 6) * pt.r * k;
+        floor = Math.max(floor, land(x, z));
+      }
+      pt.p.y = Math.max(pt.p.y, floor + pt.r * 1.1 + 8);
+    };
+    points.forEach(lift);
+    for (let pass = 0; pass < 6; pass++) for (let i = 0; i + 1 < points.length; i++) {
+      const a = points[i], b = points[i + 1];
+      for (let k = 1; k < 24; k++) {
+        const t = k / 24, need = land(a.p.x + (b.p.x - a.p.x) * t, a.p.z + (b.p.z - a.p.z) * t) + 14 - (a.p.y + (b.p.y - a.p.y) * t);
+        // The nearer ring takes most of the rise.
+        if (need > 0) { a.p.y += need * (1 - t) * 1.2; b.p.y += need * t * 1.2; }
+      }
+    }
     points.forEach((pt, i) => {
       const m = new THREE.Mesh(this.geo, this.mat.clone());
       m.position.copy(pt.p);
@@ -58,7 +81,7 @@ export class Rings {
   get target() { return this.list[this.next]?.p ?? null; }
   get remaining() { return this.list.length - this.next; }
 
-  /** Returns true when the player passed the next ring this tick. */
+  /** Returns true when the player passed the next ring this tick, or flew on through a later one. */
   update(dt, prev, pos, time) {
     let passed = false;
     this.list.forEach((r, i) => {
@@ -68,14 +91,13 @@ export class Rings {
       const s = r.r * (on ? 1 + 0.04 * Math.sin(time * 6) : 1);
       r.mesh.scale.setScalar(s);
     });
-    const r = this.list[this.next];
-    if (!r) return false;
-    const a = _v.subVectors(prev, r.p).dot(r.n), b = new THREE.Vector3().subVectors(pos, r.p).dot(r.n);
-    const within = pos.distanceTo(r.p) < r.r * 1.35;
-    if ((a < 0 && b >= 0 && within) || pos.distanceTo(r.p) < r.r * 0.6) {
-      r.done = true;
-      this.next++;
+    for (let i = this.next; i < Math.min(this.list.length, this.next + 3); i++) {
+      const r = this.list[i], d = pos.distanceTo(r.p);
+      const a = _v.subVectors(prev, r.p).dot(r.n), b = _v.subVectors(pos, r.p).dot(r.n);
+      if (!((a < 0 && b >= 0 && d < r.r * 1.35) || d < r.r * 0.6)) continue;
+      while (this.next <= i) this.list[this.next++].done = true;
       passed = true;
+      break;
     }
     return passed;
   }

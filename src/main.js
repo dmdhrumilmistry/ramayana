@@ -341,6 +341,8 @@ function setTier(name) {
 }
 
 let playing = false, paused = false;
+// A browser gives no sound before the first touch: the music waits for it, not for the game.
+for (const e of ['click', 'keydown', 'touchend']) addEventListener(e, () => { if (!playing && g.audio && !g.audio.ctx) { g.audio.music('dawn'); g.audio.start(); } });
 function tryStart() {
   if (!ready || startChapter == null) return;
   const i = clamp(startChapter, 0, CHAPTERS.length - 1);
@@ -555,7 +557,7 @@ function tick(dt) {
   }
   if (g.fire.count > 0) g.fire.update(dt);
 
-  g.cast.update(dt, { player: m.pos, playerSize: m.size });
+  g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active });
 
   // Camera.
   cam.update(dt, I.takeLook(), I.zoom, m);
@@ -597,6 +599,14 @@ function heroGaze() {
   return head ? head.getWorldPosition(_eye) : null;
 }
 
+/** Left standing a while, he looks about him. */
+let still = 0;
+function idling(dt, talk) {
+  const m = g.m;
+  still = talk || m.speed > 0.1 || m.charge || m.strike > 0 || !g.hero.char.actions.look ? 0 : still + dt;
+  return still > 9 && still % 16 > 10.5;
+}
+
 const hs0 = (m) => Math.hypot(m.vel.x, m.vel.z);
 function poseHero(dt) {
   const m = g.m, hero = g.hero;
@@ -624,7 +634,11 @@ function poseHero(dt) {
     set('crouch', m.charge);
     set('fall', m.mode === 'air' && m.vel.y < -12 ? 1 : 0);
     set('strike', m.strike / 0.35);
-    set('carry', m.mode === 'ground' || m.mode === 'air' ? 1 : 0);
+    // In talk the mace goes on his back, so that both hands can speak.
+    const talk = g.dialogue.active && m.mode === 'ground';
+    set('carry', (m.mode === 'ground' && !talk) || m.mode === 'air' ? 1 : 0);
+    // What he is doing shows on his face.
+    c.act.flash = m.strike > 0 ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.mode === 'wallrun' ? 'effort' : null;
     // Out of his depth: the crawl when he has somewhere to go, else he treads
     // water. Either way the mace is slung on his back and both arms work.
     const swim = m.mode === 'swim', prone = swim ? m.prone : 0;
@@ -634,7 +648,7 @@ function poseHero(dt) {
       const head = c.maceHead(_t), r = 0.16 * m.size;
       g.maceClear = g.world.collider.resolveSphere(head, r).length ? 0 : (g.maceClear ?? 1) + dt;
     }
-    c.stowed = swim || (g.maceClear < 0.5 && m.strike <= 0);
+    c.stowed = swim || talk || (g.maceClear < 0.5 && m.strike <= 0);
     hero.lift = damp(hero.lift ?? 0, 0, swim ? 0 : 9, dt);
     if (swim) {
       // Laid out, his back rides just under the surface: the clip moves the
@@ -650,7 +664,7 @@ function poseHero(dt) {
     switch (m.mode) {
       case 'ground':
         if (m.roll > 0 && c.actions.roll) W.roll = 1;
-        else if (hs < 0.4) W.idle = 1;
+        else if (hs < 0.4) W[talk && c.act.speaking && c.actions.talk ? 'talk' : idling(dt, talk) ? 'look' : 'idle'] = 1;
         else if (hs < 2.8 * m.size) W.walk = 1;
         else W.run = 1;
         break;

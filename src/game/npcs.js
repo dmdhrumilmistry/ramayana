@@ -84,6 +84,14 @@ export class Npc {
     return this._eye.copy(ctx.player).setY(ctx.player.y + 1.65 * ctx.playerSize);
   }
 
+  /** Left standing, he looks about him now and then. */
+  fidget(dt, ctx) {
+    if (this.behave !== 'idle' || ctx.talking || !this.char.actions.look) { this.idleT = 4 + Math.random() * 8; return null; }
+    this.idleT = (this.idleT ?? Math.random() * 10) - dt;
+    if (this.idleT < -5) this.idleT = 7 + Math.random() * 12;
+    return this.idleT < 0 ? 'look' : null;
+  }
+
   walkTo(p, speed = this.speed) { this.behave = 'walkTo'; this.goal = p.clone(); this.speed = speed; }
 
   /** Knock the body flying from a blow at `from`. */
@@ -113,6 +121,11 @@ export class Npc {
       speed = sp;
       return d;
     };
+    if (this.turnTo !== undefined) {
+      const d = angleDelta(this.yaw, this.turnTo);
+      this.yaw += d * Math.min(1, dt * 5);
+      if (Math.abs(d) < 0.01 || this.behave !== 'idle') this.turnTo = undefined;
+    }
     switch (this.behave) {
       case 'patrol': {
         if (!this.path) break;
@@ -162,7 +175,8 @@ export class Npc {
     if (speed > 2.6) W.run = 1;
     else if (speed > 0.2) W.walk = 1;
     else if (this.clip && c.actions[this.clip]) W[this.clip] = 1;
-    else W.idle = 1;
+    else W[this.fidget(dt, ctx) ?? 'idle'] = 1;
+    c.act.flash = this.behave === 'chase' ? 'angry' : null;
     c.setWeights(W, dt, 6);
     c.pose.sit = damp(c.pose.sit, this.clip === 'sit' && !c.actions.sit && speed < 0.2 ? 1 : 0, 4, dt);
     this.root.position.copy(this.pos);

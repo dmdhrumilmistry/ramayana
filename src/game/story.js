@@ -161,7 +161,7 @@ export const CHAPTERS = [
           g.target = g.surasa.centre;
           if (g.setEv === 'bounce') g.hud.setStrip('She opens her mouth wider than you can grow. Become small.');
           if (g.setEv === 'through') {
-            g.talk([['', Q.surasa], ['Hanumān', Q.boon.replace(/[“”]/g, '')], ['Surasā', 'Go, best of monkeys, and may you succeed. I only wished to test your strength.']]);
+            g.talk([['', Q.surasa], ['Hanumān', Q.boon.replace(/[“”]/g, '')], ['Surasā', 'Go, best of monkeys, and may you succeed. I only wished to test your strength.', 'warm open']]);
             g.m.sizeTarget = 1;
             g.sizes = [1];
             g.audio.play('bell', 0.8, 1.5);
@@ -557,9 +557,9 @@ export const CHAPTERS = [
           if (s.enter()) {
             s.heard = false;
             g.talk([
-              ['Hanumān', 'What have I done? The whole city is burning. What if Sītā has burned with it?'],
+              ['Hanumān', 'What have I done? The whole city is burning. What if Sītā has burned with it?', 'fear plead'],
               ['The Cāraṇas', Q.charanas.replace(/[“”]/g, '')],
-              ['Hanumān', 'She is safe! The fire could not touch Her, any more than it could burn my tail.'],
+              ['Hanumān', 'She is safe! The fire could not touch Her, any more than it could burn my tail.', 'joy fist'],
             ], {}, () => { s.heard = true; });
           }
           if (s.heard) s.go(4);

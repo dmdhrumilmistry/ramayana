@@ -43,6 +43,9 @@ FACE = {
     'ee': {'viseme_E': 0.6, 'viseme_I': 0.5},
     'smile': {'mouthSmile': 1, 'eyeSquintLeft': 0.3, 'eyeSquintRight': 0.3},
     'brow': {'browInnerUp': 1, 'browOuterUpLeft': 0.6, 'browOuterUpRight': 0.6},
+    'angry': {'browDownLeft': 1, 'browDownRight': 1, 'noseSneerLeft': 0.55, 'noseSneerRight': 0.55, 'eyeSquintLeft': 0.35, 'eyeSquintRight': 0.35, 'mouthPress': 0.3},
+    'sad': {'browInnerUp': 0.9, 'mouthFrown': 0.9, 'eyeBlinkLeft': 0.18, 'eyeBlinkRight': 0.18},
+    'wide': {'eyeWideLeft': 1, 'eyeWideRight': 1, 'browInnerUp': 0.55, 'browOuterUpLeft': 0.8, 'browOuterUpRight': 0.8},
 }
 
 

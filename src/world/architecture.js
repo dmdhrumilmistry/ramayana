@@ -259,6 +259,8 @@ export function gopura(k, x, y, z, yaw, scale = 1, name = 'gate') {
   for (const s of [-1, 1]) {
     const px = (s * (W + gap)) / 4, pw = (W - gap) / 2;
     k.box('plinth', PAL.none, px, 0.8, 0, pw + 0.8, 2.4, D + 0.8, { topTile: 'marble', bay: 4.6, solid: false });
+    // Its footing goes down past the moat's bank and water.
+    k.box('ashlar', PAL.stone, px, -3.2, 0, pw + 0.9, 5.8, D + 0.9, { solid: false });
     k.walls(px, 2, 0, pw, 13.2 * scale, D, (side, i, n, j) => (side % 2 ? (j % 2 ? 'jali' : 'niche') : j % 2 ? 'triple' : 'niche'), PAL.sand, { rows: 3 });
     k.band('cornice', PAL.none, px, 15 * scale, 0, pw, D, 1.2, 0.6);
     k.solid(px, 8 * scale, 0, pw, 16 * scale, D);
@@ -310,7 +312,8 @@ export function goldenWall(k, cx, cz, R, y, gates) {
     let a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
     // At a gate the wall runs on only to the gate tower's flank.
     const g = gates.find((q) => Math.abs(turn(am, q)) < 0.06), nearGate = !!g;
-    if (g) { if (turn(am, g) > 0) a0 = g.a + 14.6 / R; else a1 = g.a - 14.6 / R; }
+    // (The gate's angle is taken on the same turn as the segment's.)
+    if (g) { const ga = am - turn(am, g); if (turn(am, g) > 0) a0 = ga + 14.6 / R; else a1 = ga - 14.6 / R; }
     const bays = Math.max(1, Math.round(((a1 - a0) * R) / 5.3));
     k.site(cx + Math.cos(am) * R, cz + Math.sin(am) * R);
     k.push(cx, y, cz, 0);

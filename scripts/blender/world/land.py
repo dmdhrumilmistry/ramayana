@@ -127,6 +127,10 @@ def sky(h, step, dirs=16, reach=26):
     return tot / dirs
 
 
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
 def main(src, out, meta):
     M = json.load(open(src + '.json'))
     raw = np.fromfile(src, np.float32)
@@ -140,12 +144,14 @@ def main(src, out, meta):
         at += 2 * n * n
         h = wear(E, step, (mask <= 0) | (E < 1.0), r['steps'], r['K'], r['creep'], r['talus'], r['seed'], r['relief'])
         h = E + (h - E) * mask
-        if 'summit' in r:                         # nothing round the peak stands above it
+        if 'summit' in r:                         # toward the sea nothing stands above the terrace; the crest is behind
             x, z, top = r['summit']
             j, i = np.mgrid[0:n, 0:n]
             d = np.hypot(r['x0'] + i * step - x, r['z0'] + j * step - z)
             cap = top - 0.24 * np.clip(d - 26, 0, None)
-            h = np.where(h > cap, cap + (h - cap) * (0.16 * smooth(26, 60, d) + 0.84 * smooth(110, 420, d)), h)
+            low = np.where(h > cap, cap + (h - cap) * (0.16 * smooth(26, 60, d) + 0.84 * smooth(110, 420, d)), h)
+            sea = smooth(-0.35, 0.25, (r['z0'] + j * step - z) / np.maximum(d, 1))
+            h = lerp(h, low, sea)
         ao = sky(h, step)
         A = flow(ndimage.gaussian_filter(h, 0.6), step)
         w = np.empty(h.size)

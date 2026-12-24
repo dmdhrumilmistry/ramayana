@@ -63,7 +63,7 @@ export function wearAt(x, z) {
     const road = z < 0 && r < 760 ? smoothstep(12, 46, Math.abs(x)) : 1;
     return smoothstep(486, 580, r) * Math.max(road, smoothstep(700, 760, r)) * smoothstep(16, 60, Math.hypot(x - ARISTA.x, z - ARISTA.z));
   }
-  return smoothstep(30, 90, Math.hypot(x - MAHENDRA.x, z - MAHENDRA.z));
+  return smoothstep(26, 70, Math.hypot(x - MAHENDRA.x, z - MAHENDRA.z));
 }
 
 /** The plain shape of the land, as if nothing had worn it. */
@@ -124,11 +124,24 @@ export function shapeAt(x, z) {
   if (z < coast + 400) {
     const inland = smoothstep(coast + 400, coast - 300, z);
     let land = lerp(-20, 10, inland) + fbm(n2, x * 0.0016, z * 0.0016, 4) * 40 * inland + (0.6 + fbm(n3, x * 0.0021, z * 0.0021, 3)) * 48 * inland * inland;
-    const md2 = Math.hypot(x - MAHENDRA.x, z - MAHENDRA.z);
-    land += cone(md2, MAHENDRA.r * 1.6, MAHENDRA.h * 0.45, 1.2) + cone(md2, MAHENDRA.r, MAHENDRA.h * 0.6, 2.2);
-    land += 18 * smoothstep(MAHENDRA.r * 1.4, 0, md2);
-    // A small flat summit to stand on and leap from.
-    land = lerp(MAHENDRA.h + 4, land, smoothstep(26, 74, md2));
+    // Mahendra is a massif: a broad foot, long uneven spurs, and a crest of
+    // three peaks standing round a terrace on its seaward side.
+    const mx = x - MAHENDRA.x, mz = z - MAHENDRA.z, md0 = Math.hypot(mx, mz);
+    let md2 = md0;
+    if (md0 < MAHENDRA.r * 2) {
+      const th = Math.atan2(mz, mx), far = smoothstep(60, 330, md0);
+      md2 *= 1 - far * (0.17 * Math.cos(3 * th + 2.2) + 0.12 * Math.cos(5 * th + 0.4) + 0.07 * Math.cos(8 * th + 1.9) + 0.28 * fbm(n2, x * 0.0042, z * 0.0042, 3));
+    }
+    land += cone(md2, MAHENDRA.r * 1.6, MAHENDRA.h * 0.42, 1.25) + cone(md2, MAHENDRA.r, MAHENDRA.h * 0.60, 1.9);
+    if (md0 < MAHENDRA.r) {
+      const w = 16 * fbm(n3, x * 0.011, z * 0.011, 3), v = 16 * fbm(n3, z * 0.011 + 40, x * 0.011, 3);
+      const peak = (px, pz, r, h, k) => cone(Math.hypot(mx + w - px, (mz + v - pz)), r, h, k);
+      land += Math.max(peak(-52, -132, 215, 150, 1.3), peak(86, -150, 190, 112, 1.3), peak(-168, -56, 165, 84, 1.25), peak(180, -44, 145, 62, 1.25));
+      // Rock stands in ribs along the crest.
+      land += 26 * smoothstep(260, 90, md0) * smoothstep(30, 80, md0) * (Math.abs(fbm(n2, x * 0.016 + 9, z * 0.016, 3)) - 0.2);
+    }
+    // The terrace itself: level to stand on and leap from.
+    land = lerp(MAHENDRA.h + 4, land, smoothstep(27, 80, md0));
     if (land > h) h = land;
   }
   return h;

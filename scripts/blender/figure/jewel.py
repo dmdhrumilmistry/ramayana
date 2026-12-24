@@ -26,6 +26,11 @@ def matte(h, metal=0.0):
     return _matte(srgb(h), metal)
 
 
+def petal(h):
+    """A colour for something dull and soft among the jewels: flowers."""
+    return _matte(srgb(h), 0.12)
+
+
 def frame_of(n, up=(0, 0, 1)):
     """Axes (x, y, z) with z along n and y as near `up` as it can be."""
     z = unit(n)

@@ -394,13 +394,13 @@ const FRAG_LIGHT_END = /* glsl */ `
         vec3 H = normalize(uKeyDir + Vf);
         float tone = dot(diffuseColor.rgb, vec3(.333));
         float mane = step(vMapUv.y, .75); // long hair; the rest of the sheet is fur
-        float jit = fract(vMapUv.x * 61.) * .16 + tone * .3;
+        float jit = fract(vMapUv.x * 131.) * .10 + min(tone, .2) * .3;
         vec3 T1 = normalize(T + N * (.05 + jit * .5)), T2 = normalize(T - N * (.12 - jit * .4));
         float a = dot(T1, H), b = dot(T2, H);
         float s1 = pow(max(1. - a * a, 0.), 42.), s2 = pow(max(1. - b * b, 0.), 11.);
         float face = smoothstep(-.15, .45, dot(N, uKeyDir)) * smoothstep(.02, .35, lit);
         reflectedLight.directSpecular *= .15;
-        reflectedLight.directSpecular += uHairSun * face * (vec3(.02 + .055 * smoothstep(.08, .0, tone)) * s1 * mane + (diffuseColor.rgb * .34 + .012 * mane) * s2 * (.45 + .55 * mane));
+        reflectedLight.directSpecular += uHairSun * face * (mix(vec3(.030), diffuseColor.rgb / (tone + .02) * .030, .55) * 1.9 * s1 * mane + (diffuseColor.rgb * .75 + .012 * mane) * s2 * (.45 + .55 * mane));
       }
     }
     #endif
@@ -583,6 +583,11 @@ export function paint(mat, opts = {}) {
       )
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHT_END)
       .replace('#include <fog_fragment>', FRAG_FOG);
+    // Jewels carry their own metalness beside their colour: gold 1, stones less,
+    // pearl none; and flowers, a trace over none, which are dull.
+    if (opts.jewels) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+      { float soft = step(.05, vColor.a) * step(vColor.a, .2);
+        metalnessFactor = vColor.a < .2 ? 0. : clamp(vColor.a * 1.6, 0., 1.); roughnessFactor = mix(roughnessFactor, .85, soft); }`);
     if (opts.metalAttr) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = clamp(vMetal, 0., 1.); roughnessFactor = mix(roughnessFactor, .34, metalnessFactor);');
     // Leaf cards are lit as parts of a round crown, the same on both faces.
     if (surface === 'nature') sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `
@@ -607,11 +612,14 @@ export function paint(mat, opts = {}) {
         float a = min(1., diffuseColor.a * (1. + .16 * min(lod, 4.)));
         float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
         if (uSoft > .5) {
-        a = smoothstep(.10, .86, a) + (n - .5) * .26;
-        if (a < .10) discard;
+        // Near, each hair is crisp; far off, many hairs share the pixel and
+        // their cover is already the truth.
+        float far = clamp(lod * .5, 0., 1.);
+        a = mix(smoothstep(.12, .80, a), min(a * 1.25, 1.), far) + (n - .5) * .26;
+        if (a < mix(.10, .06, far)) discard;
         diffuseColor.a = min(a, 1.);
         } else {
-          if (a < .34 + .24 * n) discard;
+          if (a < mix(.34, .16, clamp(lod * .5, 0., 1.)) + .26 * n) discard;
           diffuseColor.a = 1.;
         }
       }`);
@@ -652,7 +660,7 @@ export function paint(mat, opts = {}) {
       );
     }
   };
-  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}-${opts.weave ? 1 : 0}-${opts.skin ? 1 + +pores.on : 0}-${opts.eyes ? 1 : 0}${surface === 'ground' || surface === 'sheet' ? +pores.on : ''}${opts.reach ? 'r' : ''}`;
+  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}-${opts.weave ? 1 : 0}-${opts.jewels ? 1 : 0}-${opts.skin ? 1 + +pores.on : 0}-${opts.eyes ? 1 : 0}${surface === 'ground' || surface === 'sheet' ? +pores.on : ''}${opts.reach ? 'r' : ''}`;
   return mat;
 }
 

@@ -6,12 +6,14 @@ import * as THREE from 'three';
 import { Kit } from './kit.js';
 import { assets } from './assets.js';
 import { Collider } from './collide.js';
-import { groundRing, heightAt } from './terrain.js';
+import { groundRing, heightAt, landAt } from './terrain.js';
 import { plantTrees, scatterRocks } from './nature.js';
 import { mansion, torana, gopura, goldenWall, palace, pushpaka, groveTemple, guardianTemple, chhatri, PAL, seeded } from './architecture.js';
 import { LANKA, GROVE, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, WORLD } from './layout.js';
-import { rng, angleDelta } from '../core/math.js';
+import { rng, angleDelta, makeNoise2, fbm, smoothstep } from '../core/math.js';
 
+
+const copse = makeNoise2(41); // where woods stand
 const AVENUES = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
 const DIAGONALS = [-Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4];
 const RING_ROAD = 272;
@@ -229,6 +231,14 @@ export function buildWorld(mats) {
   // A tree stands with the downhill side of its root flare in the earth, and
   // does not grow where the ground falls away under it.
   const ring = {};
+  // Trees keep company: woods with clear pasture between, thick in the
+  // hollows where water runs and thin on the dry backs.
+  const wooded = (x, z) => {
+    const g = landAt(x, z);
+    if (g.rock > 0.7) return R() < 0.08;
+    const n = fbm(copse, x * 0.0055, z * 0.0055, 3) * 0.5 + 0.5;
+    return R() < 0.03 + 0.97 * smoothstep(0.46, 0.60, n + 0.10 * g.damp - 0.06);
+  };
   const addTree = (type, x, z, s = 1) => {
     const foot = s * (type === 'simshapa' ? 2.4 : type === 'banyan' ? 1.5 : 0.7);
     groundRing(x, z, foot, ring);
@@ -252,34 +262,39 @@ export function buildWorld(mats) {
     if (!inGrove(x, z, 4)) addTree('palm', x, z, R.range(0.9, 1.15));
   }
   // Forest on Trikūṭa's slopes outside the wall.
-  for (let i = 0; i < 1300; i++) {
+  for (let i = 0, n = 0; n < 1300 && i < 9000; i++) {
     const a = R() * Math.PI * 2, r = R.range(LANKA.moatR1 + 18, LANKA.islandR - 40);
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const h = heightAt(x, z);
     if (h < 3) continue;
     if (Math.abs(angleDelta(a, -Math.PI / 2)) * r < 14 && r < 700) continue; // keep the north road clear
+    if (h >= 14 && !wooded(x, z)) continue;
+    n++;
     const t = R();
     addTree(h < 14 ? 'palm' : t < 0.5 ? 'banyan' : t < 0.75 ? 'ashoka' : 'palm', x, z, R.range(0.8, 1.4));
   }
   // Arista's slopes.
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0, n = 0; n < 280 && i < 3000; i++) {
     const a = R() * Math.PI * 2, r = Math.sqrt(R()) * ARISTA.r * 1.1;
     const x = ARISTA.x + Math.cos(a) * r, z = ARISTA.z + Math.sin(a) * r;
-    if (heightAt(x, z) < 4 || r < 30) continue;
+    if (heightAt(x, z) < 4 || r < 30 || !wooded(x, z)) continue;
+    n++;
     addTree(R() < 0.6 ? 'pine' : 'banyan', x, z, R.range(0.8, 1.3));
   }
   // Mahendra and the mainland coast.
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0, n = 0; n < 1800 && i < 12000; i++) {
     const a = R() * Math.PI * 2, r = R.range(50, MAHENDRA.r * 1.9);
     const x = MAHENDRA.x + Math.cos(a) * r, z = MAHENDRA.z + Math.sin(a) * r;
     const h = heightAt(x, z);
-    if (h < 3) continue;
+    if (h < 3 || !wooded(x, z)) continue;
+    n++;
     addTree(h > 220 ? 'pine' : R() < 0.5 ? 'banyan' : R() < 0.6 ? 'palm' : 'ashoka', x, z, R.range(0.8, 1.5));
   }
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0, n = 0; n < 900 && i < 9000; i++) {
     const x = R.range(-WORLD.size / 2.2, WORLD.size / 2.2), z = R.range(MAINLAND_Z - 1800, MAINLAND_Z + 200);
     const h = heightAt(x, z);
-    if (h < 3 || Math.hypot(x - MAHENDRA.x, z - MAHENDRA.z) < MAHENDRA.r * 1.9) continue;
+    if (h < 3 || Math.hypot(x - MAHENDRA.x, z - MAHENDRA.z) < MAHENDRA.r * 1.9 || !wooded(x, z)) continue;
+    n++;
     addTree(h < 12 ? 'palm' : 'banyan', x, z, R.range(0.9, 1.6));
   }
   // Where no undergrowth comes up: water, paths, floors.
@@ -323,8 +338,13 @@ export function buildWorld(mats) {
   const my = heightAt(MAHENDRA.x, MAHENDRA.z);
   kit.site(MAHENDRA.x, MAHENDRA.z);
   kit.push(MAHENDRA.x, my, MAHENDRA.z, 0);
-  kit.box('ashlar', PAL.darkStone, 0, 0.2, 0, 14, 2.8, 14, { topTile: 'pave' });
-  chhatri(kit, -9, 0, -9, 5, false);
+  // Two broad steps and a block, all founded well below the turf.
+  kit.box('ashlar', PAL.darkStone, 0, -1.2, 0, 18.4, 3.4, 18.4, { topTile: 'stone' });
+  kit.box('ashlar', PAL.darkStone, 0, -0.95, 0, 16.2, 3.9, 16.2, { topTile: 'stone' });
+  kit.box('ashlar', PAL.darkStone, 0, 0.0, 0, 14, 3.2, 14, { topTile: 'pave' });
+  // The kiosk stands beside it on a footing of its own.
+  kit.box('ashlar', PAL.darkStone, -14.5, -1.1, -14.5, 6.6, 3.0, 6.6, { topTile: 'marble' });
+  chhatri(kit, -14.5, 0.4, -14.5, 5, false);
   kit.pop();
   places.mahendra = new THREE.Vector3(MAHENDRA.x, my + 1.6, MAHENDRA.z);
   places.arista = new THREE.Vector3(ARISTA.x, heightAt(ARISTA.x, ARISTA.z), ARISTA.z);
