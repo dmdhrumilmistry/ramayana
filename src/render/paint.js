@@ -7,6 +7,7 @@
 //   - painterly height fog that takes the sky's colour.
 
 import * as THREE from 'three';
+import { CARD_VERT_HEAD, CARD_VERT, CARD_FRAG_HEAD, CARD_COLOR } from './canopy.js';
 import { U } from './look.js';
 import { NOISE_GLSL } from './sky.js';
 import { CLOUD, CLOUD_GLSL } from './clouds.js';
@@ -314,7 +315,8 @@ Lay lay(float i, vec2 uv, vec2 dx, vec2 dy){
 Lay both(float i, vec2 p, vec2 dx, vec2 dy, float near, float far, float k){
   Lay a, b;
   if (k < .995) a = lay(i, p * near, dx * near, dy * near);
-  if (k > .005) b = lay(i, p * far + .37, dx * far, dy * far);
+  // The wide scale lies askew to the near one, so that the two never march in step.
+  if (k > .005) { const mat2 A = mat2(.819, .574, -.574, .819); b = lay(i, A * p * far + .37, A * dx * far, A * dy * far); }
   if (k <= .005) return a;
   if (k >= .995) return b;
   a.c = mix(a.c, b.c, k); a.n = mix(a.n, b.n, k);
@@ -337,6 +339,9 @@ const GROUND_COLOR = /* glsl */ `
     vec4 w = vec4(vLand.x, 0., vLand.y, vLand.z);
     // What the slope of this very spot says, finer than the corners know.
     w.x = max(w.x, smoothstep(.80, .66, N.y) * (1. - vLand.z));
+    // Here and there the turf is worn through to the earth.
+    float worn = smoothstep(.61, .82, vnoise(p.xz * .052 + 40.) * .62 + vnoise(p.xz * .31 + 7.) * .26 + vnoise(p.xz * 1.3) * .12);
+    float bare = w.z; w.z = max(w.z, worn * .66 * (1. - w.x) * (1. - w.w) * step(.4, p.y));
     w.y = max(0., 1. - w.x - w.z - w.w);
     Lay L0, L1, L2, L3;
     vec4 h = vec4(0.);
@@ -361,9 +366,19 @@ const GROUND_COLOR = /* glsl */ `
     q /= q.x + q.y + q.z + q.w + 1e-4;
     // The grass is no lawn: dry and fresh patches, wide and narrow.
     float dry = vnoise(p.xz * .021) * .6 + vnoise(p.xz * .11 + 9.) * .4;
-    if (q.y > 0.) L1.c *= mix(vec3(.78, .92, .74), vec3(1.24, 1.04, .78), dry);
-    L1.c = mix(vec3(dot(L1.c, vec3(.3, .6, .1))), L1.c, .74);
-    c = q.x * L0.c * mix(vec3(1.), tint, .55) + q.y * L1.c * tint + q.z * L2.c * mix(vec3(1.), tint, .5) + q.w * L3.c;
+    if (q.y > 0.) {
+      float wide = vnoise(p.xz * .0067 + 21.) * .65 + vnoise(p.xz * .017 + 3.) * .35;
+      dry = clamp(dry * .62 + wide * .62 - .10, 0., 1.);
+      // Fresh in the hollows, straw where it has stood in the sun, dark where herbs grow thick.
+      L1.c *= mix(mix(vec3(.62, .80, .60), vec3(.95, 1.0, .74), smoothstep(.15, .5, dry)), vec3(1.42, 1.12, .74), smoothstep(.5, .85, dry));
+      float herbs = smoothstep(.56, .72, vnoise(p.xz * .083 + 60.) * .6 + vnoise(p.xz * .47 + 13.) * .4);
+      L1.c *= 1. - .30 * herbs * (1. - smoothstep(.6, .8, dry));
+      // Tussocks: each a lit crown and a shaded foot, until they are too small to see.
+      float tuss = vnoise(p.xz * 1.15 + 5.) * .6 + vnoise(p.xz * 2.7) * .4;
+      L1.c *= 1. + (tuss - .5) * .75 * (1. - smoothstep(60., 260., d));
+    }
+    L1.c = mix(vec3(dot(L1.c, vec3(.3, .6, .1))), L1.c, .70);
+    c = q.x * L0.c * mix(vec3(1.), tint, .55) + q.y * L1.c * tint + q.z * L2.c * mix(vec3(1.), tint, .5) * mix(vec3(1.), vec3(1.02, .86, .62), smoothstep(.02, .3, w.z - bare)) + q.w * L3.c;
     #ifdef FINE
       float up = mix(1., .8, k);
       vec3 flat_ = vec3(N.x, N.y, N.z) + vec3(q.y * L1.n.x + q.z * L2.n.x * 1.1 + q.w * L3.n.x * .8, 0., q.y * L1.n.y + q.z * L2.n.y * 1.1 + q.w * L3.n.y * .8) * up;
@@ -701,7 +716,18 @@ export function paint(mat, opts = {}) {
         .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gNormal, 0.)).xyz);');
     }
     if (surface === 'sheet') sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(normal - (viewMatrix * vec4(gBump, 0.)).xyz);');
-    const own_color = { ground: GROUND_COLOR, sheet: SHEET_COLOR, nature: NATURE_COLOR, blade: BLADE_COLOR, beast: BEAST_COLOR }[surface];
+    if (surface === 'card') {
+      Object.assign(sh.uniforms, { tTreeC: { value: opts.portraits.color }, tTreeN: { value: opts.portraits.normal }, uTreeRows: { value: opts.portraits.rows } });
+      if (opts.over) sh.uniforms.uReach = opts.over;
+      sh.vertexShader = (opts.over ? '#define HANDS_OVER\nuniform float uReach;\n' : '') + CARD_VERT_HEAD + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + CARD_VERT)
+        // It stands for a round crown: its shade is asked for on the sunny side of that, or the tree would lie in its own.
+        .replace('vWNorm = normalize(mat3(modelMatrix) * wn);', 'vWNorm = cardN; vWPos += uKeyDir * vPick.w * 1.15;')
+        .replace('#include <shadowmap_vertex>', '#ifdef USE_SHADOWMAP\n worldPosition.xyz += uKeyDir * vPick.w * 1.15;\n#endif\n#include <shadowmap_vertex>');
+      sh.fragmentShader = (opts.gilded ? '#define GILDED\nfloat gMetal = 0.;\n' : '') + CARD_FRAG_HEAD + sh.fragmentShader
+        .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize((viewMatrix * vec4(gWN, 0.)).xyz); vec3 nonPerturbedNormal = normal;');
+      if (opts.gilded) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = gMetal; roughnessFactor = mix(roughnessFactor, .34, gMetal);');
+    }
+    const own_color = { card: CARD_COLOR, ground: GROUND_COLOR, sheet: SHEET_COLOR, nature: NATURE_COLOR, blade: BLADE_COLOR, beast: BEAST_COLOR }[surface];
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <color_fragment>', own_color ?? '#include <color_fragment>\n' + FRAG_COLOR)
       .replace(
@@ -715,6 +741,7 @@ export function paint(mat, opts = {}) {
       .replace('#include <lights_fragment_begin>', NEAR_SHADE)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHT_END + FRAG_INDOORS)
       .replace('#include <fog_fragment>', FRAG_FOG);
+    if (surface === 'card') sh.fragmentShader = sh.fragmentShader.replaceAll('normalize(vWNorm)', 'gWN');
     // Jewels carry their own metalness beside their colour: gold 1, stones less,
     // pearl none; and flowers, a trace over none, which are dull.
     if (opts.jewels) sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
@@ -812,7 +839,7 @@ export function paint(mat, opts = {}) {
       );
     }
   };
-  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}-${opts.weave ? 1 : 0}-${opts.jewels ? 1 : 0}-${opts.skin ? 1 + +pores.on : 0}-${opts.eyes ? 1 : 0}${surface === 'ground' || surface === 'sheet' ? +pores.on : ''}${opts.reach ? 'r' : ''}${opts.figure ? 'f' : ''}`;
+  mat.customProgramCacheKey = () => `paint-${mat.type}-${pattern}-${surface}-${opts.metalAttr ? 1 : 0}${opts.gilded ? 'g' : ''}${opts.over ? 'o' : ''}-${opts.flutter ? 1 : 0}-${opts.windows ? 1 : 0}-${opts.sway ? 1 : 0}-${opts.hair ? 1 : 0}-${opts.weave ? 1 : 0}-${opts.jewels ? 1 : 0}-${opts.skin ? 1 + +pores.on : 0}-${opts.eyes ? 1 : 0}${surface === 'ground' || surface === 'sheet' ? +pores.on : ''}${opts.reach ? 'r' : ''}${opts.figure ? 'f' : ''}`;
   return mat;
 }
 
@@ -844,6 +871,15 @@ export function makeMaterials(assets) {
     lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.9), toneMapped: false }),
   };
   mats.cover.userData.reach = reach;
+  // The far trees' cards need their portraits taken first (canopy.js).
+  mats.cards = (P) => {
+    mats.portraits = P;
+    mats.card = paint(new THREE.MeshLambertMaterial(), { surface: 'card', portraits: P });
+    const over = { value: 0 };
+    mats.cardShrub = paint(new THREE.MeshLambertMaterial(), { surface: 'card', portraits: P, over });
+    mats.cardShrub.userData.reach = over;
+    mats.cardGilded = paint(new THREE.MeshStandardMaterial({ metalness: 0, roughness: 0.85, envMapIntensity: 1.8 }), { surface: 'card', portraits: P, gilded: true });
+  };
   assets.mats = mats;
   return mats;
 }

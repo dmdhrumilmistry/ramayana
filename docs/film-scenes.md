@@ -30,6 +30,6 @@ Whatever a scene would have done is still done if it is passed over.
 | The northern gate | arrows from an empty sky | the brothers fall | done |
 | The herbs | the mountain | it comes up by its roots | done |
 | The last day | Brahmā's arrow | it burns on the string, flies, and Rāvaṇa falls | done |
-| The road home | the crowning | the hall, the lamps, the pearls | planned |
+| The road home | the crowning | the hall, the lamps, the pearls | done |
 | Any fight | the last foe falls | slowed, from the side | done |
 | Any fight | the roar, the storm | his face, then the whole ring of them | done |

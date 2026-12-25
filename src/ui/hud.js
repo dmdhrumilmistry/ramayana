@@ -316,7 +316,8 @@ export class Hud {
         <tr><td>Vāyu’s strength</td><td><kbd>V</kbd> with the bar half full: the roar · full: the storm. A step aside at the last instant slows the world.</td></tr>
         <tr><td>Dive</td><td><kbd>Q</kbd></td></tr>
         <tr><td>Fly (once unlocked)</td><td><kbd>Shift</kbd> + <kbd>Space</kbd> in the air; steer with the view</td></tr>
-        <tr><td>Mace · interact</td><td><kbd>F</kbd> or left mouse; three blows in a row end in a smash; from the air he drops on them</td></tr>
+        <tr><td>Talk · lift · take</td><td><kbd>F</kbd></td></tr>
+        <tr><td>The bow</td><td>Look at the mark; hold <kbd>F</kbd> or left mouse to draw, let go to shoot. A full draw flies flat and strikes hard.</td></tr>
         <tr><td>Dodge</td><td><kbd>Q</kbd> on the ground, with a direction</td></tr>
         <tr><td>Change size</td><td><kbd>X</kbd></td></tr>
         <tr><td>Face the objective</td><td><kbd>T</kbd></td></tr>

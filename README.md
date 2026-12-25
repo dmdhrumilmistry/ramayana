@@ -1,12 +1,15 @@
 # Sundara: Hanumān's Leap
 
-A third-person leaping, swinging and flying game through Hanumān's part of the
-Rāmāyaṇa: from the child who took the sun for a fruit, over the sea to golden
-Lanka and back, to Rāma's crowning in Ayodhyā. Between chapters the whole land
-is open to roam.
+A third-person adventure through the whole Rāmāyaṇa in twenty-six chapters. Most
+are played as Hanumān, leaping, swinging and flying: from the child who took the
+sun for a fruit, over the sea to golden Lanka and back, to Rāma's crowning in
+Ayodhyā. In the others one draws Rāma's bow, stands in Aṅgada's place before
+Rāvaṇa, fights Indrajit as Lakṣmaṇa, and catches a white horse as Lava. Between
+chapters the whole land is open to roam.
 The story follows Krishna Dharma's retelling (*Rāmāyaṇa*, on vedabase.io).
 The narration is quoted from it; the conversations are the game's own words,
-kept close to the book's scenes.
+kept close to the book's scenes. Two well-loved scenes come from other tellings:
+Aṅgada's foot that nobody could move, and the two boys who tied up Hanumān.
 
 The movement is modelled on how [swing city](https://github.com/earthtojake/swing)
 was built: a one-way rope with a predictive radial impulse, anchors scored
@@ -39,7 +42,10 @@ Pages (`.github/workflows/pages.yml`).
 | Dive | `Q` | B |
 | Sprint; fly once unlocked (`Shift` + `Space` in the air) | `Shift` | LT |
 | Strike (tap again for a combination); talk, lift, take | `F` or left mouse | X |
-| Dodge a blow | `Q` on the ground | B |
+| Heavy blow; hold for a stronger one | `G` | Y in a fight |
+| Vāyu's strength: roar at half a bar, storm at a full one | `V` | right shoulder |
+| Dodge a blow; at the last instant it slows the world | `Q` on the ground | B |
+| The bow, as Rāma, Lakṣmaṇa or Lava | look at the mark, hold `F` or left mouse to draw, let go | X |
 | Climb a tree or a wall | walk into it; `W`/`S` up and down, `A`/`D` round the trunk | left stick |
 | Conversation: next line, pick a choice | `Space`, `F`, `Enter` or click; `1`–`4`, or `W`/`S` then `Space` | A; stick |
 | Change size | `X` | Y |
@@ -102,10 +108,26 @@ reach his full pace and a few to stop, and his heels raise dust when he does.
 A blow lands where it is aimed, with weight: the struck man staggers, bleeds,
 cries out or is thrown down, and takes several blows to beat. His fellows circle
 and come in turns, and their captains hit harder. Watch the raised arm, and dodge with
-`Q`; the third blow in a row is a smash, and a leap ends in one from above.
-Hanumān has a life bar: hurt, he flinches and limps, and it fills again when he
-is left in peace. When it is empty he falls, and rises at the last checkpoint.
+`Q`. An arrow at the edge of the picture points to whoever is out of sight, and
+the map shows them all.
+
+| Row of blows | What it does |
+|---|---|
+| `F` `F` `F` `F` | ends in a smash |
+| `F` `G` | throws him up; go on striking in the air |
+| `F` `F` `G` | a whirl that clears the ground all round |
+| `F` `F` `F` `G` | shakes the earth |
+| `F` at a run | a charge |
+| `F` or `G` in the air | drops on them |
+| `V`, bar half full; full | the roar; the storm of the wind |
+
+Blows that land, and steps aside at the last instant, fill the bar.
+There is a life bar: hurt, one flinches and limps, and it fills again when
+left in peace. When it is empty he falls, and rises at the last checkpoint.
 Blood can be switched off in the pause menu.
+
+With the bow (`src/game/archery.js`) a full draw flies flat and strikes hard, and a
+quick one drops; `Q` steps aside. Great arrows are filmed as they fly.
 
 ## The chapters
 
@@ -115,39 +137,62 @@ with any of the first four.
 
 1. **The Child Who Leapt at the Sun.** Up the hill, a great leap, and a flight at
    the bright red fruit.
-2. **Two Strangers at Pampā.** Meet Rāma and Lakṣmaṇa in a beggar's dress, and
+2. **The Forest of Tāṭakā.** *Rāma.* Learn the bow, face the ogress in her wood, and
+   guard the sages' fire through the night.
+3. **The Bow of Śiva.** *Rāma.* Lift it, bend it, and break it; a garland, and a man
+   with an axe on the road home.
+4. **Fourteen Years.** *Rāma.* A promise kept, the walk out of the city, Guha's boat,
+   and Bharata, who takes home a pair of sandals.
+5. **The Five Banyans.** *Rāma.* Build a hut, meet Śūrpaṇakhā, and stand alone against
+   Khara's host.
+6. **The Golden Deer.** *Rāma.* The chase, the beggar at the door, Jaṭāyu's fight in
+   the sky, and an empty house.
+7. **Two Strangers at Pampā.** Meet Rāma and Lakṣmaṇa in a beggar's dress, and
    carry them up to Sugrīva on your shoulders.
-3. **The Crown of Kiṣkindhā.** Two brothers fight, and nobody can tell which is
+8. **The Crown of Kiṣkindhā.** Two brothers fight, and nobody can tell which is
    which: gather creepers from the crags for a garland. Then take Rāma's ring.
-4. **Mount Mahendra.** Hear Jāmbavān, swing down the slopes, climb to the
-   summit, and leap.
-5. **The Great Leap.** Fly the sea. Touch Maināka's golden peak without
-   resting; shrink to the size of a thumb to pass through Surasa; dive into
-   Simhika, who has seized your shadow.
-6. **The Golden City.** Climb Trikuta to the northern gate, wait for the moon,
-   and strike the presiding deity of Lanka once, without your full force.
-7. **Search by Moonlight.** No bigger than a cat, slip past the lantern
-   patrols: the palace and its halls, the Pushpaka, Rāvaṇa's apartments, the
-   Aśoka grove, the simshapa tree.
-8. **Sītā.** Hide and listen while the Rākṣasīs threaten her and Rāvaṇa's
-   torchlit procession comes and goes, then win her trust and give her Rāma's
-   ring.
-9. **Havoc in the Grove.** Hold the garden gate against the Kiṅkarās, the
-   ministers' sons and Prince Akṣa until Indrajit looses the brahmāstra.
-10. **Lanka Ablaze.** Stand bound before Rāvaṇa's court; then set thirty
+9. **The Search in the South.** The month runs out: the cave of golden trees, and the
+   old vulture who can see across the sea.
+10. **Mount Mahendra.** Hear Jāmbavān, swing down the slopes, climb to the
+    summit, and leap.
+11. **The Great Leap.** Fly the sea. Touch Maināka's golden peak without
+    resting; shrink to the size of a thumb to pass through Surasā; dive into
+    Siṃhikā, who has seized your shadow.
+12. **The Golden City.** Climb Trikūṭa to the northern gate, wait for the moon,
+    and strike the presiding deity of Lanka once, without your full force.
+13. **Search by Moonlight.** No bigger than a cat, slip past the lantern
+    patrols: the palace and its halls, the Puṣpaka, Rāvaṇa's apartments, the
+    Aśoka grove, the śiṃśapā tree.
+14. **Sītā.** Hide and listen while the Rākṣasīs threaten her and Rāvaṇa's
+    torchlit procession comes and goes, then win her trust and give her Rāma's
+    ring.
+15. **Havoc in the Grove.** Hold the garden gate against the Kiṅkarās, the
+    ministers' sons and Prince Akṣa until Indrajit looses the brahmāstra.
+16. **Lanka Ablaze.** Stand bound before Rāvaṇa's court; then set thirty
     mansions alight with your burning tail before time runs out, stand on the
     northern rampart, and quench the tail in the sea. Rāvaṇa's palace and the
     grove do not burn.
-11. **Return.** Leap from Arista and race the rings home to Mahendra. Your best
+17. **Return.** Leap from Ariṣṭa and race the rings home to Mahendra. Your best
     splits are kept. Land among the vānaras and tell them the news.
-12. **A Bridge of Stones.** Set crags at the end of the bridge until it reaches
+18. **A Bridge of Stones.** Set crags at the end of the bridge until it reaches
     Laṅkā, then carry Rāma and Lakṣmaṇa across.
-13. **The Battle at the Gate.** Hold the northern gate against Dhūmrākṣa and Akampana,
+19. **The Foot That Would Not Move.** *Aṅgada.* An offer of peace, a foot set down in
+    the middle of the court, and everybody who tries to lift it.
+20. **The Battle at the Gate.** Hold the northern gate against Dhūmrākṣa and Akampana,
     until arrows fall from an empty sky.
-14. **The Mountain of Herbs.** Fly north to the shining hill, and when the herbs
+21. **The Mountain of Herbs.** Fly north to the shining hill, and when the herbs
     hide themselves bring the whole peak, before the sun is up.
-15. **The Road Home.** The last fight, the news to Sītā, and the flight to Ayodhyā,
-    where Bharata waits.
+22. **The Sleeper.** *Rāma.* Kumbhakarṇa is awake, and as tall as the walls.
+23. **The Archer Nobody Saw.** *Lakṣmaṇa.* Arrows that turn to serpents, Garuḍa, the
+    altar in the wood, and Indrajit face to face.
+24. **The Last Day.** *Rāma.* On foot and from Indra's chariot against Rāvaṇa and his
+    ten heads; then Sītā, and the fire.
+25. **The Road Home.** The flight to Ayodhyā, where Bharata waits, and a string of pearls.
+26. **Lava and Kuśa.** *Lava.* A white horse with a letter on its brow, an army that
+    wants it back, and a song sung before a king.
+
+The scenes that play as film are listed, with their pictures, in
+[`docs/film-scenes.md`](docs/film-scenes.md).
 
 ## The open world
 
@@ -251,9 +296,11 @@ sharks, coral and weed; the lotuses open by day and close at night
 
 ## Music and sound
 
-Every line of the story is spoken (`public/voice`, about forty minutes). The
-recordings are made by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a speech
-model that runs offline, with a voice mixed for each part (`scripts/voices`); the
+Every line of the story is spoken (`public/voice`, over an hour). Each character
+has one voice that never changes: a blend, a pace, a pitch and a size of throat
+of his own. What he feels moves his pitch, his pace, his loudness and his pauses
+about that point. The recordings are made by [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a speech
+model that runs offline, and turned with Praat (`scripts/voices`); the
 Sanskrit names are spelled for it by sound. The speaker's mouth follows the
 loudness, the text keeps time with the voice, and the music falls back beneath it.
 After changing what somebody says, make the missing recordings with
@@ -292,7 +339,8 @@ slow at the lowest resolution drops a tier (shadow map, anti-aliasing,
 pixel ratio), and one with plenty of room for a while climbs one. Cycle
 *auto*, *high*, *medium* and *low* from the pause menu, or pass
 `?q=high|medium|low` to force one; `?fixed` turns all adaptation off. Trees near the camera are drawn in full with
-shadows, farther ones as low-poly crowns; figures drop small facial parts
+shadows, farther ones as cards with portraits of the same models, taken as the game
+starts (`src/render/canopy.js`); figures drop small facial parts
 and shadows with distance, and share one skeleton per character.
 
 ## How it is built
@@ -311,8 +359,9 @@ the blending of the ground and weathering are drawn by shaders.
   collision boxes, grip anchors and perches gameplay needs.
 - `src/player`: the motor (every movement mode), the chase camera, and the
   character dressing, pose layers and tail.
-- `src/game`: the chapters (`before.js`, `story.js`, `after.js`), the open world
-  (`roam.js`), the fighting (`combat.js`), the conversations (`dialogue.js` runs them,
+- `src/game`: the chapters (`before.js`, `princes.js`, `story.js`, `war.js`, `after.js`,
+  and what they share in `acts.js`), the open world
+  (`roam.js`), the fighting (`combat.js`, `might.js`, `archery.js`), the conversations (`dialogue.js` runs them,
   `scripts.js` holds what is said), the cast, the people and animals, the fire,
   and the sea trials.
 - `src/audio`: the score, the voices and the sounds of the world, mixed live from
@@ -324,4 +373,4 @@ Code: MIT. Narration: quoted from Krishna Dharma's *Rāmāyaṇa*. Characters:
 bodies from MakeHuman's CC0 base mesh via ara3d (MIT), sculpted, dressed and
 painted in this repository; animation from the CMU Graphics Lab Motion Capture Database.
 Ground, rock and bark photographs: Poly Haven, CC0. Voices: made with Kokoro-82M
-(Apache 2.0). Orchestral samples: FluidR3 GM (MIT).
+(Apache 2.0) and Praat. Orchestral samples: FluidR3 GM (MIT).

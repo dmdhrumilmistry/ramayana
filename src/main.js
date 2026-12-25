@@ -9,9 +9,11 @@ import { Clouds } from './render/clouds.js';
 import { U, lighting, setHour, setClock } from './render/look.js';
 import { makeSky, makeSurround } from './render/sky.js';
 import { pores, makeMaterials } from './render/paint.js';
+import { portraits } from './render/canopy.js';
+import { TREE_TYPES } from './world/nature.js';
 import { lendShapes, lendTo } from './render/lean.js';
 import { Post } from './render/post.js';
-import { Cover } from './world/cover.js';
+import { Cover, Shrubs } from './world/cover.js';
 import { Meadow } from './world/meadow.js';
 import { makeWater, bakeHeightTexture, waveHeight, rippleSheet } from './render/water.js';
 import { buildTerrain, heightAt, landAt, normalAt } from './world/terrain.js';
@@ -161,11 +163,13 @@ async function boot() {
   await nextFrame();
   await worldReady;
   const mats = (g.mats = makeMaterials(assets));
+  mats.cards(portraits(renderer, assets, [...Object.keys(TREE_TYPES), 'bush']));
   const world = (g.world = buildWorld(mats));
   scene.add(world.group);
   g.P = world.places;
 
   if (Qs.cover) scene.add((g.cover = new Cover(mats, world.bare, Qs.cover)).group);
+  scene.add((g.shrubs = new Shrubs(mats, world.bare, { reach: Qs.cover?.reach ?? 0, far: Qs.trees > 100 ? 460 : 330 })).group);
 
   if (Qs.meadow) scene.add((g.meadow = new Meadow(world.bare, (x, z, y) => world.collider.floorAt(x, z, y), Qs.meadow)).mesh);
 
@@ -448,6 +452,7 @@ function setTier(name) {
   treeRange.near = Qs.trees;
   U.uMirror.value = Qs.mirror;
   g.cover?.setOptions(Qs.cover ?? { reach: 0, density: 0 });
+  if (g.shrubs?.near) g.shrubs.uReach.value = Qs.cover?.reach ?? 0;
   adapt.slow = adapt.fast = adapt.good = 0; adapt.hold = 6;
   const { renderer, post, lights } = g;
   renderer.setPixelRatio(Math.min(devicePixelRatio, Qs.ratio));
@@ -1089,7 +1094,7 @@ function render(dt) {
     camera.lookAt(P.x, P.y + 10, P.z - 200);
   }
   g.world.forest?.update(camera.position);
-  g.cover?.update(camera.position);
+  g.cover?.update(camera.position); g.shrubs.update(camera.position);
   g.meadow?.update(camera.position);
   g.world.detail.update(camera.position, Qs.detail, qualityName !== 'low');
   if (g.hero.char) g.hero.char.lod(camera.position.distanceTo(m.pos) / Math.max(1, m.size));
