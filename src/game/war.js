@@ -5,6 +5,7 @@
 // all over India. Every word spoken here is the game's own.
 
 import * as THREE from 'three';
+import { U } from '../render/look.js';
 import { heightAt } from '../world/terrain.js';
 import { LANKA, CAVE, MAHENDRA, VALMIKI } from '../world/layout.js';
 import { clamp, smoothstep, angleDelta } from '../core/math.js';
@@ -563,12 +564,15 @@ const indrajitChapter = {
           g.combat.boss = null; g.target = null; g.goal('', ''); m.locked = true; g.bow.off = true;
           if (!n || !g.cast.list.includes(n)) { s.hit = s.t; break; }
           n.pilot = () => 0; n.drawn = 0; n.hung = 0; n.behave = 'idle'; n.hp = Math.max(1, n.hp);
+          // He shoots toward the low sun, and it lights his face; the altar is beside them.
+          const f = U.uSunDir.value.clone().setY(0).normalize(), on = (d, w) => G(g, K, -f.x * d - f.z * (5.5 + w), -f.z * d + f.x * (5.5 + w)), yaw = Math.atan2(f.x, f.z);
+          m.place(on(6, 0), yaw); n.place(on(0.2, 0), yaw + Math.PI); g.friend?.place(on(9, -2.5), yaw);
+          n.root.position.copy(n.pos); n.root.updateMatrixWorld(true);
           const T = head(n), from = me(g), dir = T.clone().sub(from).normalize(), r = V(dir.z, 0, -dir.x); let a = null, hit = false;
-          m.heading = Math.atan2(dir.x, dir.z); n.place(n.pos.clone(), m.heading + Math.PI);
           g.film.play([
             { t: 4.4, say: ['Lakṣmaṇa', 'If my brother has never told a lie, and never broken his word, then let this arrow find him.'], each: (_, k, dt) => { g.hero.char.pose.draw = g.bow.k = ease(clamp(k * 3, 0, 1)); g.hero.char.pull = ease(clamp(k * 1.6, 0, 1)); g.hero.char.loosed = false; if (Math.random() < dt * 50 * k) g.fx.spawn('ember', from.x + dir.x * 0.6 + (Math.random() - 0.5) * 0.6, from.y + (Math.random() - 0.5) * 0.4, from.z + dir.z * 0.6 + (Math.random() - 0.5) * 0.6, 0, 0.5, 0, 0.7, 0.04); }, cam: (k) => ({ pos: from.clone().addScaledVector(dir, 1.4 - 0.3 * k).addScaledVector(r, 0.9).add(V(0, 0.08, 0)), look: from.clone().add(V(0, 0.12, 0)), fov: mix(38, 30, k), blur: 0.6 }) },
             { t: 1.6, start: () => { a = g.deeds.shoot(from, T, { speed: from.distanceTo(T) / 1.1, big: 2, glow: true, then: (d, p) => { hit = true; g.flash = 0.6; g.audio.play('strike', 1, 0.6); g.audio.play('cry', 1, 0.8); g.combat.blood.spray(p, d, 0.9, 1.4); n.hp = 0; n.lies = 1e9; n.fling(d.clone().multiplyScalar(5).setY(2), p); } }); g.audio.play('whip', 1, 0.8); }, until: () => hit, each: () => { g.hero.char.loosed = true; }, cam: () => { const p = a?.o.position ?? from; return { pos: p.clone().addScaledVector(dir, -1.5).addScaledVector(r, 0.6).add(V(0, 0.3, 0)), look: p.clone().addScaledVector(dir, 2), fov: 56, solid: false }; } },
-            { t: 3.2, start: () => { g.might.hold(1.4, 0.25); }, each: () => { g.hero.char.pose.draw = g.bow.k = 0; }, cam: (k) => ({ pos: n.pos.clone().addScaledVector(r, 4.2).add(V(0, 1.8, 0)), look: n.pos.clone().add(V(0, 0.8, 0)), fov: 46 }) },
+            { t: 3.2, start: () => { g.might.hold(1.4, 0.25); }, each: () => { g.hero.char.pose.draw = g.bow.k = 0; }, cam: (k) => ({ pos: n.pos.clone().addScaledVector(r, -4.2).add(V(0, 1.8, 0)), look: n.pos.clone().add(V(0, 0.8, 0)), fov: 46 }) },
           ], () => { s.hit = s.t; }, { who: [n] });
         }
         if (s.hit && !s.talked && s.t > s.hit + 0.2) {

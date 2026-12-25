@@ -332,8 +332,13 @@ export class Loose {
     this.g = g; this.dt = dt; this.now = (this.now ?? 0) + dt;
     if (dt <= 0) return;
     const m = g.m, cam = g.camera.position, I = g.input.move, yaw = g.cam.yaw;
-    const inside = Math.hypot(m.pos.x, m.pos.z) < 220;
-    for (const mesh of Object.values(this.sets)) mesh.visible = inside && Math.hypot(cam.x, cam.z) < 95 && cam.y < 110;
+    // Each kind is drawn while one of them is near enough to be seen, and moved while he is about.
+    let inside = Math.hypot(m.pos.x, m.pos.z) < 220;
+    for (const mesh of Object.values(this.sets)) mesh.visible = false;
+    for (const o of this.all) {
+      if (Math.abs(o.p.y - cam.y) < 110 && Math.hypot(o.p.x - cam.x, o.p.z - cam.z) < 95) o.mesh.visible = true;
+      if (!inside && Math.hypot(o.p.x - m.pos.x, o.p.z - m.pos.z) < 60) inside = true;
+    }
     for (const h of this.hung) h.mesh.visible = inside && Math.hypot(cam.x - h.at.x, cam.z - h.at.z) < 60;
     if (!inside) { this.flying(dt); return; }
     const wish = this._w ??= new THREE.Vector3(), L = m.locked ? 0 : 1;

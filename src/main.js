@@ -44,6 +44,7 @@ import { Story, CHAPTERS, OPEN, CORE, peopleOf, indexOf } from './game/story.js'
 import { Deeds } from './game/deeds.js';
 import { Dialogue } from './game/dialogue.js';
 import { Contact } from './game/contact.js';
+import { Footing } from './fx/footing.js';
 import { Life } from './game/life.js';
 import { Folk } from './game/folk.js';
 import { loadCreatures } from './world/creatures.js';
@@ -285,10 +286,12 @@ async function boot() {
   g.cast = new Cast(g, models);
   // Figures that only some places need are fetched when they are first wanted.
   const coming = {};
-  g.fetch = (list) => Promise.all(list.map((k) => (k in models ? null : (coming[k] ??= loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; })))));
+  g.fetch = (list) => Promise.all(list.map((k) => (models[k] ? null : (coming[k] ??= loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; delete coming[k]; })))));
+  const lie = (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z));
+  g.footing = new Footing(scene, footing, lie);
   g.deeds = new Deeds(g);
   g.household = new Household(g);
-  g.combat = new Combat(g, new Blood(scene, g.fx, footing, (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z))));
+  g.combat = new Combat(g, new Blood(scene, g.fx, footing, lie));
   if (coarse) g.combat.blood.share = 0.5;
   g.might = new Might(g);
   g.film = new Scenes(g);
@@ -779,6 +782,7 @@ function tick(dt) {
   g.folk.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active, time: U.uTime.value });
   g.life.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active });
   g.contact.update(dt);
+  g.footing.update(g.camera.position, standing(), g.loose.all);
 
   g.waters.update(dt, { speed: m.speed });
 
@@ -787,7 +791,17 @@ function tick(dt) {
   g.opening.update(dt, I);
   cam.update(dt, I.takeLook(), I.zoom, m);
   I.zoom = 0;
-  g.flash = Math.max(0, g.flash - dt * 1.5);
+  g.flash = Math.max(0, g.flash - real * 2.2); // a flash is over in a blink, however slow the moment
+}
+
+/** All whose feet are on the ground, to darken it under them. */
+const stood = [];
+function standing() {
+  stood.length = 0;
+  const m = g.m;
+  if (g.hero.char.root.visible) stood.push({ bones: g.hero.char.bones, pos: m.pos, size: m.size });
+  for (const L of [g.cast.list, g.folk.list]) for (const n of L) if (n.root.visible && n.char.bones) stood.push({ bones: n.char.bones, pos: n.pos, size: n.scale });
+  return stood;
 }
 
 /** What he does to the water he is in: rings, wake, drops, and the sound. */
@@ -966,7 +980,7 @@ function poseHero(dt) {
     }
     P.hold = damp(P.hold, g.deeds.load ? smoothstep(0, 0.6, g.deeds.load.k) : 0, g.deeds.load && g.deeds.load.k < 1 ? 30 : 10, dt);
     P.kneel = g.deeds.kneel;
-    c.stowed = swim || talk || g.might.feat?.kind === 'roar' || g.deeds.kneel > 0 || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
+    c.stowed = swim || talk || (g.bound && g.story.id === 'fire') || g.might.feat?.kind === 'roar' || g.deeds.kneel > 0 || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
     hero.lift = damp(hero.lift ?? 0, 0, swim ? 0 : 9, dt);
     if (swim) {
       // Laid out, his back rides just under the surface: the clip moves the

@@ -396,7 +396,7 @@ const GROUND_COLOR = /* glsl */ `
     // Snow: told by a tint no other ground has.
     float snow = smoothstep(.90, .99, min(vColor.r, min(vColor.g, vColor.b))) * vLand.z;
     if (snow > 0.) {
-      snow *= smoothstep(.45, .68, N.y + .12 * (vnoise(p.xz * .35) - .5) + .10 * (vnoise(p.xz * 2.1) - .5));
+      snow *= smoothstep(.30, .50, N.y + .12 * (vnoise(p.xz * .35) - .5) + .10 * (vnoise(p.xz * 2.1) - .5));
       c = mix(c, vec3(.74, .79, .87) * (.93 + .10 * vnoise(p.xz * .13)), snow);
       gRough = mix(gRough, .72, snow);
       #ifdef FINE
@@ -479,7 +479,7 @@ const FRAG_LIGHT_END = /* glsl */ `
     reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .26, .13) * wrap * uSkin * .10 * (1. - uNight * .7);
     reflectedLight.indirectDiffuse *= mix(vec3(1.), uShadowTint * .9 + .75, shade * .3);
     // After dark a soft fill from the eye's side keeps faces readable.
-    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.60, .54, .56) * (.25 + .75 * max(dot(normalize(vWNorm), Vf), 0.)) * (.17 + .33 * uNight) * shade;
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.60, .54, .56) * (.25 + .75 * max(dot(normalize(vWNorm), Vf), 0.)) * (.24 + .26 * uNight) * shade;
     float rimF = pow(max(1. - abs(dot(normalize(vWNorm), Vf)), 0.), 4.) * (1. - uHair * .75);
     reflectedLight.indirectDiffuse += (diffuseColor.rgb * .8 + .03) * (uSkyHorizon * .7 + uSkyGlow * .3) * rimF * .42;
     #ifdef WEAVE

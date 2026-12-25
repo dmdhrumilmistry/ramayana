@@ -2,6 +2,7 @@
 // A line is fetched as it is needed, the next ones ahead of it; while one
 // sounds the music falls back and the speaker's mouth follows its loudness.
 
+import { get } from '../core/net.js';
 import { lineId, voiceOf } from './casting.js';
 import { record } from './score.js';
 
@@ -13,7 +14,7 @@ export class Voice {
     this.kept = new Map(); // id -> buffer, or a promise of one
     this.now = null;
     this.index = null;
-    fetch(`${DIR}index.json`).then((r) => r.json()).then((i) => { this.index = i; }).catch(() => {});
+    get(`${DIR}index.json`, 'json').then((i) => { this.index = i; }).catch(() => {});
   }
 
   /** Called when the browser first allows sound. */

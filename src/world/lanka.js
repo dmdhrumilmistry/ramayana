@@ -322,6 +322,7 @@ export function buildWorld(mats) {
     }
   };
   woods(PAMPA.x, PAMPA.z, PAMPA.r, PAMPA.r + 130, 170, 900, (h, u) => (u < 0.4 ? 'ashoka' : u < 0.7 ? 'banyan' : 'palm'), true);
+  woods(RISHYAMUKA.x, RISHYAMUKA.z, 17, 58, 34, 400, (h, u) => (u < 0.45 ? 'ashoka' : u < 0.8 ? 'banyan' : 'pine'), true);
   woods(RISHYAMUKA.x, RISHYAMUKA.z, 18, 460, 420, 3000, (h, u) => (h > 150 && u < 0.6 ? 'pine' : u < 0.6 ? 'banyan' : 'ashoka'));
   woods(KISHKINDHA.x, KISHKINDHA.z, KISHKINDHA.r + 8, 420, 260, 2000, (h, u) => (u < 0.5 ? 'banyan' : u < 0.8 ? 'ashoka' : 'pine'));
   woods(AYODHYA.x, AYODHYA.z, AYODHYA.r + 20, 520, 280, 2200, (h, u) => (u < 0.5 ? 'banyan' : u < 0.85 ? 'ashoka' : 'palm'));
@@ -371,6 +372,8 @@ export function buildWorld(mats) {
       }
     }
   }
+  // Stones about the fire on Ṛṣyamūka, and a tumble of crags at the brow of it.
+  for (const [a, r, s] of [[0.5, 5.4, 0.62], [1.5, 6.4, 0.5], [2.35, 5.6, 0.7], [4.4, 6.6, 0.55], [0.2, 21, 3.2], [0.32, 24.5, 2.1], [0.05, 25, 4.4], [3.5, 23, 3.6], [3.7, 20.5, 1.7], [3.3, 27, 4.8]]) addRock(RISHYAMUKA.x + Math.cos(a) * r, RISHYAMUKA.z + Math.sin(a) * r, s);
   const boulders = scatterRocks(rocks, mats.rock, collider);
   group.add(boulders);
 

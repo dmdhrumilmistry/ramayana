@@ -24,7 +24,7 @@ const land = [];
 export function loadLand(buffer) {
   land.length = 0;
   for (const r of Object.values(LAND)) {
-    const n = r.n * r.n;
+    const n = r.n * r.w;
     land.push({ ...r, h: new Uint16Array(buffer, r.at, n), sky: new Uint8Array(buffer, r.at + n * 2, n), wet: new Uint8Array(buffer, r.at + n * 3, n) });
   }
 }
@@ -33,16 +33,16 @@ const spot = { r: null, k: 0, a: 0, b: 0 };
 function find(x, z) {
   for (const r of land) {
     const u = (x - r.x0) / r.step, v = (z - r.z0) / r.step;
-    if (u < 0 || v < 0 || u >= r.n - 1 || v >= r.n - 1) continue;
+    if (u < 0 || v < 0 || u >= r.w - 1 || v >= r.n - 1) continue;
     const i = Math.floor(u), j = Math.floor(v);
-    spot.r = r; spot.k = j * r.n + i; spot.a = u - i; spot.b = v - j;
+    spot.r = r; spot.k = j * r.w + i; spot.a = u - i; spot.b = v - j;
     return true;
   }
   return false;
 }
 const read = (A) => {
   const { r, k, a, b } = spot;
-  return (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + r.n] * (1 - a) + A[k + r.n + 1] * a) * b;
+  return (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + r.w] * (1 - a) + A[k + r.w + 1] * a) * b;
 };
 
 /** The land's height at (x, z), before meshing. */
@@ -98,6 +98,7 @@ export function wearAt(x, z) {
     const road = z < 0 && r < 760 ? smoothstep(12, 46, Math.abs(x)) : 1;
     return smoothstep(486, 580, r) * Math.max(road, smoothstep(700, 760, r)) * smoothstep(16, 60, Math.hypot(x - ARISTA.x, z - ARISTA.z));
   }
+  if (z < HIMALAYA.z0) return smoothstep(40, 110, Math.hypot(x - OSHADHI.x, z - OSHADHI.z)) * smoothstep(KISHKINDHA.r + 20, KISHKINDHA.r + 110, Math.hypot(x - KISHKINDHA.x, z - KISHKINDHA.z));
   return smoothstep(26, 70, Math.hypot(x - MAHENDRA.x, z - MAHENDRA.z));
 }
 
@@ -226,11 +227,15 @@ function realms(x, z, land) {
   if (z < HIMALAYA.z0) {
     // Range behind range, to the edge of the world.
     const rise = smoothstep(HIMALAYA.z0, HIMALAYA.z1, z) * smoothstep(-6290, -6060, z) * smoothstep(4800, 4200, Math.abs(x));
-    // Great faces that meet in ridges, the ridges bent and broken by lesser ones.
+    // Peaks drawn up to edges, and the edges branching down into lesser ones: each finer
+    // set of ridges stands only where the one before it has raised the ground.
     const wx = x + 90 * n2(x * 0.0031, z * 0.0031 + 9), wz = z + 90 * n2(x * 0.0031 - 5, z * 0.0031);
-    const ridge = (f, o) => { const q = n2(wx * f + o, wz * f * 1.15 - o); return 1 - Math.sqrt(q * q + 0.0016); };
-    const main = ridge(0.00125, 4.3), side = ridge(0.0034, 1.7);
-    land = land * (1 - 0.6 * rise) + rise * (95 + 285 * main ** 1.15 + 62 * side * main + 16 * fbm(n2, x * 0.011, z * 0.011, 3));
+    let up = 0, amp = 1, f = 0.00105, w = 1;
+    if (rise > 0) for (let i = 0; i < 5; i++) {
+      const q = n2(wx * f + 4.3 * (i + 1), wz * f * 1.12 - 2.9 * i), e = (1 - Math.sqrt(q * q + 0.0012)) ** 2 * w;
+      up += e * amp; w = clamp(e * 1.9, 0, 1); f *= 2.13; amp *= 0.47;
+    }
+    land = land * (1 - 0.6 * rise) + rise * (70 + 205 * up);
     const ox = x - OSHADHI.x, oz = z - OSHADHI.z, o = Math.hypot(ox, oz);
     if (o < OSHADHI.r * 1.4) {
       const th = Math.atan2(oz, ox), far = smoothstep(30, 160, o);
@@ -345,7 +350,10 @@ function cover(x, z, h, grad, col, lay, k) {
     if (rock + scree > 0.05) mixT(1.22, 0.86, 0.70, ore * 0.7);
     // Snow lies on the northern peaks where it is not too steep to hold.
     if (z < HIMALAYA.z0) {
-      const snow = smoothstep(165, 235, h + (v - 0.5) * 90) * (1 - 0.94 * smoothstep(1.15, 1.7, grad + (v - 0.5) * 0.6)) * smoothstep(34, 70, Math.hypot(x - OSHADHI.x, z - OSHADHI.z));
+      // The higher, the steeper it holds; the rock is grey with frost, and no grass grows there.
+      const cold = smoothstep(120, 210, h + (v - 0.5) * 60);
+      const snow = smoothstep(150, 225, h + (v - 0.5) * 80) * (1 - 0.96 * smoothstep(1.35, 2.1, grad + (v - 0.5) * 0.3 - smoothstep(210, 400, h) * 0.5)) * smoothstep(34, 70, Math.hypot(x - OSHADHI.x, z - OSHADHI.z));
+      mixT(0.60, 0.72, 0.92, cold * 0.9); scree = Math.max(scree, cold * 0.75 * (1 - rock));
       rock *= 1 - snow; scree *= 1 - snow; sand = Math.max(sand, snow);
       if (snow > 0.02) mixT(1.5, 1.5, 1.5, snow); // the ground shader knows snow by this
     }
@@ -473,6 +481,7 @@ export function buildTerrain(quality = 1) {
     { cx: PANCHAVATI.x, cz: PANCHAVATI.z, size: 260, step: 4 },
     { cx: CAVE.x, cz: CAVE.z, size: 170, step: 4 },
   ];
+  const snows = [];
   const inside = (t, x, z) => Math.abs(x - t.cx) < t.size / 2 - 2 && Math.abs(z - t.cz) < t.size / 2 - 2;
   const q = quality;
   // Each finer tile ends on the lines of the one it is set into.
@@ -483,7 +492,13 @@ export function buildTerrain(quality = 1) {
     t.size = n * step; t.cx = X0 + a * step + t.size / 2; t.cz = Z0 + b * step + t.size / 2;
   };
   for (const t of [fine, mah, ...lands]) snap(t, WORLD.cx - WORLD.size / 2, WORLD.cz - WORLD.size / 2, G);
-  group.add(buildTile(WORLD.cx, WORLD.cz, WORLD.size, wide, mat, (x, z) => inside(fine, x, z) || inside(mah, x, z) || lands.some((t) => inside(t, x, z))));
+  // The snow mountains, in squares side by side on either hand of the hill of herbs.
+  {
+    const [kish, , osh] = lands, size = Math.round(890 / G) * G, cz = kish.cz - kish.size / 2 - size / 2;
+    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) snows.push({ cx: osh.cx + s * (osh.size / 2 + size * (i + 0.5)), cz, size });
+  }
+  group.add(buildTile(WORLD.cx, WORLD.cz, WORLD.size, wide, mat, (x, z) => inside(fine, x, z) || inside(mah, x, z) || lands.some((t) => inside(t, x, z)) || snows.some((t) => inside(t, x, z))));
+  for (const t of snows) group.add(buildTile(t.cx, t.cz, t.size, Math.round((t.size / G) * (q > 0.6 && q < 0.9 ? 1.5 : 2)), mat, null, G));
   for (const t of lands) group.add(buildTile(t.cx, t.cz, t.size, Math.round((t.size / t.step) * Math.max(q, 0.7)), mat, null, G));
   // Each pool has a small tile of its own, fine enough for its dug sides.
   const fs = Math.round(560 * q), F = fine.size / fs;
