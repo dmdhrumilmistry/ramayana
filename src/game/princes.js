@@ -798,7 +798,7 @@ const deerChapter = {
     g.wife = g.cast.add('sita', { at: V(P.x - 1.2, P.y, P.z + 2), yaw: 0.3, name: 'Sītā' });
     g.deer = new Beast(g, 'deer', { at: G(g, P, 9, 17), yaw: 1.9, scale: 1.25, tint: new THREE.Color(3.4, 2.3, 0.75), metal: 0.8, rough: 0.26, glow: '#8a5208', glowing: 0.75 });
     g.deeds.burn(V(P.x + 4.2, P.y + 0.32, P.z - 2), 0.8);
-    g.trail = [[26, 34], [52, 62], [26, 92], [-10, 110], [-44, 92], [-70, 118], [-104, 96]].map(([x, z]) => G(g, P, x, z)).filter((p) => p.y > 1);
+    g.spoor = [[26, 34], [52, 62], [26, 92], [-10, 110], [-44, 92], [-70, 118], [-104, 96]].map(([x, z]) => G(g, P, x, z)).filter((p) => p.y > 1);
   },
   update(g, s) {
     const m = g.m, P = PANCHAVATI, lak = g.brother, sita = g.wife, d = g.deer, dt = g.dt;
@@ -817,12 +817,12 @@ const deerChapter = {
         // It lets him come just so near, and no nearer.
         if (s.enter()) { s.at = 0; s.shy = 0; d.neck = 0; d.head = 0; g.goal('Follow the golden deer', 'Hold <kbd>C</kbd> to walk softly, or <kbd>Shift</kbd> to run it down.', d.pos, 'Deer'); g.bow.off = true; }
         g.target = d.pos; g.targetLabel = 'Deer';
-        const near = m.pos.distanceTo(d.pos), to = g.trail[s.at], last = s.at >= g.trail.length;
+        const near = m.pos.distanceTo(d.pos), to = g.spoor[s.at], last = s.at >= g.spoor.length;
         if (!last && (s.run || near < (m.speed < 3.2 ? 11 : 19))) {
           if (!s.run) { s.run = true; g.audio.play('bell', 0.35, 2.4); g.hud.setStrip(['It was off, like a spark out of a fire.', 'It stopped, and waited for him. He thought afterwards that it had waited.', 'Now it was behind that tree; now it was not there at all.', 'It looked back at him with eyes that were not a deer’s.', 'He could no longer hear the river.', 'So Lakṣmaṇa was right.', ''][Math.min(s.at, 6)]); }
           if (d.walk(to, 12.5, dt, 1)) { s.run = false; s.at++; }
         } else { d.look = clamp(angleDelta(d.yaw, Math.atan2(m.pos.x - d.pos.x, m.pos.z - d.pos.z)), -1.1, 1.1); d.neck = near > 26 ? 1.6 : 0; }
-        if (s.at >= g.trail.length - 1 && !s.run) { g.checkpoint = 2; g.deerAt = d.pos.clone(); s.go(2); }
+        if (s.at >= g.spoor.length - 1 && !s.run) { g.checkpoint = 2; g.deerAt = d.pos.clone(); s.go(2); }
         break;
       }
       case 2:
@@ -881,7 +881,7 @@ const deerChapter = {
         if (s.enter()) {
           g.absent = false; g.hero.char.root.visible = true; m.locked = false; g.audio.music('sita');
           for (const n of [g.thief, sita, g.monk]) if (n && g.cast.list.includes(n)) g.cast.remove(n);
-          const q = g.trail[g.trail.length - 2]; m.place(q, 0); if (lak) lak.veiled = false; lak?.place(G(g, q, 6, -10), 0); g.bow.off = true;
+          const q = g.spoor[g.spoor.length - 2]; m.place(q, 0); if (lak) lak.veiled = false; lak?.place(G(g, q, 6, -10), 0); g.bow.off = true;
           lak?.walkTo(G(g, q, 1, -2.4), 5);
           g.goal('Run home', '', lak?.pos ?? P, 'Lakṣmaṇa');
         }
