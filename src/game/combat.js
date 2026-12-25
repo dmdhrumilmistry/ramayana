@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { clamp, damp, angleDelta, smoothstep } from '../core/math.js';
 import { gauge, meets, reachOf } from '../player/shape.js';
+import { shaft } from './acts.js';
 
 const _neck = new THREE.Vector3(), _tip = new THREE.Vector3(), _last = new THREE.Vector3();
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _f = new THREE.Vector3();
@@ -27,7 +28,7 @@ export const BLOWS = {
   lunge: { len: 0.6, hit: [0.36, 0.60], from: [-1.7, 0.5], to: [0.9, -0.1], harm: 2, push: 9, throws: true, far: 9 },
   quake: { len: 0.95, hit: [0.46, 0.60], from: [-0.15, 2.6], to: [0.05, -0.95], harm: 3, push: 8, heavy: true, quake: 0.9 },
   storm: { len: 2.1, hit: [0.03, 0.97], from: [-1.55, 0.16], to: [-1.5, 0.0], harm: 2.6, push: 10, spin: 7, through: true, throws: true, glide: 0.7, lift: 4.5 },
-  thrust: { len: 1.0, hit: [0.48, 0.62], from: [-0.25, 0.1], to: [0, -0.02], harm: 11, push: 5, stab: true },
+  thrust: { len: 1.0, hit: [0.48, 0.62], from: [-0.25, 0.1], to: [0, -0.02], harm: 9, push: 5, stab: true },
   swipe: { len: 0.95, hit: [0.44, 0.62], from: [-1.9, 0.5], to: [1.2, -0.2], harm: 11, push: 7 },
   hammer: { len: 1.35, hit: [0.55, 0.66], from: [-0.2, 2.5], to: [0, -0.7], harm: 16, push: 9 },
 };
@@ -126,7 +127,7 @@ export class Combat {
 
   update(dt) {
     const g = this.g, m = g.m;
-    this.calm += dt;
+    this.calm += dt; this.now = (this.now ?? 0) + dt;
     this.dodge = Math.max(0, this.dodge - dt);
     if (g.ev.dodge) { this.dodge = 0.34; g.might.stepped(); }
     if (g.hero.char) g.hero.char.pain.worn = smoothstep(0.55, 0.12, this.health / this.max);
@@ -370,6 +371,18 @@ export class Combat {
     if (ctx.talking || g.failing || this.dead > 0) { f.blow = null; f.state = 'close'; face(4); return 0; }
     switch (f.state) {
       case 'close':
+        // Against an archer they do not only run into the arrows: they throw.
+        if (g.bow.on && !n.big && !n.gentle && !lost && d > ring * 2 && d < 42) {
+          f.spear = (f.spear ?? 1.5 + Math.random() * 4) - dt;
+          if (f.spear < 0 && g.cast.list.filter((o) => o.mind?.state === 'throw').length < 2) { f.state = 'throw'; f.blow = { kind: 'thrust', t: 0, len: 1.15, done: false }; this.glint(n); break; }
+        }
+        // From some way off, with a clear run, one may come at him headlong.
+        if (!n.big && !n.gentle && !lost && f.cool < 0 && d > ring * 1.25 && d < ring * 2.6 && this.turns() < (this.at ?? 2) && !(f.rushed > this.now - 5) && Math.random() < dt * (0.4 + (n.skill ?? 0.3))) { f.rushed = this.now; f.rush = 1.1; }
+        if (f.rush > 0) {
+          f.rush -= dt; face(9); go(want, n.speed * 1.55);
+          if (d < reach * 1.25) { f.rush = 0; f.state = 'attack'; f.kind = n.kind === 'rakshasi' ? 'swipe' : 'thrust'; f.twice = false; f.blow = { kind: f.kind, t: 0, len: BLOWS[f.kind].len * 0.9, done: false }; this.glint(n); g.audio.play('grunt', 0.6, 1 / Math.sqrt(n.scale)); }
+          break;
+        }
         if (d > ring) { const s = steer(P, n.speed * (1 - 0.45 * n.char.pain.limp)); sp = s > ring ? n.speed * (1 - 0.45 * n.char.pain.limp) : 0; } else { f.state = 'circle'; f.t = 0.5; }
         break;
       case 'circle': {
@@ -387,11 +400,16 @@ export class Combat {
           if (seesIt && Math.random() < (n.skill ?? 0.3)) { f.state = 'guard'; f.t = 0.75; break; }
         }
         if (!b) f.saw = null;
+        // They come at his back, and while his arm is busy with somebody else.
+        const behind = Math.abs(angleDelta(m.heading, Math.atan2(-dx, -dz))) > 1.3;
+        if (b && b.hit.size && !b.hit.has(n)) f.cool -= dt * (behind ? 2.2 : 1.1); else if (behind) f.cool -= dt * 0.6;
         if (f.cool < 0 && !lost && this.turns() < (this.at ?? 2)) {
           f.state = 'attack';
           f.kind = n.kind === 'rakshasi' ? 'swipe' : n.big && Math.random() < 0.5 ? 'hammer' : 'thrust';
           f.blow = { kind: f.kind, t: 0, len: BLOWS[f.kind].len * (n.haste ?? 1), done: false };
-          if (Math.random() < 0.35) g.audio.play('grunt', 0.35, 1.15 / Math.sqrt(n.scale));
+          f.twice = !n.gentle && !n.big && Math.random() < 0.15 + (n.skill ?? 0.3) * 0.7;
+          this.glint(n);
+          if (Math.random() < 0.35 || behind) g.audio.play('grunt', behind ? 0.6 : 0.35, 1.15 / Math.sqrt(n.scale));
         }
         break;
       }
@@ -410,7 +428,17 @@ export class Combat {
             if (f.blow && !B.stab) b.stop = { k: Math.min(0.62, sweep(B, u, LAG) + 0.1), back: home ? 0.1 : 0.3, age: 0 };
           } else g.audio.play('whip', 0.25, 0.9);
         }
+        // Not one thrust but two, the second at once; or a captain's blow the other way.
+        if (u >= 0.8 && b.done && f.twice && d < reach * 1.5) { f.twice = false; f.blow = { kind: b.kind, t: 0, len: BLOWS[b.kind].len * (n.haste ?? 1) * 0.78, done: false }; this.glint(n); break; }
         if (u >= 1) { f.blow = null; f.state = 'circle'; f.t = 0.6; f.cool = (0.6 + Math.random() * 1.1) * (n.haste ?? 1); f.side *= Math.random() < 0.5 ? -1 : 1; }
+        break;
+      }
+      case 'throw': {
+        const b = f.blow;
+        if (!b) { f.state = 'close'; break; }
+        b.t += dt; face(8);
+        if (!b.done && b.t > 0.62) { b.done = true; shaft(g, (n.char.bones.RightHand?.getWorldPosition(_p) ?? _p.copy(n.pos)).clone().setY(n.pos.y + 1.7 * n.scale), { harm: 6, speed: 27, spread: 0.7, lead: 0.6, big: 1.7 }); }
+        if (b.t >= b.len) { f.blow = null; f.state = 'close'; f.spear = 3.5 + Math.random() * 4.5; }
         break;
       }
       case 'cowed':
@@ -437,6 +465,13 @@ export class Combat {
       if (e < r) { const k = Math.min(1, dt * 6) * (r - e) / e * 0.5; n.pos.x += ex * k; n.pos.z += ez * k; }
     }
     return sp;
+  }
+
+  /** A wink of light on the point as it is drawn back: the moment to step aside is coming. */
+  glint(n) {
+    const h = n.char.bones.RightHand?.getWorldPosition(_p) ?? _p.copy(n.pos).setY(n.pos.y + 1.4 * n.scale);
+    h.y += 0.25 * n.scale;
+    for (let i = 0; i < 5; i++) this.g.fx.spawn('spark', h.x, h.y, h.z, (Math.random() - 0.5) * 1.6, Math.random() * 1.6, (Math.random() - 0.5) * 1.6, 0.28, 0.13 * n.scale, 1);
   }
 
   turns() { let k = 0; for (const n of this.g.cast.list) if (n.mind?.state === 'attack' && n.behave === 'chase') k++; return k; }

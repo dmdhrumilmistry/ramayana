@@ -191,8 +191,8 @@ const bridgeChapter = {
 const TEACH = '<kbd>F</kbd> quick · <kbd>G</kbd> or right mouse heavy · <kbd>F</kbd><kbd>G</kbd> throws them up · <kbd>F</kbd><kbd>F</kbd><kbd>G</kbd> whirls · <kbd>Q</kbd> steps aside · <kbd>V</kbd> when the bar is half full or more';
 const field = (d, side) => V(side, 0, -LANKA.wallR - 32 - d); // d metres out from the northern gate
 const COMPANIES = [
-  { title: 'Dhūmrākṣa’s guard', men: 7, most: 3, at: 3, hp: 3, skill: 0.25, name: 'Dhūmrākṣa', scale: 1.65, captain: 13, haste: 1, line: 'Dhūmrākṣa of the smoke-coloured eyes came out laughing, swinging an iron mace.' },
-  { title: 'Akampana’s guard', men: 7, most: 4, at: 3, hp: 4, skill: 0.35, name: 'Akampana', scale: 1.75, captain: 17, haste: 0.85, line: 'Then Akampana, whom even the gods could not make tremble, drove the vānaras before him.' },
+  { title: 'Dhūmrākṣa’s guard', men: 9, most: 4, at: 3, hp: 3, skill: 0.25, name: 'Dhūmrākṣa', scale: 1.65, captain: 13, haste: 1, line: 'Dhūmrākṣa of the smoke-coloured eyes came out laughing, swinging an iron mace.' },
+  { title: 'Akampana’s guard', men: 10, most: 6, at: 4, hp: 4, skill: 0.35, name: 'Akampana', scale: 1.75, captain: 17, haste: 0.85, line: 'Then Akampana, whom even the gods could not make tremble, drove the vānaras before him.' },
 ];
 const beforeBattle = [
   N('Aṅgada was sent as an envoy, to offer Rāvaṇa peace a last time. He came back over the wall with four guards hanging from his arms. The next morning the gates opened.'),

@@ -627,7 +627,7 @@ const khara = [
 ];
 const HOSTS = [
   { title: 'Khara’s fourteen', men: 7, most: 4, at: 3, hp: 3, skill: 0.1, name: 'Triśiras', scale: 1.6, captain: 11, haste: 1, line: 'Triśiras came first, because he had three heads and each of them wanted to be there.' },
-  { title: 'Dūṣaṇa’s host', men: 10, most: 6, at: 4, hp: 3, skill: 0.15, name: 'Dūṣaṇa', scale: 1.8, captain: 15, haste: 0.9, line: 'Then Dūṣaṇa, with an iron club bound in gold, and his whole host behind him.' },
+  { title: 'Dūṣaṇa’s host', men: 10, most: 7, at: 4, hp: 3, skill: 0.2, name: 'Dūṣaṇa', scale: 1.8, captain: 15, haste: 0.9, line: 'Then Dūṣaṇa, with an iron club bound in gold, and his whole host behind him.' },
   { title: 'The last of them', men: 8, most: 6, at: 4, hp: 4, skill: 0.2, name: 'Khara', scale: 2.0, captain: 22, haste: 0.8, line: 'Last of all came Khara, Rāvaṇa’s brother, alone in his chariot, and very angry.' },
 ];
 const morningAfter = [
