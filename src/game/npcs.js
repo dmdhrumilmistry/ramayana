@@ -50,6 +50,7 @@ export class Npc {
     if (opts.dye) this.char.dye(opts.dye);
     this.seat = opts.seat ?? null; // { at, floor }: a throne
     this.foe = null; // whom he spars with
+    this.foeman = opts.foeman ?? false; // an enemy, whatever his kind
     this.drawn = 0;
     this.knees = 0; // 1: down on both knees
     this.bed = opts.bed ?? null;
@@ -60,6 +61,7 @@ export class Npc {
   }
 
   place(p, yaw = 0) {
+    this.borne = false;
     this.post = null;
     this.pos.copy(p);
     this.pos.y = this.groundY(p.x, p.z, p.y + 2);
@@ -132,11 +134,11 @@ export class Npc {
       time: this.t, asleep: b, floor: b.at.y - 0.02, planted: 0, lean: 0, ground: this.ground, gaze: null });
   }
 
-  walkTo(p, speed = this.speed) { this.behave = 'walkTo'; this.goal = p.clone(); this.speed = speed; }
+  walkTo(p, speed = this.speed) { this.borne = false; this.behave = 'walkTo'; this.goal = p.clone(); this.speed = speed; }
 
   /** Off his feet: thrown at `vel` by a blow that landed at `at`. */
   fling(vel, at) {
-    this.vel.copy(vel);
+    this.vel.copy(vel); this.borne = false;
     this.behave = 'flung';
     this.down = 0;
     this.lain = 0;
@@ -212,13 +214,13 @@ export class Npc {
       this.pos.addScaledVector(this.push, dt);
       this.push.multiplyScalar(Math.exp(-7 * dt));
     }
-    if (this.behave === 'chase' || this.behave === 'spar' || (!fallen && this.push.lengthSq() > 0.2)) {
+    if (this.borne) { /* carried by a car or a boat: wherever it puts him */ } else if (this.behave === 'chase' || this.behave === 'spar' || (!fallen && this.push.lengthSq() > 0.2)) {
       // Walls stop him, whether he runs or is driven.
       _v.copy(this.pos); _v.y += 1.1 * this.scale;
       this.game.world.collider.resolveSphere(_v, 0.32 * this.scale);
       this.pos.x = _v.x; this.pos.z = _v.z;
     }
-    if (!fallen && this.behave !== 'ride' && !this.seat) this.pos.y = damp(this.pos.y, this.groundY(this.pos.x, this.pos.z, this.pos.y + 1.5), 14, dt);
+    if (!fallen && this.behave !== 'ride' && !this.seat && !this.borne) this.pos.y = damp(this.pos.y, this.groundY(this.pos.x, this.pos.z, this.pos.y + 1.5), 14, dt);
 
     // Clip weights.
     const W = {};
@@ -245,7 +247,7 @@ export class Npc {
     c.pose.draw = damp(c.pose.draw, this.drawn, 7, dt);
     c.pose.knees = damp(c.pose.knees, this.knees, 3.5, dt);
     c.pose.sit = damp(c.pose.sit, this.clip === 'sit' && !c.actions.sit && speed < 0.2 ? 1 : 0, 4, dt);
-    if (this.behave !== 'ride') { this.root.position.copy(this.pos); if (this.hung) this.root.position.y += this.hung; this.root.rotation.set(0, this.yaw, 0); if (this.seat && this.off) this.root.position.add(this.off); }
+    if (this.behave !== 'ride' || this.borne) { this.root.position.copy(this.pos); if (this.hung) this.root.position.y += this.hung; this.root.rotation.set(0, this.yaw, 0); if (this.seat && this.off) this.root.position.add(this.off); }
     let sink = 0;
     const lies = this.lies ?? 16;
     if (this.behave === 'down' && this.down > lies) {

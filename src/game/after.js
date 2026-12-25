@@ -472,26 +472,13 @@ const herbsChapter = {
 };
 
 // ------------------------------------------------------------ home
-const LAST = [{ title: 'Rāvaṇa’s last guard', men: 9, most: 5, at: 3, hp: 3, skill: 0.35 }];
-const lastDay = [
-  N('Kumbhakarṇa was dead, and Indrajit, and all the great captains. On the last day Rāvaṇa came out himself.'),
-  say('Rāvaṇa')('Ten times I have cut the string of my own life to please the gods. I will not beg it now from a man who walks about in bark.', 'proud fist'),
-  R('Nobody asked you to beg. You were only asked to give back what was not yours.', 'stern open'),
-  say('Rāvaṇa')('It is too late for that.', 'angry shake'),
-  R('Yes. I am sorry for it.', 'sad nod'),
-];
-const tellSita = [
-  H('Mother, it is finished. Rāvaṇa is dead. Rāma is well, and Lakṣmaṇa, and he has sent me first, so that you should not wait a moment longer than you must.', 'joy namaste'),
-  N('Sītā opened Her mouth, and could not speak.'),
-  H('Will you say nothing to me?', 'plead open'),
-  ['Sītā', 'I was looking for something to give you, Hanumān. There is no gold or jewel, and no kingdom in the three worlds, that is worth what you have just said.', 'joy heart'],
-  { choose: [
-    { text: 'I have seen you smile. I am paid.', how: 'tender heart' },
-    { text: 'These women frightened you all year. Say the word, and I will frighten them.', how: 'stern point', then: [['Sītā', 'No. They did as their king told them. Let there be somebody in Laṅkā today who is not afraid.', 'tender shake']] },
-  ] },
-  ['Sītā', 'I should like to see my husband now.', 'tender open'],
-  N('So She was brought out of the garden, and what had been parted for a year was whole again. The gods filled the sky to look at it, and Vibhīṣaṇa was made king of Laṅkā.'),
+const going = [
   R('Fourteen years end tomorrow. If I am one day late, my brother Bharata has sworn to walk into the fire. Hanumān, go ahead of us. Tell him we are coming home.', 'plead open'),
+  { choose: [
+    { text: 'I shall be there before you have finished packing.', how: 'joy fist' },
+    { text: 'And if he should not want to give the kingdom back?', how: 'think open', then: [R('Then let him keep it, and welcome. But look at his face when you tell him; and then come and tell me what you saw.', 'tender open')] },
+  ] },
+  B('There is a chariot of my brother’s that flies wherever one thinks of. Rāma, Sītā and Lakṣmaṇa shall ride in it, and every one of you who wishes to see Ayodhyā.', 'warm sweep'),
 ];
 const bharata = [
   N('Outside the city Bharata sat on the ground, thin and in deerskin, before a pair of wooden sandals. Beside him a fire had been laid, and was not yet lit.'),
@@ -518,85 +505,27 @@ const crowning = [
 ];
 
 const ayodhyaChapter = {
-  id: 'ayodhya', music: 'havoc', needs: ['rama', 'lakshmana', 'sugriva', 'vibhishana', 'citizen', 'vanara'], setu: 9,
+  id: 'ayodhya', music: 'home', needs: ['rama', 'lakshmana', 'sita', 'sugriva', 'vibhishana', 'citizen', 'vanara', 'sage'], setu: 9,
   title: 'The Road Home',
   line: 'Fourteen years to the day. Every window in Ayodhyā had a lamp in it.',
   close: 'Wherever this story is told, it is said, one listener sits at the back with his palms joined and his eyes full of tears. The whole land is open to you now.',
   clock: [11, 4800],
   clearing: (g) => { const s = g.P.ayodhyaSeats[0].at; return { x: s.x + 1.7, z: s.z + 6, r: 17 }; },
   start(g) {
-    g.sizes = [1.7]; g.m.sizeTarget = 1.7;
-    g.m.canFly = false;
-    g.combat.felled = 0;
+    g.sizes = [1, 2.6]; g.m.canFly = true;
     const at = (d, e) => { const f = field(d, e); return onGround(g, f.x, f.z); };
-    g.fieldAt = at;
-    g.m.place(at(56, 5), 0);
-    g.cam.yaw = Math.PI;
-    g.princes = [['rama', 58, -2, 'Rāma'], ['lakshmana', 63, 1, 'Lakṣmaṇa']].map(([k, d, e, name]) => g.cast.add(k, { at: at(d, e), yaw: 0, name }));
-    g.king = g.cast.add('ravana', { at: at(20, 0), yaw: Math.PI, name: 'Rāvaṇa', scale: 1.5 });
+    g.m.place(at(56, 3), Math.PI * 0.75);
+    g.cam.yaw = Math.PI * 1.75;
+    g.princes = [['rama', 58, -0.4, 'Rāma', 0.9], ['lakshmana', 60, -2.4, 'Lakṣmaṇa', 0.9], ['sita', 57.4, -2.6, 'Sītā', 1.1], ['vibhishana', 54.6, -0.2, 'Vibhīṣaṇa', 0.6]].map(([k, d, e, name, yaw]) => g.cast.add(k, { at: at(d, e), yaw, name }));
   },
   update(g, s) {
-    const m = g.m, [rama, lak] = g.princes, king = g.king;
+    const m = g.m;
     switch (s.i) {
       case 0:
-        if (s.enter()) {
-          g.goal('The last day', '');
-          if (g.checkpoint) { s.go(1); break; }
-          g.talk(lastDay, { 'Rāvaṇa': king, 'Rāma': rama }, () => { g.checkpoint = 1; s.go(1); });
-        }
-        break;
-      case 1:
-        if (s.enter()) {
-          g.goal('Keep Rāvaṇa’s guard away from Rāma', 'Strike with <kbd>F</kbd>, dodge with <kbd>Q</kbd>.');
-          s.waves = new Waves(g, LAST, () => g.fieldAt(12 + Math.random() * 8, (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 12)));
-          g.audio.play('roar', 1, 0.7);
-        }
-        // The two archers' duel goes on over their heads.
-        s.shot = (s.shot ?? 2) - g.dt;
-        if (rama) { rama.drawn = s.shot < 1.2 ? 1 : 0; if (king) rama.yaw = Math.atan2(king.pos.x - rama.pos.x, king.pos.z - rama.pos.z); }
-        if (s.shot < 0 && king && rama) {
-          s.shot = 2.6 + Math.random() * 1.6;
-          g.deeds.shoot(rama.pos.clone().add(V(0, 1.55, 0)), king.pos.clone().add(V((Math.random() - 0.5) * 2, 2.4, 0)), { speed: 70, then: (d, p) => { g.fx.burst('spark', p, 18, 8, 0.4, 0.14, 1); g.audio.play('clang', 0.5, 0.8); king.char.reel.hit(d, 0.6); } });
-        }
-        if (s.waves.update(g.dt) === 'done') s.go(2);
-        break;
-      case 2: {
-        if (s.enter()) {
-          g.goal('', '');
-          m.locked = true;
-          g.say('Then Rāma set to his string the arrow that Brahmā had made, with the wind in its feathers and the sun in its head.', '', 6);
-          if (rama) { rama.drawn = 1; if (king) rama.yaw = Math.atan2(king.pos.x - rama.pos.x, king.pos.z - rama.pos.z); }
-        }
-        if (!s.sent) {
-          s.sent = true;
-          const to = (king?.pos ?? g.fieldAt(20, 0)).clone().add(V(0, 1.95, 0)), struck = (d, p) => {
-            g.flash = 0.35; g.cam.shake = 1; g.audio.play('strike', 1, 0.6); g.audio.play('cry', 0.9, 0.6);
-            if (king) { king.hp = 0; king.lies = 1e9; g.combat.blood.spray(p, d, 0.9, 1.4); king.char.wound(p, d, 0.16); king.fling(d.clone().multiplyScalar(5).setY(2), p); }
-            s.hit = s.t;
-          };
-          if (rama) bowshot(g, rama, to, struck, () => {}, { holy: true, big: 2, tall: 1.5 }); else struck(V(0, 0, 1), to);
-        }
-        if (s.hit && !g.film.on && king) { const b = king.char.ragdoll?.pt.chest.p ?? king.pos; m.locked = true; g.cam.cinematic = { pos: king.pos.clone().add(V(5.5, 2.2, -6)), look: b.clone(), rate: 2, fov: 42 }; }
-        if (s.hit && s.t > s.hit + 5 && !g.film.on) {
-          g.cam.cinematic = null; m.locked = false; if (rama) rama.drawn = 0;
-          g.checkpoint = 3; s.go(3);
-        }
-        break;
-      }
-      case 3:
-        if (s.enter()) {
-          g.audio.music('sita');
-          g.sizes = [1]; m.sizeTarget = 1; m.canFly = true;
-          g.sita = g.cast.add('sita', { at: g.P.sita, yaw: g.P.sitaYaw, clip: 'sit', name: 'Sītā' });
-          g.goal('Tell Sītā', 'Over the wall, to the grove. You may fly.', g.P.sita, 'Sītā');
-          g.hud.setStrip('The bow fell from Rāvaṇa’s hand. For a moment there was no sound at all, and then it began to rain flowers.');
-        }
-        if (Math.random() < g.dt * 40 && s.t < 14) { const c = g.camera.position; g.fx.spawn('petal', c.x + (Math.random() - 0.5) * 30, c.y + 9, c.z + (Math.random() - 0.5) * 30, 0, -2, 0, 7, 0.3); }
-        if (!s.talked && m.mode === 'ground' && m.pos.distanceTo(g.P.sita) < 5.5) {
-          s.talked = true;
-          if (rama && g.sita) rama.place(g.P.sita.clone().add(V(-3.2, 0, 1.4)), 1.4);
-          g.talk(tellSita, { 'Sītā': g.sita, 'Rāma': rama }, () => { g.checkpoint = 4; s.go(4); });
-        }
+        if (s.enter()) g.goal('Rāma has an errand for you', '');
+        if (s.talked || m.mode !== 'ground' || s.t < 0.8) break;
+        s.talked = true;
+        g.talk(going, { 'Rāma': g.princes[0], 'Vibhīṣaṇa': g.princes[3] }, () => { g.checkpoint = 4; s.go(4); });
         break;
       case 4:
         if (s.enter()) {
@@ -642,14 +571,7 @@ const ayodhyaChapter = {
     }
   },
   checkpoint(g, n) {
-    if (n === 1) {
-      for (const x of [...g.cast.list]) if (x.kind === 'guard') g.cast.remove(x);
-      g.combat.felled = 0;
-      g.m.place(g.fieldAt(52, 4), 0);
-      return 1;
-    }
-    if (n === 3) { if (g.sita && g.cast.list.includes(g.sita)) g.cast.remove(g.sita); g.m.place(g.fieldAt(50, 3), 0); return 3; }
-    if (n === 4) { for (const x of [g.brother]) if (x && g.cast.list.includes(x)) g.cast.remove(x); g.m.place(g.P.sita.clone().add(V(4, 1, 4)), Math.PI); return 4; }
+    if (n === 4) { for (const x of [g.brother]) if (x && g.cast.list.includes(x)) g.cast.remove(x); const f = field(56, 3); g.m.place(onGround(g, f.x, f.z), 0); return 4; }
     if (n >= 5) return 5;
     return false;
   },

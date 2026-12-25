@@ -122,7 +122,7 @@ export class Combat {
     return best;
   }
 
-  mayHit(n) { return (n.kind === 'guard' || n.kind === 'rakshasi') && n.hp > 0 && !n.peace && n.behave !== 'flung' && n.behave !== 'down' && n.behave !== 'ride'; }
+  mayHit(n) { return (n.kind === 'guard' || n.kind === 'rakshasi' || n.foeman) && n.hp > 0 && !n.peace && n.behave !== 'flung' && n.behave !== 'down' && n.behave !== 'ride'; }
 
   update(dt) {
     const g = this.g, m = g.m;
@@ -356,6 +356,7 @@ export class Combat {
 
   /** One fighter's turn. steer(target, speed) walks him there. Returns his gait. */
   think(n, dt, ctx, steer) {
+    if (n.pilot && !(this.mind(n).state === 'stagger' && (this.mind(n).t -= dt) > 0)) return n.pilot(dt, ctx, steer) ?? 0;
     const g = this.g, m = g.m, f = this.mind(n), P = ctx.player;
     const dx = P.x - n.pos.x, dz = P.z - n.pos.z, d = Math.hypot(dx, dz), want = Math.atan2(dx, dz);
     const reach = 1.55 * n.scale + 0.35 * m.size, ring = reach + 1.5 * Math.max(1, n.scale * 0.8);

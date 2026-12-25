@@ -333,7 +333,7 @@ export class Motor {
     const sprint = I.held.sprint;
     const walk = I.held.walk;
     const sz = Math.sqrt(this.size);
-    let top = (walk ? 2.6 : sprint ? 19 : 8.5) * sz;
+    let top = (walk ? 2.6 : sprint ? (this.mortal ? 9.5 : 19) : this.mortal ? 5.6 : 8.5) * sz * (this.steady ?? 1);
     // Steep ground is climbed, not sprinted: heading uphill on a slope near
     // the walkable limit slows him down.
     const gn = this.groundNormal, gh = Math.hypot(gn.x, gn.z);
@@ -392,10 +392,11 @@ export class Motor {
     this.vel.y = (n.y > 0.3 ? -(n.x * hv.x + n.z * hv.z) / n.y : 0) - 1;
 
     // The leap of the son of the wind: hold jump while standing to charge.
-    if (I.held.jump && hv.length() < 3 && this.age > 0.05) {
+    if (I.held.jump && hv.length() < 3 && this.age > 0.05 && !this.mortal) {
       this.charge = Math.min(1, this.charge + dt / 0.9);
     }
-    const jumpNow = (I.released.jump && this.charge > 0.25) || (this.jumpBuffer > 0 && hv.length() >= 3) || (I.released.jump && this.charge <= 0.25 && this.charge > 0);
+    if (this.mortal && this.jumpBuffer > 0) this.charge = 0.01;
+    const jumpNow = (this.mortal && this.jumpBuffer > 0) || (I.released.jump && this.charge > 0.25) || (this.jumpBuffer > 0 && hv.length() >= 3) || (I.released.jump && this.charge <= 0.25 && this.charge > 0);
     if (jumpNow) {
       const c = this.charge;
       const run = hv.length() > 10;
@@ -419,6 +420,7 @@ export class Motor {
       } else {
         this.emit('jump');
       }
+      if (this.mortal) vy = run ? 9.5 : 8.2;
       this.vel.y = vy * (1 - 0.4 * smoothstep(0.1, 0.7, this.wade));
       if (this.wade > 0.1) this.emit('splash', 0.2);
       // A running jump (made on the press) is cut short by letting go early;

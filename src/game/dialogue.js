@@ -102,8 +102,8 @@ export class Dialogue {
         this.choices = opts;
         this.pick = 0;
         this.line = null;
-        this.hud.dialogueChoices(opts.map((c) => c.text), 0);
-        this.frame('Hanumān');
+        this.hud.dialogueChoices(opts.map((c) => c.text), 0, opts[0]?.who ?? this.g.self);
+        this.frame(this.g.self);
         g.audio?.play('bell', 0.18, 2);
         return;
       }
@@ -112,7 +112,7 @@ export class Dialogue {
   }
 
   say(who, text, clip, how) {
-    if (this.overheard && !this.npcs[who]) { this.line = { who, text, clip }; this.shown = 0; this.choices = null; this.hud.dialogueLine(who, '', false); return; }
+    if (this.overheard && !this.npcs[who]) { this.line = { who, text, clip }; this.shown = 0; this.choices = null; this.hud.dialogueLine(who, '', false); this.spoken = this.voice(who, text); if (!this.g.cam.cinematic) this.frame(who); return; }
     this.line = { who, text, clip };
     this.shown = 0;
     this.choices = null;
@@ -127,7 +127,7 @@ export class Dialogue {
     }
     // The speaker acts it; the others take it in.
     const hero = this.g.hero.char, all = Object.values(this.npcs).filter(Boolean);
-    const teller = n ?? (who === 'Hanumān' ? { char: hero } : null);
+    const teller = n ?? (who === this.g.self ? { char: hero } : null);
     if (teller) teller.char?.act.speak(text, how, this.spoken);
     const mood = teller?.char?.act.mood;
     for (const c of [hero, ...all.map((f) => f.char)]) if (c && c !== teller?.char) c.act.listen(mood);
@@ -139,7 +139,7 @@ export class Dialogue {
   voice(who, text) {
     const V = this.g.audio?.voice, child = this.g.hero.worn === 'child';
     if (!V) return null;
-    const soon = [], look = (list, i, n) => { for (const e of list.slice(i, i + n)) { if (Array.isArray(e)) soon.push([e[0], e[1]]); else if (e.text) soon.push([e.who ?? '', e.text]); else if (e.choose) for (const c of e.choose) soon.push(['Hanumān', c.text]); } };
+    const soon = [], look = (list, i, n) => { for (const e of list.slice(i, i + n)) { if (Array.isArray(e)) soon.push([e[0], e[1]]); else if (e.text) soon.push([e.who ?? '', e.text]); else if (e.choose) for (const c of e.choose) soon.push([c.who ?? this.g.self, c.text]); } };
     const top = this.stack?.[this.stack.length - 1];
     const h = V.say(who, text, child);
     if (top) { look(top.list, top.i, 2); V.ahead(soon.slice(0, 6), child); }
@@ -153,7 +153,7 @@ export class Dialogue {
     if (c.set) { Object.assign(this.g.flags, c.set); this.g.saveFlags?.(); }
     this.g.audio?.play('bell', 0.25, 1.6);
     // The chosen words are Hanumān's own line, then their consequences.
-    this.stack.push({ list: [...(c.say === false ? [] : [['Hanumān', c.text, c.how]]), ...(c.then || [])], i: 0 });
+    this.stack.push({ list: [...(c.say === false ? [] : [[c.who ?? this.g.self, c.text, c.how]]), ...(c.then || [])], i: 0 });
     this.advance();
   }
 
@@ -208,7 +208,7 @@ export class Dialogue {
       return;
     }
     const hero = g.m.pos;
-    const other = who && who !== 'Hanumān' && this.npcs[who] ? this.npcs[who] : npc;
+    const other = who && who !== this.g.self && this.npcs[who] ? this.npcs[who] : npc;
     const a = other.pos;
     // Eyes go to whoever speaks; the speaker's go to Hanumān, or to her listener.
     g.talkingTo = this.overheard ? null : other;
@@ -230,12 +230,12 @@ export class Dialogue {
       g.cam.cinematic = {
         pos: sp.pos.clone().addScaledVector(toward, 4.2 * sc).addScaledVector(across, 1.6 * sc).add(new THREE.Vector3(0, 1.9 * sc, 0)),
         look: sp.pos.clone().add(new THREE.Vector3(0, 1.45 * sc, 0)),
-        rate: 2.5, fov: 36, push: 0.06, blur: 0.9,
+        rate: 2.5, fov: 36, push: 0.06, blur: 0.9, cut: !!g.absent,
       };
       return;
     }
     const him = { head: headOf(g.hero.char, hero, g.m.size), size: g.m.size }, them = { head: headOf(other.char, a, other.scale ?? 1), size: other.scale ?? 1 };
-    const his = !who || who === 'Hanumān' || !this.npcs[who];
+    const his = !who || who === this.g.self || !this.npcs[who];
     const text = this.line?.text ?? '';
     // The camera stays on one side of the two (the mace rides on his right).
     g.cam.cinematic = shoot(g, his ? him : them, his ? them : him, { n: this.shots++, how: who ? this.how ?? '' : 'teller', long: text.length > 90, side: his ? 1 : -1 });
@@ -271,7 +271,7 @@ export class Dialogue {
       const y = I.move.y;
       if (Math.abs(y) > 0.6 && Math.abs(this.stickY) <= 0.6) {
         this.pick = (this.pick + (y > 0 ? -1 : 1) + this.choices.length) % this.choices.length;
-        this.hud.dialogueChoices(this.choices.map((c) => c.text), this.pick);
+        this.hud.dialogueChoices(this.choices.map((c) => c.text), this.pick, this.choices[0]?.who ?? this.g.self);
       }
       this.stickY = y;
       for (let k = 0; k < 4; k++) if (I.pressed['c' + (k + 1)]) { this.choose(k); return; }

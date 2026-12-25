@@ -7,9 +7,10 @@ import * as THREE from 'three';
 import { Kit } from './kit.js';
 import { assets } from './assets.js';
 import { solidOf } from './solid.js';
+import { painted } from '../render/paint.js';
 import { heightAt } from './terrain.js';
 import { mansion, torana, gopura, goldenWall, groveTemple, chhatri, PAL, seeded } from './architecture.js';
-import { RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, SETU, OSHADHI } from './layout.js';
+import { RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, SETU, OSHADHI, SIDDHASHRAMA, MITHILA, CHITRAKUTA, PANCHAVATI, VALMIKI, CAVE, LEVELS } from './layout.js';
 import { rng, lerp } from '../core/math.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -20,6 +21,24 @@ const THATCH = new THREE.Color('#c9a765'), BRICK = new THREE.Color('#b4694a');
 function lit(k, lamps) {
   const at = k.world(0, 5, 0);
   return { at, half: new THREE.Vector3(36, 11, 36), glows: lamps.map(([x, y, z], i) => { const p = k.world(x, y, z); return { x: p.x, y: p.y, z: p.z, power: 19, ph: i * 5.7 }; }) };
+}
+
+/** The hill with the cave in it, of the same rock as the mountains. */
+function caveRock(k) {
+  const src = assets.parts.get('cave'), g = new THREE.BufferGeometry(), n = src.attributes.position.count, p = k.world(0, 0, 0);
+  g.setAttribute('position', src.attributes.position); g.setAttribute('normal', src.attributes.normal); g.setIndex(src.index);
+  const col = new Uint8Array(n * 4), land = new Uint8Array(n * 4), N = src.attributes.normal, Q = src.attributes.position;
+  const grass = seeded(77);
+  for (let i = 0; i < n; i++) {
+    // Turf has crept up over the back of it; within it is bare.
+    const out = Q.getY(i) > 7 && N.getY(i) > 0.55 ? 1 : 0, r = out ? 0.12 + 0.3 * grass() : 1;
+    col.set([170, 165, 158, 0], i * 4); land.set([r * 255, 0, 0, 255], i * 4);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 4, true)); g.setAttribute('land', new THREE.BufferAttribute(land, 4, true));
+  const m = new THREE.Mesh(g, painted({ vertexColors: true, roughness: 0.95, shadowSide: THREE.DoubleSide }, { surface: 'ground' }));
+  m.position.copy(p); m.castShadow = m.receiveShadow = true; m.userData.region = 'far';
+  k.collider.addMesh(solidOf('cave', src), p.x, p.y, p.z, 1, 1, 1, 0, 'rock');
+  return m;
 }
 
 /** Everything but the bridge; returns the named places. */
@@ -126,6 +145,52 @@ export function buildRealms(k) {
     for (let i = 0; i < 200; i++) { const a = (i / 200) * Math.PI * 2; k.push(A.x + Math.cos(a) * (Rw - 2.2), y + 16.15, A.z + Math.sin(a) * (Rw - 2.2)); k.lamp(0, 0, 0, 0.16); k.pop(); }
     for (let i = 0; i < 120; i++) { const a = (i / 120) * Math.PI * 2, r = 34; k.push(A.x + Math.cos(a) * r, y + 0.12, A.z + Math.sin(a) * r); k.lamp(0, 0, 0, 0.13); k.pop(); }
   }
+  // ---- The hermitages of the first and last books: leaf huts round a fire ----
+  const huts = (P, list, fire = null) => {
+    for (const [dx, dz, yaw, s = 1] of list) { k.site(P.x, P.z); k.push(P.x + dx, P.y + 0.02, P.z + dz, yaw, s); k.part('hut', 0, 0, 0, 1, 1, 1, { tint: THATCH }); k.pop(); }
+    if (fire) { k.push(P.x + fire[1], P.y, P.z + fire[2]); k.part(fire[0], 0, 0, 0, 1, 1, 1, { tint: BRICK }); k.pop(); }
+    return V(P.x, P.y, P.z);
+  };
+  at.siddhashrama = huts(SIDDHASHRAMA, [[-20, -8, 1.2], [-17, 9, 1.9], [-4, -22, 0.2], [14, -19, -0.6], [22, -4, -1.4]], ['altar', 0, 0]);
+  at.chitrakuta = huts(CHITRAKUTA, [[0, -8, 0, 1.15]], ['hearth', 3.4, -1.5]);
+  at.panchavati = huts(PANCHAVATI, [[0, -9, 0, 1.2]], ['hearth', 4.2, -2]);
+  at.valmiki = huts(VALMIKI, [[-15, -9, 0.9], [2, -18, 0], [16, -10, -0.9], [-19, 6, 1.6]], ['hearth', 0, 0]);
+
+  // ---- Mithilā: the hall of king Janaka, its court, and a ring of white houses ----
+  {
+    const M = MITHILA, y = M.y;
+    groveTemple(k, M.x, y, M.z - 26, 0, { hall: true });
+    for (let i = 0; i < 12; i++) {
+      const a = Math.PI / 2 + ((i + 0.5) / 12) * Math.PI * 2, x = M.x + Math.cos(a) * 74, z = M.z + Math.sin(a) * 74, rnd = seeded(8300 + i);
+      if (i === 0 || i === 11) continue;
+      mansion(k, { x, z, y, yaw: -a - Math.PI / 2, w: 20, d: 15, storeys: 2 + (i * 5) % 3, rnd, gold: i % 5 === 2, pale: true, name: 'house', district: 'mithila' });
+    }
+    torana(k, M.x, y, M.z + 62, 0, 15); torana(k, M.x, y, M.z + 30, 0, 15);
+    for (const s of [-1, 1]) for (const z of [70, 46, 14]) lamp(M.x + s * 9, y, M.z + z);
+    k.site(M.x, M.z - 26);
+    k.push(M.x, y + 3, M.z - 26);
+    k.part('throne', 0, 0, -6.6, 0.62);
+    for (const s of [-1, 1]) { k.part('jar', s * 5, 0, -8, 0.9); k.lamp(s * 6, 6, -6, 0.3); }
+    at.halls.push(lit(k, [[-5.6, 5.2, -5], [5.6, 5.2, -5], [-9, 5.2, 6], [9, 5.2, 6], [0, 5.8, 0]]));
+    at.mithilaSeat = { at: k.world(0, 1.04, -6.55), yaw: 0, floor: y + 3 };
+    k.pop();
+    at.mithila = V(M.x, y, M.z); at.mithilaHall = V(M.x, y + 3, M.z - 26);
+  }
+
+  // ---- Svayaṃprabhā's cave: a dark passage, then a garden of gold ----
+  {
+    const C = CAVE, y = C.y;
+    k.site(C.x, C.z);
+    k.push(C.x, y - 0.35, C.z);
+    at.caveRock = caveRock(k);
+    k.pop();
+    k.push(C.x, y, C.z - 9);
+    for (let i = 0; i < 7; i++) { const a = 0.5 + i * 0.9, r = 11.2; k.part('lamppost', Math.cos(a) * r, 0, Math.sin(a) * r * 0.86, 0.72, 0.72, 0.72); k.lamp(Math.cos(a) * r, 2.4, Math.sin(a) * r * 0.86, 0.22); }
+    for (const [x, z, s] of [[-7, -5, 1.4], [6.5, -6, 1.7], [8, 3.4, 1.2], [-8.4, 3, 1.1]]) k.part('jar', x, 0, z, s);
+    at.halls.push({ dark: true, at: k.world(0, 6, 9), half: V(20, 9, 23), glows: [...[0, 1, 2, 3, 4, 5, 6].map((i) => { const a = 0.5 + i * 0.9, p = k.world(Math.cos(a) * 11.2, 2.4, Math.sin(a) * 9.6); return { x: p.x, y: p.y, z: p.z, power: 15, ph: i * 4.1 }; }), (() => { const p = k.world(0, 5.2, 0); return { x: p.x, y: p.y, z: p.z, power: 34, ph: 2 }; })()] });
+    k.pop();
+    at.cave = V(C.x, y, C.z); at.caveMouth = V(C.x, y, C.z + 27);
+  }
   at.oshadhi = V(OSHADHI.x, ground(OSHADHI.x, OSHADHI.z), OSHADHI.z);
   k.region = '';
   return at;
@@ -133,6 +198,7 @@ export function buildRealms(k) {
 
 /** Where the mainland's woods must not grow. */
 export function cleared(x, z) {
+  for (const p of LEVELS) if (Math.hypot(x - p.x, z - p.z) < p.r + 4) return true;
   if (z > -3700 && x < 1400) return false;
   const d = (p, r) => Math.hypot(x - p.x, z - p.z) < r;
   return d(KISHKINDHA, KISHKINDHA.r + 6) || d(AYODHYA, AYODHYA.r + 14) || d(RISHYAMUKA, 15) || d(OSHADHI, 30) || Math.hypot(x - (PAMPA.x - 159), z - (PAMPA.z + 75)) < 20;

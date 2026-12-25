@@ -187,7 +187,7 @@ export function dismount(g, done, { size = 1, at = null } = {}) {
  * An arrow, from the eye of the archer to the mark. then(dir, at) as it strikes.
  * holy: the arrow burns on the string, and time itself waits for it.
  */
-export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, say = null, tall = 1 } = {}) {
+export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, say = null, tall = 1, chase = null, brisk = false } = {}) {
   const T = to.clone(), aim = () => Math.atan2(T.x - archer.pos.x, T.z - archer.pos.z);
   let a = null, hit = null;
   const dir = V(0, 0, 0), side = V(0, 0, 0), s = archer.scale;
@@ -198,18 +198,18 @@ export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, sa
   const loose = () => {
     if (a) return;
     const from = at(0.7, 0, 1.48), far = from.distanceTo(T);
-    a = g.deeds.shoot(from, T, { speed: far / clamp(far / 26, 0.9, 1.7), big, glow: holy, then: (d, p) => { hit = p.clone(); then(d, p); } });
+    a = g.deeds.shoot(from, T, { speed: far / clamp(far / 26, 0.9, 1.7), big, glow: holy, chase, then: (d, p) => { hit = p.clone(); then(d, p); } });
     g.audio.play('whip', 0.8, 0.8);
   };
   const shots = [
     { // His eyes, as the string comes back to his ear.
-      t: holy ? 3.4 : 2.1, say,
-      start: () => { set(); archer.drawn = 0; },
-      each: (_, k, dt) => { set(); archer.drawn = k > 0.12 ? 1 : 0; if (holy && Math.random() < dt * 50 * k) glow(2); },
+      t: brisk ? 1.5 : holy ? 3.4 : 2.1, say,
+      start: () => { set(); archer.drawn = brisk ? 1 : 0; },
+      each: (_, k, dt) => { set(); archer.drawn = brisk || k > 0.12 ? 1 : 0; if (holy && Math.random() < dt * 50 * k) glow(2); },
       cam: (k) => { const h = headAt(archer); return { pos: at(mix(1.5, 1.2, k), mix(0.95, 0.75, k), 1.52), look: h.addScaledVector(dir, 0.16 * s), fov: mix(38, 31, ease(k)), blur: 0.7 }; },
     },
     { // Along the shaft.
-      t: holy ? 1.5 : 0.9,
+      t: brisk ? 0.6 : holy ? 1.5 : 0.9,
       each: (_, k, dt) => { archer.drawn = 1; if (holy && Math.random() < dt * 90) glow(3); if (k > 0.8) loose(); },
       cam: (k) => ({ pos: at(mix(-1.0, -0.8, k), -0.42, 1.74), look: at(3, 0, 1.55).lerp(T, 0.25), fov: 38 }),
       end: loose,
@@ -220,7 +220,7 @@ export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, sa
       cam: (k) => { const p = a?.o.position ?? T, w = a ? a.v.clone().normalize() : dir; return { pos: p.clone().addScaledVector(w, -1.25 - 0.7 * k).addScaledVector(side, 0.62 - 0.2 * k).add(V(0, 0.3, 0)), look: p.clone().addScaledVector(w, 1.6), fov: 56, solid: false }; },
     },
     { // Home.
-      t: holy ? 1.9 : 1.3,
+      t: brisk ? 1.2 : holy ? 1.9 : 1.3,
       start: () => { g.might.hold(holy ? 1.5 : 0.9, 0.2); },
       each: (_, k) => { archer.drawn = 0; },
       cam: (k) => { const b = hit ?? T; return { pos: b.clone().addScaledVector(dir, 0.6 - k * 0.8).addScaledVector(side, 3.6 * tall).add(V(0, 0.2 * tall, 0)), look: b.clone().addScaledVector(dir, 0.3 + 0.6 * k).add(V(0, -0.5 * k, 0)), fov: 44 }; },

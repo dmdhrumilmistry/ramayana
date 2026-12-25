@@ -268,3 +268,19 @@ body:has(.bigmap.show, .done.show) .tbtn { visibility: hidden; }
 
 .skip { position: absolute; right: 26px; bottom: 14px; font-size: 14px; letter-spacing: 0.08em; color: #fff2dc; opacity: 0; transition: opacity 0.5s; pointer-events: none; }
 .skip.on { opacity: 0.6; transition-delay: 0.8s; }
+
+.reticle { position: absolute; left: 50%; top: 50%; width: 0; height: 0; display: none; pointer-events: none; }
+.reticle.on { display: block; }
+.reticle i { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; box-sizing: border-box; border: 2px solid #fff4dc; border-radius: 50%; box-shadow: 0 0 5px rgba(0,0,0,0.5); }
+.reticle b { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: #fff4dc; box-shadow: 0 0 4px #000; }
+.reticle.hot i { border-color: #ff5a3a; } .reticle.hot b { background: #ff5a3a; }
+.reticle.full i { border-width: 3px; border-color: #ffd25a; }
+.archer .tbtn.swing, .archer .tbtn.size { display: none; }
+
+.gauge { position: absolute; left: 50%; bottom: 24%; width: min(360px, 74vw); transform: translateX(-50%); display: none; text-align: center; }
+.gauge.on { display: block; }
+.gauge p { margin: 0 0 8px; color: #fff4dc; text-shadow: 0 1px 4px #000; font-size: 17px; }
+.gauge div { position: relative; height: 12px; border-radius: 7px; background: rgba(20, 12, 6, 0.72); border: 1px solid rgba(255, 226, 170, 0.6); }
+.gauge b { position: absolute; top: 0; bottom: 0; background: linear-gradient(#ffe08a, #d99a2c); border-radius: 5px; }
+.gauge i { position: absolute; top: -6px; width: 4px; height: 24px; margin-left: -2px; background: #fff; border-radius: 2px; box-shadow: 0 0 6px #000; }
+.gauge.good i { background: #7dff9a; }

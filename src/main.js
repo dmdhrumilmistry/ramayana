@@ -31,6 +31,7 @@ import { Cast } from './game/npcs.js';
 import { Combat, BLOWS, spinOf } from './game/combat.js';
 import { Might } from './game/might.js';
 import { Scenes } from './game/scenes.js';
+import { Archery } from './game/archery.js';
 import { Trail } from './fx/trail.js';
 import { gauge } from './player/shape.js';
 import { Blood } from './fx/blood.js';
@@ -92,14 +93,20 @@ let Qs = QUALITY[qualityName];
 if (device) console.info('graphics: auto →', qualityName, device);
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
-// How far the story has been opened, as a place in CHAPTERS. The game once had
-// eight chapters and counted from Mahendra: those saves are read as they were.
-const unlocked = () => {
-  const v = localStorage.getItem('sundara.open');
-  if (v != null) return Number(v);
-  const old = Number(localStorage.getItem('sundara.unlocked') || 0);
-  return old > 0 ? old + OPEN : 0;
+// How far the story has been opened: kept as a chapter's name, since chapters
+// have been added between the others. Older saves counted along older lists.
+const WAS = ['sun', 'pampa', 'crown', 'mahendra', 'leap', 'island', 'night', 'sita', 'havoc', 'fire', 'home', 'bridge', 'gate', 'herbs', 'ayodhya'];
+const reached = () => {
+  const id = localStorage.getItem('sundara.reach');
+  if (id && indexOf(id) >= 0) return indexOf(id);
+  const v = localStorage.getItem('sundara.open'), old = Number(localStorage.getItem('sundara.unlocked') || 0);
+  const at = v != null ? Number(v) : old > 0 ? old + 3 : -1;
+  if (!(at >= 0)) return -1;
+  // All of it finished, as it then was: on to what has been added after.
+  if (localStorage.getItem('sundara.done') === '1' && localStorage.getItem('sundara.reach') == null) return Math.min(indexOf('ayodhya') + 1, CHAPTERS.length - 1);
+  return indexOf(WAS[Math.min(at, WAS.length - 1)]);
 };
+const unlocked = () => Math.max(0, reached());
 const mayPlay = (i) => i >= 0 && i < CHAPTERS.length && i <= Math.max(unlocked(), OPEN);
 const mayRoam = () => unlocked() > 0; // once any chapter has been finished
 
@@ -278,6 +285,7 @@ async function boot() {
   if (coarse) g.combat.blood.share = 0.5;
   g.might = new Might(g);
   g.film = new Scenes(g);
+  g.bow = new Archery(g);
   g.trail = new Trail(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
   g.sweep = localStorage.getItem('sundara.sweep') !== '0'; // motion blur
   await beastsReady;
@@ -335,7 +343,7 @@ async function boot() {
   g.finished = () => localStorage.getItem('sundara.done') === '1';
   g.unlocked = unlocked;
   g.unlock = (i) => {
-    if (i > unlocked() || localStorage.getItem('sundara.open') == null) localStorage.setItem('sundara.open', String(Math.max(i, unlocked())));
+    localStorage.setItem('sundara.reach', CHAPTERS[Math.max(i, unlocked())].id);
     localStorage.setItem('sundara.last', CHAPTERS[g.story.index]?.id ?? '');
   };
   g.fail = (msg) => {
@@ -596,8 +604,9 @@ function tick(dt) {
   dt *= g.might.pace(real);
   if (g.combat.slow > 0) { g.combat.slow -= dt; dt *= 0.07; }
   g.dt = dt;
-  I.fighting = g.fighting = !g.dialogue.active && (m.mode === 'ground' || m.mode === 'air') && g.combat.foes().some((n) => n.pos.distanceTo(m.pos) < 26 * m.size);
-  cam.battle = g.fighting && g.combat.foes().length > 2;
+  g.fighting = !g.dialogue.active && (m.mode === 'ground' || m.mode === 'air') && g.combat.foes().some((n) => n.pos.distanceTo(m.pos) < 26 * m.size);
+  I.fighting = g.fighting || g.bow.on; // the right button strikes
+  cam.battle = g.fighting && !g.bow.on && g.combat.foes().length > 2;
   hud.setPrompt('');
   // Size, face, restart.
   if (I.pressed.size) {
@@ -635,12 +644,15 @@ function tick(dt) {
     }
   }
 
+  const tapped = I.pressed.act;
+  g.bow.update(dt, I);
   // Physics at a fixed 60 Hz.
   acc += dt;
   g.ev = {};
   g.setEv = null;
   g.ringPassed = false;
   g.pressed = { ...I.pressed };
+  if (g.bow.on) g.pressed.act = tapped;
   const intent = { move: I.move, camYaw: cam.yaw, camPitch: cam.pitch, held: I.held, pressed: I.pressed, released: I.released };
   let first = true;
   if (I.pressed.act || I.pressed.heavy || !m.blow) g.combat.aim(I.move, cam.yaw);
@@ -713,6 +725,7 @@ function tick(dt) {
     }
   }
   wake(dt);
+  g.bow.turn();
   g.combat.update(dt);
   if (m.made) { g.might.began(m.made); m.made = null; }
   g.might.update(dt, real);
@@ -1036,7 +1049,7 @@ function render(dt) {
   g.clouds.update(camera.position);
   U.uPlayer.value.copy(fpos);
   // Squeezed right up to him, the lens looks past him, not into him.
-  if (g.hero?.char) { const near = playing && !g.cam.cinematic && g.cam.gap < 0.9 * g.m.size; g.hero.char.root.visible = !near; g.hero.tail.mesh.visible = !near && !g.hero.tailless; }
+  if (g.hero?.char) { const near = playing && !g.cam.cinematic && g.cam.gap < 0.9 * g.m.size; g.hero.char.root.visible = !near && !g.absent; g.hero.tail.mesh.visible = !near && !g.hero.tailless && !g.absent; }
   U.uSeeThrough.value = playing && !g.cam.cinematic ? 1 : 0;
   // Ocean follows the camera on its own grid.
   for (const o of scene.children) {

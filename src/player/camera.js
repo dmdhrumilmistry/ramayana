@@ -112,14 +112,17 @@ export class ChaseCam {
     this.pivot.lerp(target, lag);
 
     // Boom length: longer with speed and with size.
-    const want = (this.zoom + 2.2 * flight + 3 * rush + (flying ? 1 + 4 * (m.lift ?? 1) : 0) + (this.wide = damp(this.wide ?? 0, m.feat ? 3.2 : m.blow || this.battle ? 1 : 0, 2.5, dt))) * Math.max(0.55, Math.pow(s, 0.85));
+    // Drawing a bow: in close over the shoulder, the lens narrowed on the mark.
+    const aim = (this.aimK = damp(this.aimK ?? 0, this.aim ?? 0, 9, dt));
+    if (this.aim) this.rest = 0;
+    const want = (this.zoom + (2.3 - this.zoom) * aim + 2.2 * flight + 3 * rush + (flying ? 1 + 4 * (m.lift ?? 1) : 0) + (this.wide = damp(this.wide ?? 0, m.feat ? 3.2 : m.blow || this.battle ? 1 : 0, 2.5, dt))) * Math.max(0.55, Math.pow(s, 0.85));
     // Collision: pull in to just short of whatever is between.
     const dir = new THREE.Vector3(), side = _u.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)), room = this.fallen ? 2 : 2.4 * s;
     const boom = (aside, up) => {
       const y = this.yaw + aside, p = Math.min(this.pitch + up, Math.max(this.pitch, 1.05)), cp = Math.cos(p), sp = Math.sin(p);
       dir.set(Math.sin(y) * cp, sp, Math.cos(y) * cp);
       // Over the shoulder, a little: the boom itself leans that way.
-      dir.multiplyScalar(want).addScaledVector(side, 0.45 * Math.min(1, s)).divideScalar(want);
+      dir.multiplyScalar(want).addScaledVector(side, (0.45 + 0.27 * aim) * Math.min(1, s)).divideScalar(want);
       const long = dir.length();
       dir.divideScalar(long);
       const gap = Math.min(CLEAR, 0.3 * s + 0.12), l = Math.min(want, this.reach(dir, want * long, gap));
@@ -167,7 +170,7 @@ export class ChaseCam {
     const lateral = m.mode === 'swing' || flying ? clamp(-angleDelta(Math.atan2(v.x, v.z), this.yaw + Math.PI) * hs / 20, -1, 1) : 0;
     // In flight the horizon tips with him.
     this.roll = damp(this.roll, flying ? clamp((m.bank ?? 0) * 0.30, -0.3, 0.3) : clamp(-0.09 * flight * lateral, -0.14, 0.14), 6, dt);
-    const fov = 52 + 8 * flight + 12 * rush + 4 * (m.tension || 0) + (flying ? 6 : 0);
+    const fov = 52 + 8 * flight + 12 * rush + 4 * (m.tension || 0) + (flying ? 6 : 0) - 13 * aim;
     this.fov = damp(this.fov, fov, 6, dt);
 
     this.shake = Math.max(0, this.shake - dt * 2.5);

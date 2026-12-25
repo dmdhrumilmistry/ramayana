@@ -263,6 +263,9 @@ Object.assign(CAST, {
   surasa: { rig: 'mandodari' },
   // Hanumān as his mother knew him: his own rig, made a small child's in child.py.
   child: { rig: 'hanuman' },
+  // Lava and Kuśa in Vālmīki's hermitage; and Daśaratha or Janaka.
+  boy: { rig: 'lakshmana' },
+  king: { rig: 'sage' },
 });
 
 const names = Object.keys(CAST).filter((n) => !only.length || only.includes(n));

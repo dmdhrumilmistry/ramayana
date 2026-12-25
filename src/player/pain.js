@@ -15,7 +15,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3
 const TIME = { belly: 1.25, chest: 0.95, back: 0.9, head: 1.15, arm: 1.3, leg: 1.2 };
 
 /** A hand to a place in the world: the elbow stays out, down and to its side. */
-export function handTo(B, side, to, D, w) {
+export function handTo(B, side, to, D, w, pole = null) {
   const S = B[side + 'Arm'], E = B[side + 'ForeArm'], H = B[side + 'Hand'];
   if (!S || !E || !H || w < 0.01) return;
   _a.setFromMatrixPosition(S.matrixWorld);
@@ -24,7 +24,7 @@ export function handTo(B, side, to, D, w) {
   _d.subVectors(to, _a);
   const L = clamp(_d.length(), Math.abs(l1 - l2) + 0.01, (l1 + l2) * 0.995);
   _d.normalize();
-  _k.copy(D(side === 'Left' ? -0.8 : 0.8, -0.75, -0.25));
+  _k.copy(pole ?? D(side === 'Left' ? -0.8 : 0.8, -0.75, -0.25));
   _k.addScaledVector(_d, -_k.dot(_d)).normalize();
   const x = (l1 * l1 - l2 * l2 + L * L) / (2 * L), y = Math.sqrt(Math.max(0, l1 * l1 - x * x));
   const elbow = _k.multiplyScalar(y).addScaledVector(_d, x);

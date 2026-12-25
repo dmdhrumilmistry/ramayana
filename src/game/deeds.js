@@ -19,9 +19,12 @@ export class Deeds {
     this.riders = [];
     this.load = null;
     this.arrows = [];
+    this.stuck = [];
     this.fires = [];
     this.kneel = 0; this.palms = 0; this.strain = 0; // how far he is down on one knee, holds out his palms, bends to a load
     this.props = [];
+    this.beasts = [];
+    this.tasks = [];
     this.group = new THREE.Group();
     g.scene.add(this.group);
   }
@@ -34,6 +37,9 @@ export class Deeds {
     this.arrows.length = 0;
     this.fires.length = 0;
     this.props.length = 0;
+    this.stuck.length = 0;
+    this.tasks.length = 0;
+    for (const b of [...this.beasts]) b.gone();
     this.group.clear();
     this.unmask();
   }
@@ -130,19 +136,21 @@ export class Deeds {
   }
 
   // ------------------------------------------------------ arrows
-  shoot(from, to, { speed = 85, then = null, big = 1.6, glow = false } = {}) {
+  /** chase: where the mark is now; stick: it stays where it lands a while. */
+  shoot(from, to, { speed = 85, then = null, big = 1.6, glow = false, chase = null, stick = false } = {}) {
     const o = new THREE.Mesh(assets.parts.get('arrow'), assets.mats.sheet), v = to.clone().sub(from), L = v.length();
     o.scale.setScalar(big);
     o.position.copy(from);
     o.quaternion.setFromUnitVectors(_z, v.divideScalar(L));
     this.group.add(o);
-    this.arrows.push({ o, v: v.multiplyScalar(speed), left: L / speed, then, glow });
+    this.arrows.push({ o, v: v.multiplyScalar(speed), left: L / speed, then, glow, chase, speed, stick });
     const made = this.arrows[this.arrows.length - 1];
     this.g.audio.play('whip', 0.7, 1.7);
     return made;
   }
 
   // ------------------------------------------------------ fire, and things set down
+  arrowMesh() { const o = new THREE.Mesh(assets.parts.get('arrow'), assets.mats.sheet); o.castShadow = true; return o; }
   burn(p, size = 1) { const f = { p: p.clone(), size, t: 0 }; this.fires.push(f); return f; }
   quench(f) { const i = this.fires.indexOf(f); if (i >= 0) this.fires.splice(i, 1); }
   put(name, p, { yaw = 0, s = 1, from = 'parts', mat = null } = {}) {
@@ -155,12 +163,15 @@ export class Deeds {
 
   update(dt) {
     const g = this.g;
+    for (const b of this.beasts) b.update(dt);
+    this.tasks = this.tasks.filter((f) => !f(dt)); // each until it says it is done
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i], step = Math.min(dt, a.left);
+      if (a.chase) { const t = a.chase(); if (t) { const d = _a.subVectors(t, a.o.position), l = d.length(); if (l > 0.4) { a.left = l / a.speed; a.v.copy(d).multiplyScalar(a.speed / l); a.o.quaternion.setFromUnitVectors(_z, d.divideScalar(l)); } } }
       a.o.position.addScaledVector(a.v, step);
       a.left -= dt;
       if (a.glow) { const u = Math.random() * dt; g.fx.spawn('ember', a.o.position.x - a.v.x * u, a.o.position.y - a.v.y * u, a.o.position.z - a.v.z * u, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, 0.35, 0.05); }
-      if (a.left <= 0) { this.group.remove(a.o); this.arrows.splice(i, 1); a.then?.(a.v.clone().normalize(), a.o.position); }
+      if (a.left <= 0) { if (a.stick) { this.stuck.push(a.o); a.o.position.addScaledVector(a.v, -0.28 * a.o.scale.x / a.speed); if (this.stuck.length > 24) this.group.remove(this.stuck.shift()); } else this.group.remove(a.o); this.arrows.splice(i, 1); a.then?.(a.v.clone().normalize(), a.o.position); }
     }
     for (const f of this.fires) {
       if (f.p.distanceTo(g.camera.position) > 160) continue;

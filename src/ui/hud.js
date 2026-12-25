@@ -7,7 +7,7 @@ import '@fontsource/cormorant-garamond/400-italic.css';
 import '@fontsource/cormorant-garamond/600.css';
 import '@fontsource/yatra-one/400.css';
 import * as THREE from 'three';
-import { LANKA, GROVE, WORLD, MAHENDRA, MAINAKA, SURASA, SIMHIKA, ARISTA, TEMPLE_HILL, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, OSHADHI, SETU } from '../world/layout.js';
+import { LANKA, GROVE, WORLD, MAHENDRA, MAINAKA, SURASA, SIMHIKA, ARISTA, TEMPLE_HILL, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, OSHADHI, SETU, SIDDHASHRAMA, MITHILA, CHITRAKUTA, PANCHAVATI, VALMIKI, CAVE } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
 
 // Keyboard keys named in hints, and the touch button that does the same.
@@ -180,6 +180,21 @@ export class Hud {
   setTimer(html) { this.timer.innerHTML = html || ''; }
 
   showNotice(html) { this.notice.innerHTML = html; this.notice.classList.toggle('show', !!html); }
+
+  /** Where the arrow will go: a ring that closes as the string comes back. */
+  archer(on) { this.aimRing ??= this.layer.appendChild(h('div', 'reticle', '<i></i><b></b>')); this.aimRing.classList.toggle("on", on); this.layer.classList.toggle('archer', on); if (this.tbtn?.act) { this.tbtn.act.textContent = on ? 'Bow' : 'Mace'; this.tbtn.heavy.textContent = on ? 'Three' : 'Heavy'; } }
+  reticle(on, pull, hot, cool) { const r = this.aimRing; if (!r) return; r.style.opacity = on ? 0.45 + 0.55 * Math.max(pull, hot) : 0; r.firstChild.style.transform = `scale(${(1.7 - 0.95 * pull).toFixed(3)})`; r.classList.toggle('hot', !!hot); r.classList.toggle('full', pull > 0.92); }
+
+  /** A strength to be held just so: k along the bar, lo..hi the gold part of it; null: none. */
+  gauge(o) {
+    const e = (this.bar ??= this.layer.appendChild(h('div', 'gauge', '<p></p><div><b></b><i></i></div>')));
+    e.classList.toggle('on', !!o);
+    if (!o) return;
+    if (this.barText !== o.text) { this.barText = o.text; e.firstChild.innerHTML = o.text; }
+    const [b, i] = e.lastChild.children;
+    b.style.left = `${o.lo * 100}%`; b.style.width = `${(o.hi - o.lo) * 100}%`; i.style.left = `${Math.min(1, Math.max(0, o.k)) * 100}%`;
+    e.classList.toggle('good', o.k >= o.lo && o.k <= o.hi);
+  }
 
   /** A filmed moment can be passed over. */
   skipping(on) { this.skip ??= this.layer.appendChild(h('div', 'skip')); this.skip.innerHTML = this.touchOn ? 'Mace ▸ skip' : 'Space ▸ skip'; this.skip.classList.toggle('on', on); }
@@ -576,8 +591,8 @@ export class Hud {
     more.style.visibility = done ? 'visible' : 'hidden';
   }
 
-  dialogueChoices(list, pick) {
-    this.dlg.querySelector('.who').textContent = 'Hanumān';
+  dialogueChoices(list, pick, who) {
+    this.dlg.querySelector('.who').textContent = who ?? 'Hanumān';
     this.dlg.querySelector('.who').style.display = '';
     this.dlg.classList.remove('narration');
     this.dlg.querySelector('.say').textContent = '';
@@ -629,6 +644,7 @@ export class Hud {
       label(RISHYAMUKA.x - 330, RISHYAMUKA.z + 60, 'Ṛṣyamūka');
       label(KISHKINDHA.x, KISHKINDHA.z + 8, 'Kiṣkindhā', true);
       label(AYODHYA.x, AYODHYA.z + 8, 'Ayodhyā', true);
+      for (const [p, t] of [[SIDDHASHRAMA, 'Siddhāśrama'], [MITHILA, 'Mithilā'], [CHITRAKUTA, 'Citrakūṭa'], [PANCHAVATI, 'Pañcavaṭī'], [VALMIKI, 'Vālmīki’s hermitage'], [CAVE, 'Svayaṃprabhā’s cave']]) label(p.x, p.z + 8, t);
       label(OSHADHI.x, OSHADHI.z + 60, 'The snows');
       if (this.setu?.laid) { const [ax, ay] = P(SETU.x0, SETU.z0), [bx, by] = P(SETU.x1, SETU.z1); g.strokeStyle = '#e8d2a0'; g.lineWidth = 5; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
       label(MAINAKA.x + 260, MAINAKA.z + 8, 'Maināka');

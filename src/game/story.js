@@ -11,6 +11,8 @@ import { clamp, rng } from '../core/math.js';
 import * as S from './scripts.js';
 import { Waves } from './deeds.js';
 import { BEFORE } from './before.js';
+import { FIRST } from './princes.js';
+import { WAR } from './war.js';
 import { AFTER } from './after.js';
 import { ROAM } from './roam.js';
 import { lankaComes, lankaFalls, ashore, surasaRises, surasaOpens, mainakaRises, shadowCaught, tailLit } from './scenes.js';
@@ -774,7 +776,10 @@ const WAVES = [
   { title: 'The ministers’ sons', men: 7, most: 6, at: 4, hp: 4, skill: 0.35, name: 'Prince Akṣa', scale: 1.6, captain: 16, haste: 0.78, line: 'Last came Akṣa, Rāvaṇa’s young son, quick and without fear.' },
 ];
 
-export const CHAPTERS = [...BEFORE, ...SUNDARA, ...AFTER];
+// The whole story, in its order; the books written later slip in between.
+const every = [...BEFORE, ...FIRST, ...WAR, ...SUNDARA, ...AFTER], byId = (id) => every.find((c) => c.id === id);
+const ORDER = ['sun', 'tataka', 'bow', 'exile', 'panchavati', 'deer', 'pampa', 'crown', 'search', ...SUNDARA.map((c) => c.id), 'bridge', 'angada', 'gate', 'herbs', 'kumbha', 'indrajit', 'last', 'ayodhya', 'twins'];
+export const CHAPTERS = ORDER.map(byId).filter(Boolean);
 /** These may be played from the start, whatever has been finished. */
 export const OPEN = CHAPTERS.findIndex((c) => c.id === 'mahendra');
 export const indexOf = (id) => CHAPTERS.findIndex((c) => c.id === id);
@@ -809,6 +814,15 @@ export class Story {
     this.now?.end?.(g);
     g.film?.stop();
     g.dialogue?.cancel();
+    // Whoever was being played, it is Hanumān again, unless the chapter says otherwise.
+    g.self = 'Hanumān';
+    g.bow.off = false;
+    g.bow.lay();
+    g.hero.wear(null);
+    if (g.hero.char) g.hero.char.root.visible = true;
+    g.absent = false;
+    g.hud.gauge(null);
+    g.combat.max = 100;
     g.cast.clear();
     g.deeds.clear();
     g.household.reset(false);
@@ -837,7 +851,7 @@ export class Story {
     this.index = c === ROAM ? -1 : i;
     if (this.now !== c) g.combat.falls = 0;
     this.now = c;
-    this.steps = new Steps(BEFORE.includes(c) || AFTER.includes(c));
+    this.steps = new Steps(!SUNDARA.includes(c));
     g.flags.metLanka = false;
     if (!fromPrev && c.hour != null) g.setHour(c.hour, 0);
     c.start(g, fromPrev);
