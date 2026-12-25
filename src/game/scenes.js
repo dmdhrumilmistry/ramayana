@@ -4,6 +4,7 @@
 // would have done is still done. The list of them is in docs/film-scenes.md.
 
 import { overLand } from './film.js';
+import { threeSides } from './finisher.js';
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math.js';
 
@@ -20,9 +21,9 @@ export class Scenes {
    * shots: [{ t, cam(k, s): { pos, look, fov }, start(g), each(g, k, dt), end(g), until(), say: [who, text] }]
    * k goes 0..1 through the shot. free: he is not held where he stands.
    */
-  play(shots, done = null, { free = false, who = [] } = {}) {
+  play(shots, done = null, { free = false, who = [], firm = false } = {}) {
     if (this.now) this.skip();
-    this.now = { shots, i: -1, t: 0, all: 0, done, free, who, lens: { pos: V(0, 0, 0), look: V(0, 0, 0), rate: 9999, fov: 45, cut: true } };
+    this.now = { shots, i: -1, t: 0, all: 0, done, free, who, firm, lens: { pos: V(0, 0, 0), look: V(0, 0, 0), rate: 9999, fov: 45, cut: true } };
     this.g.hud.skipping?.(true);
     this.next();
   }
@@ -70,7 +71,9 @@ export class Scenes {
     N.all += dt; N.t += dt;
     if (!N.free) m.locked = true;
     g.combat.dodge = Math.max(g.combat.dodge, 0.3);
-    if (N.all > 0.6 && (g.pressed.jump || g.pressed.act || g.pressed.next)) { g.pressed.jump = g.pressed.act = g.pressed.next = false; this.skip(); return; }
+    // One that a blow has led into is not passed over by the next press of the same key.
+    N.real = (N.real ?? 0) + (g.real ?? dt);
+    if (N.firm ? N.real > 1.4 && (g.pressed.jump || g.pressed.next) : N.all > 0.6 && (g.pressed.jump || g.pressed.act || g.pressed.next)) { g.pressed.jump = g.pressed.act = g.pressed.next = false; this.skip(); return; }
     const S = N.shots[N.i], k = clamp(N.t / S.t, 0, 1);
     S.each?.(g, k, dt);
     if (this.now !== N) return;
@@ -192,7 +195,7 @@ export function dismount(g, done, { size = 1, at = null } = {}) {
  * An arrow, from the eye of the archer to the mark. then(dir, at) as it strikes.
  * holy: the arrow burns on the string, and time itself waits for it.
  */
-export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, say = null, tall = 1, chase = null, brisk = false } = {}) {
+export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, say = null, tall = 1, chase = null, brisk = false, last = null } = {}) {
   const T = to.clone(), aim = () => Math.atan2(T.x - archer.pos.x, T.z - archer.pos.z);
   let a = null, hit = null;
   const dir = V(0, 0, 0), side = V(0, 0, 0), s = archer.scale;
@@ -232,7 +235,15 @@ export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, sa
       end: () => { archer.drawn = 0; if (a && !hit) { a.left = 0; g.deeds.update(0.0001); } },
     },
   ];
-  g.film.play(shots, done, { who: [archer, ...g.cast.list.filter((n) => n.pos.distanceTo(T) < 3 * n.scale)] });
+  if (last) {
+    // It ends the fight: the instant of it from three sides, his fall, and the bow let down.
+    const f = V(0, 0, 0), chest = () => last.char.ragdoll?.pt.chest.p.clone() ?? hit?.clone() ?? T.clone();
+    shots.splice(3, 1,
+      threeSides(g, { at: chest, dir: dir.clone(), size: tall, title: 'The last arrow', hit: () => { archer.drawn = 0; if (a && !hit) { a.left = 0; g.deeds.update(0.0001); } } }),
+      { t: 1.5, start: () => { g.might.hold(1.7, 0.32); f.copy(chest()); }, cam: (k) => { const c = chest(); return { pos: f.clone().addScaledVector(dir, (1.4 + 0.6 * k) * tall).addScaledVector(side, 4.4 * tall).setY(last.pos.y + 0.7 * tall), look: c, fov: 50 }; } },
+      { t: 1.4, start: () => { g.might.time = null; }, cam: (k) => ({ pos: at(1.9, -1.0 + 0.3 * k, 1.35), look: headAt(archer).add(V(0, -0.12 * s, 0)), fov: 40 - 3 * k, blur: 0.6 }) });
+  }
+  g.film.play(shots, done, { firm: !!last, who: [archer, ...g.cast.list.filter((n) => n.pos.distanceTo(T) < 3 * n.scale)] });
 }
 
 // -------------------------------------------------- a crag, or a mountain

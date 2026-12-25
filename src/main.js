@@ -45,6 +45,7 @@ import { Deeds } from './game/deeds.js';
 import { Dialogue } from './game/dialogue.js';
 import { Contact } from './game/contact.js';
 import { Footing } from './fx/footing.js';
+import { Finisher } from './game/finisher.js';
 import { Life } from './game/life.js';
 import { Folk } from './game/folk.js';
 import { loadCreatures } from './world/creatures.js';
@@ -222,8 +223,9 @@ async function boot() {
   const envSky = makeSky();
   envSky.material = sky.material;
   envScene.add(envSky, makeSurround());
-  g.refreshEnv = () => {
-    g.clouds.update(camera.position, true);
+  g.refreshEnv = (all = true) => {
+    if (all) g.clouds.update(camera.position, true);
+    g.envT = 0;
     g.env?.dispose();
     g.env = pmrem.fromScene(envScene, 0, 0.1, 20000);
     scene.environment = g.env.texture;
@@ -295,6 +297,7 @@ async function boot() {
   if (coarse) g.combat.blood.share = 0.5;
   g.might = new Might(g);
   g.film = new Scenes(g);
+  g.finisher = new Finisher(g);
   g.bow = new Archery(g);
   g.streaks = new Streaks(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
   g.trail = new Trail(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
@@ -617,7 +620,7 @@ function tick(dt) {
   const real = dt;
   dt *= g.might.pace(real);
   if (g.combat.slow > 0) { g.combat.slow -= dt; dt *= 0.07; }
-  g.dt = dt;
+  g.dt = dt; g.real = real;
   g.fighting = !g.dialogue.active && (m.mode === 'ground' || m.mode === 'air') && g.combat.foes().some((n) => n.pos.distanceTo(m.pos) < 26 * m.size);
   I.fighting = g.fighting || g.bow.on; // the right button strikes
   cam.battle = g.fighting && !g.bow.on && g.combat.foes().length > 2;
@@ -702,7 +705,11 @@ function tick(dt) {
   else if (g.hourRate) g.hour = g.hour + clamp(g.hourTarget - g.hour, -g.hourRate * dt, g.hourRate * dt);
   else g.hour = g.hourTarget;
   applyLight();
-  if (Math.abs(g.hour - g.envHour) > 0.04 || (g.clock != null && U.uSunDir.value.angleTo(g.envSun) > 0.10)) g.refreshEnv();
+  // The sky's own light is dear to work out. After a leap in time it is done at once;
+  // while the sun is only moving, however fast, no oftener than about once a second.
+  g.envT = (g.envT ?? 9) + dt;
+  const lag = Math.max(Math.abs(g.hour - g.envHour) / 0.04, g.clock != null ? U.uSunDir.value.angleTo(g.envSun) / 0.10 : 0);
+  if (lag > 12 || (lag > 1 && g.envT > 0.9)) g.refreshEnv(lag > 12);
 
   // Stealth.
   if (g.stealth && !g.dialogue.active) {
@@ -743,6 +750,7 @@ function tick(dt) {
   g.combat.update(dt);
   if (m.made) { g.might.began(m.made); m.made = null; }
   g.might.update(dt, real);
+  g.finisher.update(dt, real);
   if (ev.strike) A.play('whip', 0.5, ev.strike > 0.9 ? 0.55 : 0.75);
   if (ev.dodge) A.play('whip', 0.25, 1.5);
   if (ev.slam) { A.play('thud', 1, 0.55); cam.shake = 0.9; I.rumble(1, 160); }

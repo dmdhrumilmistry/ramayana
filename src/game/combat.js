@@ -91,7 +91,7 @@ export class Combat {
     this.boss = null;
   }
 
-  reset() { this.dead = 0; this.arena = null; const c = this.g.hero.char; if (c?.ragdoll) { c.ragdoll = null; c.rising = null; }
+  reset() { this.g.finisher?.stop(); this.dead = 0; this.arena = null; const c = this.g.hero.char; if (c?.ragdoll) { c.ragdoll = null; c.rising = null; }
     this.health = this.max; this.calm = 9; this.boss = null; this.slow = 0; this.g.might?.reset(); this.blood.clear(); this.g.hero.char?.heal?.(); }
 
   /** Whoever is standing and means him harm. */
@@ -280,6 +280,9 @@ export class Combat {
     const twice = W.edge > 0 && B.harm < 2.5 ? 2 : 1;
     if (twice === 2) W.edge = 0;
     n.hp -= B.harm * twice * (aloft ? 0.8 : 1) * (f.state === 'cowed' ? 1.3 : 1);
+    // The end of a captain, or of the last of them, is not over in one blow.
+    const spent = n.hp <= 0 && !g.bow.on && g.finisher.takes(n, 'mace');
+    if (spent) n.hp = 0.01;
     n.struck = 5; // his life is shown for a while
     const k = heavy ? 1 : 0.45, dead = n.hp <= 0;
     n.char.reel.hit(dir, heavy ? 1.3 : 0.8);
@@ -298,6 +301,7 @@ export class Combat {
     g.input.rumble(heavy ? 0.9 : 0.5, heavy ? 130 : 70);
     // Thrown down by a crushing blow or the last one; else he staggers back.
     W.landed(n, kind, heavy, dead, aloft);
+    if (spent) { g.finisher.begin(n, dir); return; }
     if (dead || aloft || ((heavy || B.throws || B.lift) && n.scale < 1.7 * size)) {
       const v = B.push * (dead ? 1.15 : 0.9) / Math.sqrt(tough);
       _v.copy(dir).multiplyScalar(v).setY(aloft ? 4.6 : (B.lift ? B.lift / Math.sqrt(Math.max(1, tough)) : heavy ? 2.6 : 2.0));
@@ -368,6 +372,11 @@ export class Combat {
       n.pos.x += Math.sin(a) * v * dt; n.pos.z += Math.cos(a) * v * dt; sp = v;
     };
     const lost = Math.abs(P.y - n.pos.y) > 4 * n.scale + 2;
+    if (g.finisher.now) { // they give ground, and watch
+      f.blow = null; if (f.state !== 'cowed') f.state = 'close'; f.cool = Math.max(f.cool, 1.2); face(5);
+      if (d < 8 * m.size) go(want + Math.PI, 3.4);
+      return sp;
+    }
     if (ctx.talking || g.failing || this.dead > 0) { f.blow = null; f.state = 'close'; face(4); return 0; }
     switch (f.state) {
       case 'close':

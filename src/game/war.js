@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { U } from '../render/look.js';
+import { threeSides } from './finisher.js';
 import { heightAt } from '../world/terrain.js';
 import { LANKA, CAVE, MAHENDRA, VALMIKI } from '../world/layout.js';
 import { clamp, smoothstep, angleDelta } from '../core/math.js';
@@ -370,7 +371,7 @@ const kumbhaChapter = {
       case 1: {
         if (s.enter()) {
           g.goal('Bring down Kumbhakarṇa', 'His hide turns arrows. Shoot where it burns: his hands, then his knees.'); g.hud.setStrip(BOW);
-          g.combat.boss = n; n.behave = 'chase'; s.stage = 0; s.throw = 4; s.stomp = 0; s.marks = null;
+          g.combat.boss = n; n.spare = true; n.behave = 'chase'; s.stage = 0; s.throw = 4; s.stomp = 0; s.marks = null;
           for (const v of g.rout) if (v) v.peace = true;
           g.friend?.walkTo(F(g, 96, -12), 5); g.brother?.walkTo(F(g, 84, 13), 5);
           n.pilot = (dt, ctx, steer) => this.giant(g, s, dt, steer);
@@ -403,8 +404,9 @@ const kumbhaChapter = {
           s.fired = true; g.hud.gauge(null);
           const T = head(n), from = me(g), dir = T.clone().sub(from).normalize(); let a = null, hit = false;
           g.film.play([
-            { t: 1.8, start: () => { a = g.deeds.shoot(from, T, { speed: from.distanceTo(T) / 1.4, big: 3, glow: true, stick: false, then: (d) => { hit = true; g.flash = 0.8; g.cam.shake = 1.8; g.audio.play('strike', 1, 0.45); g.audio.play('cry', 1, 0.35); n.hp = 0; n.lies = 1e9; n.knees = 0; g.combat.blood.spray(T, d, 1, 3); n.fling(d.clone().multiplyScalar(6).setY(2.5), T); } }); g.audio.play('whip', 1, 0.6); }, until: () => hit, each: () => { g.hero.char.loosed = true; }, cam: () => { const p = a?.o.position ?? from; return { pos: p.clone().addScaledVector(dir, -2.6).add(V(0.9, 0.5, 0)), look: p.clone().addScaledVector(dir, 4), fov: 58, solid: false }; } },
-            { t: 5, start: () => { g.might.hold(1.8, 0.25); }, each: (_, k) => { g.hero.char.pose.draw = g.bow.k = 0; if (k > 0.42 && !s.boom) { s.boom = true; g.cam.shake = 2.2; g.audio.play('thud', 1, 0.25); g.audio.play('strike', 1, 0.35); for (let i = 0; i < 120; i++) { const q = Math.random() * 6.28, v = 6 + Math.random() * 12; g.fx.spawn('smoke', n.pos.x, n.pos.y + 0.6, n.pos.z, Math.cos(q) * v, 1 + Math.random() * 3, Math.sin(q) * v, 2.6, 2.4, 1.4); } } }, cam: (k) => ({ pos: m.pos.clone().addScaledVector(dir.clone().setY(0).normalize(), -5).add(V(3.4, 1.3, 0)), look: V(n.pos.x, n.pos.y + mix(9, 1.8, ease(k)), n.pos.z), fov: 56 }) },
+            { t: 1.8, start: () => { a = g.deeds.shoot(from, T, { speed: from.distanceTo(T) / 1.4, big: 3, glow: true, stick: false, then: (d) => { hit = true; g.flash = 0.8; g.cam.shake = 1.8; g.audio.play('strike', 1, 0.45); g.audio.play('cry', 1, 0.35); n.hp = 0; n.lies = 1e9; n.knees = 0; g.combat.blood.spray(T, d, 1, 3); n.fling(d.clone().setY(0).normalize().multiplyScalar(2.6).setY(0), T.clone().setY(n.pos.y + 1.15 * n.scale)); } }); g.audio.play('whip', 1, 0.6); }, until: () => hit, each: () => { g.hero.char.loosed = true; }, cam: () => { const p = a?.o.position ?? from; return { pos: p.clone().addScaledVector(dir, -2.6).add(V(0.9, 0.5, 0)), look: p.clone().addScaledVector(dir, 4), fov: 58, solid: false }; } },
+            threeSides(g, { at: () => n.char.ragdoll?.pt.chest.p.clone() ?? T.clone(), dir, size: 5.2, title: 'The mountain falls' }),
+            { t: 5, start: () => { g.might.hold(1.8, 0.25); }, each: (_, k) => { g.hero.char.pose.draw = g.bow.k = 0; if (!s.boom && (k > 0.42 || (n.char.ragdoll && n.char.ragdoll.pt.chest.p.y < heightAt(n.pos.x, n.pos.z) + 2.6))) { s.boom = true; g.cam.shake = 2.2; g.audio.play('thud', 1, 0.25); g.audio.play('strike', 1, 0.35); for (let i = 0; i < 120; i++) { const q = Math.random() * 6.28, v = 6 + Math.random() * 12; g.fx.spawn('smoke', n.pos.x, n.pos.y + 0.6, n.pos.z, Math.cos(q) * v, 1 + Math.random() * 3, Math.sin(q) * v, 2.6, 2.4, 1.4); } } }, cam: (k) => { const p = n.pos.clone().addScaledVector(dir.clone().setY(0).normalize(), -Math.min(24, n.pos.distanceTo(m.pos) + 5)).add(V(5.4, 0, 0)); p.y = heightAt(p.x, p.z) + 1.5; return { pos: p, look: V(n.pos.x, n.pos.y + mix(9, 1.8, ease(k)), n.pos.z), fov: 56 }; } },
           ], () => { g.cam.cinematic = null; m.locked = false; g.bow.off = false; g.combat.boss = null; s.go(3); }, { who: [n] });
         }
         break;
@@ -550,7 +552,7 @@ const indrajitChapter = {
         const n = g.priest;
         if (s.enter()) {
           g.goal('Shoot down Indrajit', 'He vanishes. Watch for the dust at his feet, and be ready when he comes back.'); g.hud.setStrip(BOW);
-          n.peace = false; n.hp = n.full = 26; g.combat.boss = n; g.friend?.walkTo(G(g, K, 22, 16), 5);
+          n.peace = false; n.spare = true; n.hp = n.full = 26; g.combat.boss = n; g.friend?.walkTo(G(g, K, 22, 16), 5);
           new Duel(g, n, { center: K, r0: 7, r: 17, rate: 1.5, volley: 3, harm: 6, speed: 6.5, vanish: 7, glow: true });
         }
         g.target = n.veiled ? null : n.pos; g.targetLabel = 'Indrajit';
@@ -572,6 +574,7 @@ const indrajitChapter = {
           g.film.play([
             { t: 4.4, say: ['Lakṣmaṇa', 'If my brother has never told a lie, and never broken his word, then let this arrow find him.'], each: (_, k, dt) => { g.hero.char.pose.draw = g.bow.k = ease(clamp(k * 3, 0, 1)); g.hero.char.pull = ease(clamp(k * 1.6, 0, 1)); g.hero.char.loosed = false; if (Math.random() < dt * 50 * k) g.fx.spawn('ember', from.x + dir.x * 0.6 + (Math.random() - 0.5) * 0.6, from.y + (Math.random() - 0.5) * 0.4, from.z + dir.z * 0.6 + (Math.random() - 0.5) * 0.6, 0, 0.5, 0, 0.7, 0.04); }, cam: (k) => ({ pos: from.clone().addScaledVector(dir, 1.4 - 0.3 * k).addScaledVector(r, 0.9).add(V(0, 0.08, 0)), look: from.clone().add(V(0, 0.12, 0)), fov: mix(38, 30, k), blur: 0.6 }) },
             { t: 1.6, start: () => { a = g.deeds.shoot(from, T, { speed: from.distanceTo(T) / 1.1, big: 2, glow: true, then: (d, p) => { hit = true; g.flash = 0.6; g.audio.play('strike', 1, 0.6); g.audio.play('cry', 1, 0.8); g.combat.blood.spray(p, d, 0.9, 1.4); n.hp = 0; n.lies = 1e9; n.fling(d.clone().multiplyScalar(5).setY(2), p); } }); g.audio.play('whip', 1, 0.8); }, until: () => hit, each: () => { g.hero.char.loosed = true; }, cam: () => { const p = a?.o.position ?? from; return { pos: p.clone().addScaledVector(dir, -1.5).addScaledVector(r, 0.6).add(V(0, 0.3, 0)), look: p.clone().addScaledVector(dir, 2), fov: 56, solid: false }; } },
+            threeSides(g, { at: () => n.char.ragdoll?.pt.chest.p.clone() ?? T.clone(), dir, size: 1.3, title: 'Indrajit is no more' }),
             { t: 3.2, start: () => { g.might.hold(1.4, 0.25); }, each: () => { g.hero.char.pose.draw = g.bow.k = 0; }, cam: (k) => ({ pos: n.pos.clone().addScaledVector(r, -4.2).add(V(0, 1.8, 0)), look: n.pos.clone().add(V(0, 0.8, 0)), fov: 46 }) },
           ], () => { s.hit = s.t; }, { who: [n] });
         }
@@ -762,7 +765,7 @@ const lastChapter = {
       case 1:
         if (s.enter()) {
           g.goal('Fight Rāvaṇa', 'He circles you in his chariot. Shoot, and keep moving.'); g.hud.setStrip(BOW);
-          n.peace = false; n.hp = n.full = 24; n.pilot = () => 0; g.combat.boss = n; g.brother?.walkTo(F(g, 86, 9), 5); g.friend?.walkTo(F(g, 86, -9), 5); g.audio.play('conch', 1, 0.8);
+          n.peace = false; n.spare = true; n.hp = n.full = 24; n.pilot = () => 0; g.combat.boss = n; g.brother?.walkTo(F(g, 86, 9), 5); g.friend?.walkTo(F(g, 86, -9), 5); g.audio.play('conch', 1, 0.8);
         }
         drive(0.30); shoot(2.3, 2, 6);
         if (n.hp <= 14) { n.hp = 14; n.peace = true; n.drawn = 0; g.combat.boss = null; g.checkpoint = 2; s.go(2); }
@@ -784,7 +787,7 @@ const lastChapter = {
         if (s.enter()) {
           g.goal('Rāma and Rāvaṇa', '<kbd>A</kbd> <kbd>D</kbd> steer out of the way of his arrows. Shoot when you bear on him.'); g.hud.setStrip(BOW);
           if (!g.mine) { g.mine = new Car(g); g.driver = g.cast.add('citizen', { at: m.pos, name: 'Mātali', dye: '#e8c87a', peace: true }); }
-          g.pa = (g.ra ?? 0) + Math.PI; s.lane = s.lv = 0; n.peace = false; n.hp = n.full = 16; n.pilot = () => 0; g.combat.boss = n; s.heads = g.heads ?? 0; m.setMode('ground'); m.locked = true;
+          g.pa = (g.ra ?? 0) + Math.PI; s.lane = s.lv = 0; n.peace = false; n.spare = true; n.hp = n.full = 16; n.pilot = () => 0; g.combat.boss = n; s.heads = g.heads ?? 0; m.setMode('ground'); m.locked = true;
           g.audio.play('conch', 1, 1); g.combat.health = g.combat.max;
         }
         const C = g.mine; drive(0.27 + 0.05 * s.heads); shoot(2.0 - 0.3 * s.heads, 3 + s.heads, 6);
@@ -831,6 +834,7 @@ const lastChapter = {
           s.fired = true; g.hud.gauge(null); const from = me(g), T = n.pos.clone().add(V(0, 2.0, 0)), dir = T.clone().sub(from).normalize(), r = V(dir.z, 0, -dir.x); let a = null, hit = false;
           g.film.play([
             { t: 2.6, start: () => { a = g.deeds.shoot(from, T, { speed: from.distanceTo(T) / 1.9, big: 2.6, glow: true, then: (d, p) => { hit = true; g.flash = 0.9; g.cam.shake = 1.4; g.audio.play('strike', 1, 0.5); g.audio.play('cry', 1, 0.55); g.audio.music('sita'); n.hp = 0; n.lies = 1e9; n.behave = 'idle'; g.combat.blood.spray(p, d, 0.9, 1.4); n.char.wound?.(p, d, 0.16); n.fling(d.clone().multiplyScalar(6).setY(2.6), p); } }); g.audio.play('whip', 1, 0.6); }, until: () => hit, each: () => { g.hero.char.loosed = true; if (a && !hit) { const p = a.o.position; for (let i = 0; i < 5; i++) g.fx.spawn('spark', p.x, p.y + (Math.random() - 0.5) * 0.4, p.z, 0, 0, 0, 0.9, 0.18); } }, cam: (k) => { const p = a?.o.position ?? from; return { pos: p.clone().addScaledVector(dir, -1.7).addScaledVector(r, 0.7).add(V(0, 0.3, 0)), look: p.clone().addScaledVector(dir, 2), fov: 56, solid: false }; } },
+            threeSides(g, { at: () => n.char.ragdoll?.pt.chest.p.clone() ?? T.clone(), dir, size: 1.6, title: 'The arrow of Brahmā' }),
             { t: 4.2, start: () => { g.might.hold(2, 0.25); }, each: () => { g.hero.char.pose.draw = g.bow.k = 0; petals(g, 30); }, cam: (k) => ({ pos: n.pos.clone().addScaledVector(r, 6.5 - k).add(V(0, 2.4, 2)), look: n.pos.clone().add(V(0, 1.0, 0)), fov: 46 }) },
           ], () => { g.cam.cinematic = null; m.locked = false; g.bow.off = false; s.go(5); }, { who: [n] });
         }

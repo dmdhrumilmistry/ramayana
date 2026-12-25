@@ -32,4 +32,15 @@ Whatever a scene would have done is still done if it is passed over.
 | The last day | Brahmā's arrow | it burns on the string, flies, and Rāvaṇa falls | done |
 | The road home | the crowning | the hall, the lamps, the pearls | done |
 | Any fight | the last foe falls | slowed, from the side | done |
+| Any fight, with the mace | a captain, or the last of them, is spent | he sways, the rest draw back, and the player picks how it ends: thrown to the sky, the falling mountain, or the whirlwind | done |
+| Any fight, with the bow | the last arrow | his eyes, over the shoulder, behind the arrow, the blow from three sides, the fall | done |
+| The war | Kumbhakarṇa, Indrajit and Rāvaṇa fall | the blow is held and shown from three sides before the fall | done |
 | Any fight | the roar, the storm | his face, then the whole ring of them | done |
+
+## How a fight ends
+
+`src/game/finisher.js` holds it. A foe is taken for it when he is a named
+captain, or when he is the last one standing (at most once in a while, so that
+it stays an event). The player has a few seconds to choose; if nothing is
+chosen he falls down by himself. Where there is a roof overhead only what fits
+under it is offered. Foes whose death a chapter films itself carry `spare`.

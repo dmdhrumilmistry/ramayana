@@ -43,6 +43,7 @@ Pages (`.github/workflows/pages.yml`).
 | Sprint; fly once unlocked (`Shift` + `Space` in the air) | `Shift` | LT |
 | Strike (tap again for a combination); talk, lift, take | `F` or left mouse | X |
 | Heavy blow; hold for a stronger one | `G` | Y in a fight |
+| End a fight, when a captain or the last foe can barely stand | `F` thrown to the sky, `G` the falling mountain, `Space` the whirlwind | X, Y, A |
 | Vāyu's strength: roar at half a bar, storm at a full one | `V` | right shoulder |
 | Dodge a blow; at the last instant it slows the world | `Q` on the ground | B |
 | The bow, as Rāma, Lakṣmaṇa or Lava | look at the mark, hold `F` or left mouse to draw, let go | X |

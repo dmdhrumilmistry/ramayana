@@ -861,6 +861,7 @@ export class Story {
     g.flags.metLanka = false;
     if (!fromPrev && c.hour != null) g.setHour(c.hour, 0);
     c.start(g, fromPrev);
+    if (!fromPrev) g.m.size = g.m.sizeTarget; // behind the dark he need not be seen growing
     g.cam.cut = true;
     this.aim = fromPrev ? 0 : 0.5;
     if (c === ROAM) g.hud.showCard('The open world', c.title, c.line);
