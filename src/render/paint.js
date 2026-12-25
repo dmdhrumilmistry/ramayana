@@ -419,7 +419,8 @@ const GROUND_COLOR = /* glsl */ `
       #endif
     }
     // Ground the sea has just left is dark and shines.
-    float edge_ = p.y + (vnoise(p.xz * .45) - .5) * .20, wet = smoothstep(.86, .56, edge_) * .8 + .2 * smoothstep(1.6, .5, p.y);
+    float edge_ = p.y + (vnoise(p.xz * .45) - .5) * .20, lake = smoothstep(-3420., -3620., p.z);
+    float wet = mix(smoothstep(.86, .56, edge_) * .8 + .2 * smoothstep(1.6, .5, p.y), smoothstep(.34, .08, edge_) * .85 + .15 * smoothstep(.9, .3, edge_), lake);
     c *= mix(1., .50, wet); gRough = mix(gRough, .34, wet * step(-.5, p.y));
     if (p.y < 1.5 && p.y > -.4 && p.z > -3450.) {
       float close = smoothstep(70., 15., d);

@@ -230,7 +230,9 @@ export function buildWorld(mats) {
   // The low stone seat under the simshapa where Sītā waits.
   kit.site(places.sita.x, places.sita.z);
   kit.push(places.sita.x, places.sita.y, places.sita.z, places.sitaYaw);
-  kit.box('plinth', PAL.none, -0.04, 0.12, -0.70, 1.5, 0.56, 0.72, { topTile: 'marble', bay: 0.75 });
+  // A worn slab on two blocks.
+  for (const e of [-1, 1]) kit.box('ashlar', PAL.stone, -0.04 + e * 0.52, 0.06, -0.70, 0.34, 0.46, 0.54, { topTile: 'stone', bay: 1.2 });
+  kit.box('steps', PAL.stone, -0.04, 0.335, -0.70, 1.66, 0.13, 0.76, { topTile: 'stone', bay: 1.6 });
   kit.pop();
 
   // ---- Trees ----

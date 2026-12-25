@@ -388,7 +388,7 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
           float bands = sin(bedd * 3.4 + uTime * 1.3 + vnoise(vW.xz * .12) * 7.) * .5 + .5;
           // Lace that thins away from the sand, torn at two sizes.
           float fine = texture2D(tRipple, vW.xz * .31 + uTime * vec2(.02, -.013)).z * .6 + texture2D(tRipple, vW.zx * .83 - uTime * .017).z * .4;
-          float foam = .62 * smoothstep(.0, .42, shore * (.12 + .80 * bands * bands) - 1.7 * (.99 - fine) + .12);
+          float foam = .62 * smoothstep(.0, .42, shore * (.12 + .80 * bands * bands) - 1.7 * (.99 - fine) + .12) * (1. - .93 * inland); // a lake has no surf
           // White horses: only where a crest pinches, torn into lace.
           foam += smoothstep(.30, .52, pinch + lace * .16 - .09) * smoothstep(.35, .75, lace) * .55 * smoothstep(700., 150., dist);
         #else
@@ -399,11 +399,18 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         #ifdef STILL
           foam += smoothstep(.05, .0, depth) * smoothstep(.55, .95, lace) * .22;
         #else
-          foam += smoothstep(.12, .0, depth) * smoothstep(.45, .85, lace) * .4;
+          foam += smoothstep(.12, .0, depth) * smoothstep(.45, .85, lace) * .4 * (1. - .7 * inland);
         #endif
         foam = clamp(foam + froth, 0., .92);
         vec3 foamC = mix(vec3(.72, .73, .71), vec3(.13, .16, .23), uNight) * (.75 + .25 * lace);
         col = mix(col, foamC, foam);
+        #ifndef STILL
+        // A lake ends in a ragged lip a hair thin, not along the edges of the land's net.
+        if (inland > 0. && depth < .3) {
+          float lip = smoothstep(.0, .05, depth - (vnoise(vW.xz * 1.6) * .6 + vnoise(vW.xz * 5.7) * .3 + vnoise(vW.xz * 17.) * .1) * .15);
+          col = mix(textureLod(uBehind, uv, 0.).rgb, col, mix(1., lip, inland));
+        }
+        #endif
         // Burning Lanka reflected.
         col += vec3(1.2, .4, .1) * uFire * fres * .5;
         float f = 1. - exp(-dist * uFogDensity * .7);
