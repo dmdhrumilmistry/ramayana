@@ -9,6 +9,7 @@ import { heightAt } from '../world/terrain.js';
 import { angleDelta, clamp } from '../core/math.js';
 import { BLOWS } from './combat.js';
 import { handTo } from '../player/pain.js';
+import { TINT } from '../fx/streak.js';
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1);
@@ -34,7 +35,7 @@ export class Deeds {
     this.kneel = this.palms = this.strain = 0;
     this.riders.length = 0;
     this.load = null;
-    this.arrows.length = 0;
+    this.arrows.length = 0; this.g.streaks?.clear();
     this.fires.length = 0;
     this.props.length = 0;
     this.stuck.length = 0;
@@ -137,14 +138,15 @@ export class Deeds {
 
   // ------------------------------------------------------ arrows
   /** chase: where the mark is now; stick: it stays where it lands a while. */
-  shoot(from, to, { speed = 85, then = null, big = 1.6, glow = false, chase = null, stick = false } = {}) {
+  shoot(from, to, { speed = 62, then = null, big = 1.6, glow = false, chase = null, stick = false, foe = false, arc = big < 2 ? 0.02 : 0 } = {}) {
     const o = new THREE.Mesh(assets.parts.get('arrow'), assets.mats.sheet), v = to.clone().sub(from), L = v.length();
     o.scale.setScalar(big);
     o.position.copy(from);
     o.quaternion.setFromUnitVectors(_z, v.divideScalar(L));
     this.group.add(o);
-    this.arrows.push({ o, v: v.multiplyScalar(speed), left: L / speed, then, glow, chase, speed, stick });
-    const made = this.arrows[this.arrows.length - 1];
+    const made = { o, v: v.multiplyScalar(speed), left: L / speed, then, glow, chase, speed, stick, big, p: from.clone(), all: L / speed, rise: Math.min(L * arc, 1.4) };
+    this.arrows.push(made);
+    this.g.streaks?.add(made, foe ? TINT.theirs : glow ? TINT.holy : TINT.ours, glow ? 1.7 : foe ? 1.2 : 1);
     this.g.audio.play('whip', 0.7, 1.7);
     return made;
   }
@@ -168,9 +170,16 @@ export class Deeds {
     this.tasks = this.tasks.filter((f) => !f(dt)); // each until it says it is done
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i], step = Math.min(dt, a.left);
-      if (a.chase) { const t = a.chase(); if (t) { const d = _a.subVectors(t, a.o.position), l = d.length(); if (l > 0.4) { a.left = l / a.speed; a.v.copy(d).multiplyScalar(a.speed / l); a.o.quaternion.setFromUnitVectors(_z, d.divideScalar(l)); } } }
-      a.o.position.addScaledVector(a.v, step);
+      if (a.chase) { const t = a.chase(); if (t) { const d = _a.subVectors(t, a.p), l = d.length(); if (l > 0.4) { a.left = l / a.speed; a.v.copy(d).multiplyScalar(a.speed / l); } } }
+      a.p.addScaledVector(a.v, step);
       a.left -= dt;
+      // It climbs a little and comes down again, its point leading.
+      const u = clamp(a.left / a.all, 0, 1), r = a.rise * 4;
+      a.o.position.copy(a.p).y += r * u * (1 - u);
+      _a.copy(a.v).y += r * (2 * u - 1) / a.all;
+      a.o.quaternion.setFromUnitVectors(_z, _a.normalize());
+      // Far off it would be thinner than a hair: it is drawn as large as the eye needs.
+      a.o.scale.setScalar(a.big * (a.left > 0 ? clamp(a.o.position.distanceTo(g.camera.position) / 15, 1, 2.6) : 1));
       if (a.glow) { const u = Math.random() * dt; g.fx.spawn('ember', a.o.position.x - a.v.x * u, a.o.position.y - a.v.y * u, a.o.position.z - a.v.z * u, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, 0.35, 0.05); }
       if (a.left <= 0) { if (a.stick) { this.stuck.push(a.o); a.o.position.addScaledVector(a.v, -0.28 * a.o.scale.x / a.speed); if (this.stuck.length > 24) this.group.remove(this.stuck.shift()); } else this.group.remove(a.o); this.arrows.splice(i, 1); a.then?.(a.v.clone().normalize(), a.o.position); }
     }

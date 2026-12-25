@@ -29,6 +29,7 @@ export class Npc {
     this.yaw = 0;
     this.scale = opts.scale ?? 1;
     this.root.scale.setScalar(this.scale);
+    this.was = null; // where he stood when last seen to
     this.behave = opts.behave ?? 'idle'; // idle | sit | patrol | walkTo | chase | flung | down
     this.path = opts.path ?? null;
     this.pathI = 0;
@@ -150,6 +151,25 @@ export class Npc {
     this.char.fall(this.vel, at);
   }
 
+  /** Throw something: then(p) is called as it leaves his hand at p. */
+  throws(then, len = 1.15, held = null) { if (!this.toss) this.toss = { t: 0, len, gone: false, then, held }; }
+
+  /** A giant's foot comes down: it is heard, and the ground feels it. */
+  tread(going, w) {
+    const L = this.char.bones.LeftFoot, R = this.char.bones.RightFoot, g = this.game;
+    if (!L || !R) return;
+    const l = L.getWorldPosition(_v).y, r = R.getWorldPosition(_v).y, down = l < r ? L : R;
+    if (Math.abs(l - r) < 0.03 * w) return;
+    if (going && this.sole && down !== this.sole) {
+      down.getWorldPosition(_v);
+      const far = _v.distanceTo(g.camera.position), near = clamp(1.15 - far / (12 * w), 0, 1);
+      g.audio.play('thud', 0.25 + 0.6 * near, clamp(1.1 / Math.sqrt(w), 0.33, 0.6));
+      g.cam.shake = Math.max(g.cam.shake, near * clamp(w * 0.09, 0.2, 0.75));
+      for (let i = 0; i < 7 + w * 2; i++) { const a = Math.random() * 6.28, q = (0.5 + Math.random()) * w * 0.32; g.fx.spawn('dust', _v.x + Math.cos(a) * 0.12 * w, this.pos.y + 0.1, _v.z + Math.sin(a) * 0.12 * w, Math.cos(a) * q, 0.4 + Math.random() * 0.5, Math.sin(a) * q, 0.9, 0.16 * w, 1); }
+    }
+    this.sole = down;
+  }
+
   update(dt, ctx) {
     this.t += dt;
     const c = this.char;
@@ -225,12 +245,23 @@ export class Npc {
     // Clip weights.
     const W = {};
     // Each step as long as the ground it covers, so that no foot skates.
-    const own = c.gait, w = c.root.scale.x;
+    const own = c.gait, w = c.root.scale.x, slow = w > 2 ? 0.25 : 0.6;
+    // A scene may move him itself: then too he walks there, he does not slide.
+    let astern = false;
+    const own_way = !fallen && !this.hung && !this.seat && !this.borne && this.behave !== 'ride' && this.behave !== 'sleep' && this.knees < 0.1;
+    if (own_way && this.was && dt > 0 && speed < 0.2 && this.push.lengthSq() < 0.2) {
+      const dx = this.pos.x - this.was.x, dz = this.pos.z - this.was.z, v = Math.hypot(dx, dz) / dt;
+      const went = v > 0.3 * w && v < 9 * Math.max(1, w) ? v : 0; // more than that and he was set down there
+      this.drift = damp(this.drift ?? 0, went, 10, dt);
+      if (this.drift > 0.25 * w) { speed = this.drift; astern = went > 0 && dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw) < 0; }
+    } else this.drift = 0;
+    (this.was ??= new THREE.Vector3()).copy(this.pos);
     if (c.actions.run) c.actions.run.timeScale = clamp(speed / (own.run * w), 0.7, 1.7);
     // Driven back, he steps back.
     const driven = this.push.lengthSq() > 1 && this.push.x * Math.sin(this.yaw) + this.push.z * Math.cos(this.yaw) < 0;
-    if (c.actions.walk) c.actions.walk.timeScale = clamp(speed / (own.walk * w), 0.6, 1.8) * (driven ? -1 : 1);
-    if (speed > 2.6 && !driven) W.run = 1;
+    if (c.actions.walk) c.actions.walk.timeScale = clamp(speed / (own.walk * w), slow, 1.8) * (driven || astern ? -1 : 1);
+    // What is a run for a man is a stroll for a giant.
+    if (speed > 2.6 * Math.max(1, w) && !driven && !astern) W.run = 1;
     else if (speed > 0.2) W.walk = 1;
     else if ((this.behave === 'chase' || this.behave === 'spar') && c.actions.fight) W.fight = 1;
     else if (this.behave === 'ride' && this.step) W[c.actions[this.step] ? this.step : 'idle'] = 1;
@@ -241,6 +272,19 @@ export class Npc {
     if (this.char.ragdoll) c.act.flash = c.ragdoll.hurt?.t > 0 ? 'pain' : null;
     else c.act.flash = c.pain.mood ?? (mind ? 'angry' : null);
     c.blow = mind?.blow ? { stop: mind.blow.stop, B: BLOWS[mind.blow.kind], u: mind.blow.t / mind.blow.len, pitch: this.behave === 'spar' ? 0 : this.game.combat.pitch(this) } : null;
+    // A stone thrown: back over the head with it, and it leaves the hand as the arm comes through.
+    const o = this.toss;
+    if (o) {
+      if (fallen || mind?.state === 'stagger') { o.held?.removeFromParent(); this.toss = null; }
+      else {
+        o.t += dt;
+        c.blow = { B: BLOWS.hammer, u: Math.min(1, o.t / o.len), pitch: 0 };
+        const at = (c.bones.RightHand ?? c.root).getWorldPosition(_w);
+        if (o.held && !o.gone) { o.held.position.copy(at).y += 0.12 * w; o.held.rotation.x += dt * 1.5; }
+        if (!o.gone && o.t > o.len * 0.6) { o.gone = true; o.then(at.clone()); }
+        if (o.t >= o.len) this.toss = null;
+      }
+    }
     c.pose.ward = damp(c.pose.ward, mind?.state === 'guard' ? 1 : 0, 14, dt);
     c.pose.arms = damp(c.pose.arms, mind && mind.state !== 'close' ? 1 : 0, 8, dt);
     c.setWeights(W, this.seat && !this.off ? 9 : dt, 6);
@@ -258,6 +302,7 @@ export class Npc {
     const sitting = this.clip === 'sit' || this.clip === 'cry' || !!this.seat || (this.behave === 'ride' && !(this.step && this.step !== 'sit'));
     _w.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     c.update(dt, { others: this.beside(ctx), fwd: _w, right: _v.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), toAnchor: null, time: this.t, sink, planted: fallen || this.behave === 'ride' || this.seat ? 0 : 1, seated: sitting, lean: fallen || sitting ? 0 : 0.8, ground: this.ground, gaze: this.gazeAt(ctx) });
+    if (w > 2.4 && !fallen) this.tread(speed > 0.3 * w, w);
     if (this.seat && c.actions.sit?.getEffectiveWeight() > 0.9) {
       // Bring what he sits with to the seat, wherever the clip puts it.
       const h = c.bones.Hips.getWorldPosition(new THREE.Vector3()), t = this.seat.at;
