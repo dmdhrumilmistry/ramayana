@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { RISHYAMUKA, PAMPA, KISHKINDHA } from '../world/layout.js';
 import { U } from '../render/look.js';
 import { onGround } from './deeds.js';
+import { mount, dismount, bowshot, disguise } from './scenes.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const N = (t) => ['', t];
@@ -43,7 +44,7 @@ const summit = () => onGround({ world: G.world }, RISHYAMUKA.x + 6, RISHYAMUKA.z
 let G = null;
 
 const sunChapter = {
-  id: 'sun', music: 'dawn', needs: ['lady', 'child'],
+  id: 'sun', music: 'dawn', needs: ['lady', 'child'], alone: true,
   title: 'The Child Who Leapt at the Sun',
   line: 'He saw it rising, round and red, and took it for a ripe fruit.',
   close: 'He forgot his strength, as the sages had said he would. The world would wait for him to need it.',
@@ -226,10 +227,10 @@ const pampaChapter = {
         if (s.enter()) g.goal('Go down to the two strangers by the lake', 'Swing from tree to tree with <kbd>E</kbd>, or run down through the woods.', g.shore, 'Strangers');
         if (m.pos.distanceTo(g.shore) < 34 && m.mode === 'ground' && !s.stop) {
           s.stop = true;
-          g.deeds.mask('sage');
+          disguise(g, 'sage');
           g.goal('Speak with them', 'Walk up to them. They see a mendicant.', g.shore, 'Strangers');
         }
-        if (s.stop && !s.done && m.pos.distanceTo(g.shore) < 5 && m.mode === 'ground') {
+        if (s.stop && !s.done && m.pos.distanceTo(g.shore) < 5 && m.mode === 'ground' && !g.film.on) {
           s.done = true;
           g.talk(strangers, { 'Rāma': rama, 'Lakṣmaṇa': lak }, () => { g.checkpoint = 2; s.go(2); });
         }
@@ -237,15 +238,11 @@ const pampaChapter = {
       case 2:
         if (s.enter()) {
           g.deeds.unmask();
-          g.sizes = [2.6]; m.sizeTarget = 2.6;
-          g.audio.play('conch', 0.6);
           g.goal('Take them on your shoulders', '');
-          g.cam.shake = 0.4;
+          mount(g, rama, lak, () => { s.ready = true; });
         }
-        if (s.t > 1.6 && !s.up) {
+        if (s.ready && !s.up) {
           s.up = true;
-          g.deeds.ride(rama, 1); g.deeds.ride(lak, -1);
-          g.deeds.puff();
           g.goal('Carry Rāma and Lakṣmaṇa up to Sugrīva', 'At this size you leap far. Hold <kbd>Space</kbd> standing still for a great leap.', g.P.rishyamuka, 'Sugrīva');
         }
         if (s.up && m.mode === 'ground' && m.pos.distanceTo(g.P.rishyamuka) < 16) s.go(3);
@@ -253,16 +250,20 @@ const pampaChapter = {
       case 3: {
         const c = g.P.rishyamuka;
         if (s.enter()) {
-          g.sizes = [1]; m.sizeTarget = 1;
+          g.goal('', '');
+          dismount(g, () => { s.down = s.t; m.locked = true; }, { at: [onGround(g, c.x + 0.6, c.z + 2.8), onGround(g, c.x - 1.5, c.z + 2.4)] });
+        }
+        if (s.down === undefined) break;
+        if (!s.lit) {
+          s.lit = true;
           m.locked = true;
-          g.deeds.alight([onGround(g, c.x + 0.6, c.z + 2.8), onGround(g, c.x - 1.5, c.z + 2.4)]);
           if (g.friend) g.friend.walkTo(onGround(g, c.x + 2.2, c.z + 0.9), 2.4);
           g.fireside = g.deeds.burn(c.clone().add(V(0, 0.32, 0)), 1);
           g.goal('', '');
         }
         // They gather about the fire.
-        if (s.t > 0.4 && !s.stood) { s.stood = true; m.place(onGround(g, c.x - 0.6, c.z - 2.6), 0); for (const p of g.princes) if (p) p.yaw = Math.atan2(c.x - p.pos.x, c.z - p.pos.z); }
-        if (s.t > 2.4 && !s.talked) {
+        if (s.t > s.down + 0.4 && !s.stood) { s.stood = true; m.place(onGround(g, c.x - 0.6, c.z - 2.6), 0); for (const p of g.princes) if (p) p.yaw = Math.atan2(c.x - p.pos.x, c.z - p.pos.z); }
+        if (s.t > s.down + 2.4 && !s.talked) {
           s.talked = true; m.locked = false;
           g.talk(friends, { 'Sugrīva': g.friend, 'Rāma': rama, 'Lakṣmaṇa': lak }, () => s.go(4));
         }
@@ -413,9 +414,7 @@ const crownChapter = {
         if (s.t > 11 && !s.shot && b) {
           s.shot = true;
           const from = (rama?.pos ?? g.court(25, -3)).clone().add(V(0, 1.55, 0)), to = b.pos.clone().add(V(0, 1.25, 0));
-          if (rama) rama.yaw = Math.atan2(b.pos.x - rama.pos.x, b.pos.z - rama.pos.z);
-          g.cam.cinematic = { pos: from.clone().lerp(to, -0.12).add(V(1.3, 0.7, 0.8)), look: to, rate: 9, fov: 42 };
-          g.deeds.shoot(from, to, { speed: 46, big: 1.5, then: (dir) => {
+          const struck = (dir) => {
             part();
             g.audio.play('hit', 1, 0.7); g.audio.play('cry', 0.8, 0.8);
             g.combat.blood.spray(to, dir, 0.8, 1);
@@ -423,10 +422,11 @@ const crownChapter = {
             b.lies = 1e9; b.hp = 0;
             b.fling(dir.clone().multiplyScalar(4).setY(1.8), to);
             s.hit = s.t;
-          } });
+          };
+          if (rama) bowshot(g, rama, to, struck, () => {}); else g.deeds.shoot(from, to, { speed: 46, big: 1.5, then: struck });
         }
         if (s.hit && s.t > s.hit + 1.2 && rama) rama.drawn = 0;
-        if (s.hit && s.t > s.hit + 3 && !s.talked) {
+        if (s.hit && s.t > s.hit + 3 && !s.talked && !g.film.on) {
           s.talked = true;
           g.cam.cinematic = null;
           m.place(g.court(4, 4), KISHKINDHA.gate + 2.4);

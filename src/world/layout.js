@@ -56,6 +56,17 @@ export const SARAYU = { w: 30, way: [[1560, -4980], [1640, -4640], [1800, -4470]
 // The snow mountains, and the peak on which the healing herbs grow.
 export const HIMALAYA = { z0: -5150, z1: -5880 };
 export const OSHADHI = { x: 250, z: -5660, r: 330, y: 372 };
+// Lesser places of the mainland, each on ground made level (r) and easing back
+// into the land's own shape over f: Viśvāmitra's hermitage in Tāṭakā's forest,
+// Janaka's Mithilā, the hut on Citrakūṭa, the five banyans of Pañcavaṭī by the
+// river, Vālmīki's hermitage, and the hill with Svayaṃprabhā's cave in it.
+export const SIDDHASHRAMA = { x: 750, z: -4535, r: 34, y: 24, f: 40 };
+export const MITHILA = { x: 1060, z: -4850, r: 90, y: 26, f: 70 };
+export const CHITRAKUTA = { x: 1200, z: -4285, r: 20, y: 41, f: 40 };
+export const PANCHAVATI = { x: 2160, z: -3790, r: 32, y: 13, f: 28 };
+export const VALMIKI = { x: 1930, z: -4345, r: 30, y: 17, f: 36 };
+export const CAVE = { x: 800, z: -3728, r: 32, y: 40, f: 40 };
+export const LEVELS = [SIDDHASHRAMA, MITHILA, CHITRAKUTA, PANCHAVATI, VALMIKI, CAVE];
 // Nala's bridge: from the mainland to Laṅkā's northern shore.
 export const SETU = { x0: 470, z0: -3230, x1: 210, z1: -960, w: 11, y: 2.6 };
 

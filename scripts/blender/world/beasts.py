@@ -323,6 +323,80 @@ def surasa(mat):
     E.mesh('surasa_eyes', mat)
 
 
+def snake(B, P, wide, deep, flat, col, seg=26, tip=True):
+    """A serpent's body along P: wide and deep are its half breadths, flat(t) the
+    way its breadth lies. col(t, a) paints it; a is 0 on the back, 1 on the belly."""
+    P = np.asarray(P, float)
+    n = len(P)
+    t = np.linspace(0, 1, n)
+    T = unit(np.gradient(P, axis=0))
+    S = unit(np.cross(T, np.broadcast_to(flat, (n, 3))))
+    U = np.cross(S, T)
+    a = np.arange(seg) / seg * 2 * PI
+    ca, sa = np.cos(a), np.sin(a)
+    G = P[:, None] + S[:, None] * (ca * wide[:, None])[..., None] + U[:, None] * (sa * deep[:, None])[..., None]
+    I, J = np.meshgrid(np.arange(n - 1), np.arange(seg), indexing='ij')
+    q = [I * seg + J, I * seg + (J + 1) % seg, (I + 1) * seg + (J + 1) % seg, (I + 1) * seg + J]
+    F = np.concatenate([np.stack([q[0], q[1], q[2]], -1).reshape(-1, 3), np.stack([q[0], q[2], q[3]], -1).reshape(-1, 3)])
+    V = G.reshape(-1, 3)
+    if np.sum(vertex_normals(V, F) * (V - np.repeat(P, seg, 0))) < 0:
+        F = F[:, ::-1]
+    tt, aa = np.repeat(t, seg), np.tile((sa + 1) / 2, n)
+    L = np.repeat(np.cumsum(np.r_[0, np.linalg.norm(np.diff(P, axis=0), axis=1)]), seg)
+    C, h = col(tt, aa, np.tile(a, n), L)
+    B.add(V, F, C, 0.0, shade_normals(V, F, h, 0.004))
+    return S, U, T
+
+
+def nagas(mat):
+    """Surasā's own serpents, in metres about a woman who stands at the origin:
+    seven hoods behind her head, and the coils she rises from at the waist."""
+    B, E = Beast(), Beast()
+    dark, green, gold, pale, rust = (srgb(c) for c in ('#0a201c', '#1f6a56', '#d8a83c', '#e8dcae', '#7a2c1c'))
+
+    def skin(t, a, ang, L, hood=True):
+        scale = np.cos(L * 230 + 3 * np.sin(ang * 9)) * 0.5 + 0.5 * np.cos(ang * 18)
+        back = lerp(dark, green, (0.45 + 0.35 * scale)[:, None])
+        band = smooth(0.55, 0.9, np.cos(L * 34) * 0.5 + 0.5)
+        back = lerp(back, gold * 0.8, (0.55 * band * smooth(-0.1, 0.8, scale))[:, None])
+        belly = lerp(pale, rust, (0.6 * smooth(0.35, 0.95, np.cos(L * 95) * 0.5 + 0.5))[:, None])
+        k = smooth(0.60, 0.82, a)[:, None]
+        return lerp(back, belly, k), scale * (1 - k[:, 0]) + np.cos(L * 95) * 0.6 * k[:, 0]
+
+    from scipy.interpolate import CubicSpline
+    for i in range(-3, 4):
+        th, j = i * 0.36, abs(i)
+        up = np.array([np.sin(th), 0, np.cos(th)])
+        c = np.array([0, 0.20 + 0.035 * (j % 2), 1.42])
+        R = 0.98 - 0.075 * j
+        K = np.array([[0.05 * i, 0.12, 0.55], [0.09 * i, 0.27, 1.05], c + up * R * 0.45 + [0, 0.10, 0], c + up * R * 0.86 + [0, 0.05, 0], c + up * R - np.array([0, 0.10, 0]), c + up * (R - 0.035) - np.array([0, 0.30, 0])])
+        P = CubicSpline([0, 0.24, 0.52, 0.78, 0.90, 1.0], K)(np.linspace(0, 1, 74))
+        t = np.linspace(0, 1, 74)
+        w = np.interp(t, [0, .35, .5, .62, .74, .82, .87, .91, .95, .985, 1], [.062, .058, .085, .165, .185, .120, .060, .058, .054, .034, .004])
+        w = ndimage.gaussian_filter1d(w, 1.2)
+        d = ndimage.gaussian_filter1d(np.interp(t, [0, .35, .5, .62, .80, .88, .92, .96, 1], [.060, .054, .046, .036, .036, .040, .044, .032, .004]), 1.2)
+        # The hood faces out to where she looks.
+        S, U, T = snake(B, P, w, d, (0, -1, 0), skin)
+        # The mark on the hood's back and face, the eyes, the tongue, the fangs.
+        e = 67
+        for s in (-1, 1):
+            V, F = ico(2)
+            q = P[e] + S[e] * s * w[e] * 0.78 - U[e] * d[e] * 0.42 * np.sign(U[e] @ T[e] + 1e-9 if False else (U[e] @ np.array([0, 0, 1.0])) * -1)
+            E.add(V * 0.0125 + q, F, lerp(srgb('#120400'), srgb('#ffc020'), smooth(0.20, 0.45, np.abs(V[:, [0]]))))
+        tip = P[-1]
+        for s in (-1, 1):
+            B.fang(tip - T[-1] * 0.01, tip + T[-1] * 0.11 + S[-1] * s * 0.030 + [0, 0, -0.02], 0.004, (0, 0, 0.012), ('#8a1420', '#d82a3a'), 5)
+    # The coils: two turns and a half, breaking the water.
+    t = np.linspace(0, 1, 260)
+    a = t * 2 * PI * 2.6 + 0.6
+    r = lerp(0.42, 0.98, t ** 1.2)
+    P = np.stack([np.sin(a) * r, np.cos(a) * r * 0.92, 0.86 - 0.05 * t + 0.075 * np.sin(a * 1.5 + 1.0) - 0.42 * smooth(0.90, 1.0, t) - 0.35 * smooth(0.10, 0.0, t)], 1)
+    w = np.interp(t, [0, .08, .7, .95, 1], [.09, .125, .120, .07, .02])
+    snake(B, P, w, w * 0.92, (0, 0, -1), lambda *q: skin(*q), 22)
+    B.mesh('nagas', mat, 0.25)
+    E.mesh('nagas_eyes', mat)
+
+
 # -- Simhika -----------------------------------------------------------------------------------
 
 def simhika(mat):
@@ -486,7 +560,7 @@ def mainaka(mat):
     B.mesh('mainaka', mat)
 
 
-BEASTS = dict(surasa=surasa, simhika=simhika, mainaka=mainaka)
+BEASTS = dict(surasa=surasa, nagas=nagas, simhika=simhika, mainaka=mainaka)
 
 
 if __name__ == '__main__':

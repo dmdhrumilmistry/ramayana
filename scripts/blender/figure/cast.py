@@ -754,7 +754,7 @@ def dress_sita(f, yellow='#d99a1c', maroon='#8c1a22', plain=False):
         nor.append([0, 1, 0.1])
     pts = np.array(pts, float)
     s = f.strip('Pallu', pts, 0.34, rows=150, cols=52, pleat=0.007, npleat=6, normals=np.array(nor),
-                widths=[0.22, 0.42, 0.56, 0.48, 0.30, 0.27, 0.42, 0.62, 0.76, 0.84], gap=0.006, frames=40, bend=0.12, base=yellow, gold=GOLDTHREAD, second=(maroon, 0.16),
+                widths=[0.22, 0.42, 0.56, 0.48, 0.30, 0.27, 0.42, 0.62, 0.76, 0.84], gap=0.0215, frames=40, blur=1.2, bend=0.12, base=yellow, gold=GOLDTHREAD, second=(maroon, 0.16),
                 bottom=[(0.006, 0.010, 'solid'), (0.026, 0.050, 'paisley'), (0.086, 0.030, 'temple'), (0.13, 0.008, 'solid')], sides=[(0.0, 0.004, 'solid'), (0.007, 0.018, 'vine'), (0.028, 0.003, 'solid')], dirt=0.25)
     s.px = (192, 960)
     s.soft = dict(kind='shawl', cols=2, links=4, spans=[(0.62, 1)])
@@ -1365,6 +1365,29 @@ def dress_mandodari(f):
     jasmine(f, nape + [0, 0.006, 0.0], (0, 0.75, -0.65), r=0.026, n=18)
 
 
+
+def dress_surasa(f):
+    """The mother of the nāgas: sea-green silk, and a crown of emeralds."""
+    dress_sita(f, yellow='#0c5a50', maroon='#c98a1e', plain=True)
+    B = f.body
+    f.log('jewels')
+    srf = f.surfaces()
+    rg.crown(f, height=0.46, gems=(EMERALD, EMERALD), front=EMERALD, plates=5, plate_h=0.052)
+    rg.nath(f)
+    rg.earrings(f, 'jhumka')
+    rg.collar_plate(f, 0.040, width=0.018, gems=(EMERALD, RUBY), leaves=9, leaf_h=0.022, half=0.064)
+    rg.garland(f, 0.110, r=0.0034, half=0.070, pendant=EMERALD, color=PEARL, every=5, alt=GOLD, surf=srf, pend_h=0.028)
+    rg.bangles(f, 6)
+    rg.armlet(f, plate=False, width=0.016)
+    rg.anklets(f, t=0.93, r=0.0030)
+    f.log('hair')
+    sheets(f, '#0b0705', '#22140d', '#0b0705', '#22140d')
+    combed(f, count=900, fine=1200, front=0.0600, arch=True, layer=0.009)
+    nape = B.h(0, 0.172, -0.052)
+    plait(f, nape, length=0.62, r=0.024, turns=7)
+    brows(f, thick=0.0028, count=190, length=0.0078)
+    jasmine(f, nape + [0, 0.006, 0.0], (0, 0.75, -0.65), r=0.026, n=18)
+
 def dress_child(f):
     """The child his mother dressed that morning: a short red wrap, beads with a
     charm, bells at his ankles, and his curls tied up out of his eyes."""
@@ -1385,7 +1408,62 @@ def dress_child(f):
     brows(f, thick=0.0030, count=120, length=0.0085, lift=0.004)
 
 
+def dress_boy(f):
+    """Lava and Kuśa: sons of a king, brought up in a hermitage. A wrap of
+    ochre to the shin, a deerskin-brown shawl across the chest, seeds for
+    jewels, and their hair wound up like the hermits'."""
+    J = f.J
+    ankle, knee = J['LeftFoot'][2], J['LeftLeg'][2]
+    f.log('dhoti')
+    dhoti(f, dict(base='#d9912a', gold='#8a3a18', bottom=[(0.0, 0.010, 'solid'), (0.016, 0.018, 'diamond')], rough=0.85, dirt=0.25), '#8a3a18', '#a4481c', lerp(knee, ankle, 0.45), fan=0.05, flare=0.05, belt=False)
+    shawl(f, dict(base='#8a5a34', gold='#d8a860', bottom=[(0.004, 0.010, 'solid')], top=[(0.004, 0.010, 'solid')], rough=0.88, dirt=0.2), width=0.24, back=0.62, front=0.58)
+    srf = f.surfaces()
+    rg.garland(f, 0.085, r=0.0066, half=0.080, color=matte('#5a2410', 0.05), surf=srf, gap=0.010)
+    P, W, c, r = rg.thread(f)
+    f.smith.tube(P, r, 'Spine2', seg=5, closed=True, color=c, W=W)
+    f.log('hair')
+    sheets(f, '#0b0807', '#33221a', '#0b0807', '#33221a')
+    mane(f, count=800, length=0.15, zmax=0.030, width=0.0140, wave=(0.007, 0.095), layer=0.016)
+    topknot(f, '#120c0a', '#2a1c15', wide=1.15)
+    brows(f, thick=0.0030, count=170, length=0.0085)
+
+
+def dress_king(f):
+    """An old king: Daśaratha of Ayodhyā, Janaka of Mithilā."""
+    J, B = f.J, f.body
+    ankle = J['LeftFoot'][2]
+    f.log('robes')
+    dhoti(f, dict(base='#f0e6cf', gold='#d8a23a', bottom=[(0.0, 0.016, 'solid'), (0.022, 0.044, 'paisley'), (0.072, 0.008, 'solid')], butti='flower', butti_gap=0.085, butti_size=0.024), '#d8a23a', '#a02430', ankle + 0.08, fan=0.06, plate=0.066, gem=RUBY, flare=0.060)
+    shawl(f, dict(base='#8e1c2c', gold='#ecbc58', bottom=[(0.004, 0.010, 'solid'), (0.022, 0.044, 'paisley'), (0.074, 0.008, 'solid')], top=[(0.004, 0.010, 'solid'), (0.022, 0.044, 'paisley')], sides=[(0.0, 0.007, 'solid')]), width=0.27, back=0.72, front=0.70)
+    f.log('regalia')
+    srf = f.surfaces()
+    rg.crown(f, height=0.78, gems=(RUBY, EMERALD), front=RUBY, plates=5, plate_h=0.070)
+    rg.earrings(f, 'kundala', RUBY, r=0.016)
+    rg.collar_plate(f, 0.058, width=0.024, gems=(RUBY, EMERALD), leaves=9, leaf_h=0.028)
+    rg.garland(f, 0.19, r=0.0052, half=0.090, pendant=RUBY, color=PEARL, every=6, alt=GOLD, surf=srf, pend_h=0.040)
+    rg.armlet(f, gem=RUBY, width=0.024, h=0.052)
+    rg.cuffs(f, gem=EMERALD, width=0.046)
+    f.log('hair')
+    sheets(f, '#b4aca0', '#f0ebe0', '#b4aca0', '#f0ebe0')
+    mane(f, count=700, length=0.20, zmax=0.046, wave=(0.007, 0.10))
+    beard(f, count=1700, length=0.016, chin=420, long=0.085, point=0.4)
+    moustache(f, reach=0.048, curl=10, count=160, thick=0.0040)
+    brows(f, thick=0.0044, count=190, length=0.0115, wild=0.03)
+
+
 ROLES = {
+    'boy': dict(
+        grow=child.youth, shape=both(child.boy_face, graceful(0.25, 0.8, 0.0)), dress=dress_boy, skin_size=1024,
+        expression={'browInnerUp': 0.20, 'eyeWideLeft': 0.22, 'eyeWideRight': 0.22, 'mouthSmile': 0.35},
+        look=dict(skin='#a88a72', reds=0.75, contrast=0.4, lips='#a05a50', lips_w=0.4, warm='#c86a50', blush=0.7, kohl=0.4, iris='#6a3e1c', brow='#0a0706', lash='#070505', lash_w=0.6,
+                  marks=[brow_shade('#0a0706', 0.0026, 0.6), tilak()], cap=('#0c0908', long_cap(0.058, arch=True)), rough=0.5),
+    ),
+    'king': dict(
+        expression={'browInnerUp': 0.32, 'mouthSmile': 0.15},
+        shape=both(sculpt(0.3, 0.0), noble), dress=dress_king, skin_size=1024,
+        look=dict(skin='#b98560', reds=0.7, lips='#8a5448', lips_w=0.4, warm='#b0604a', blush=0.4, kohl=0.3, iris='#5a3818', brow='#cfc8ba', lash='#3a2a20', brow_w=0.7,
+                  marks=[tilak('#c81a1a')], cap=('#c4bcae', under_crown(0.050)), rough=0.55),
+    ),
     # Hanumān as a child, who took the sun for a fruit.
     'child': dict(
         grow=child.grow, shape=both(child.plump, child.baby_face, child.little_vanara), dress=dress_child, skin_size=2048,
@@ -1503,5 +1581,12 @@ ROLES = {
         shape=both(graceful(0.7, 0.9), lovely, VARMA), dress=dress_mandodari, skin_size=1024, hair_size=2048,
         look=dict(skin='#b9826a', contrast=0.55, reds=0.7, lips='#a02c3c', lips_w=0.55, warm='#bc5048', blush=0.9, kohl=0.7, shadow=0.3, iris='#6a3c1a', brow='#0c0705', lash='#080504', lash_w=0.8,
                   marks=[makeup(lid='#6a2c38', lip='#98303c', wing=0.6), brow_shade('#0c0705', 0.0026, 0.65), sita_marks], cap=('#0c0806', long_cap(0.0600, parted=True, arch=True)), rough=0.48),
+    ),
+    # Surasā, mother of the nāgas: green as deep water, with a serpent's golden eyes.
+    'surasa': dict(
+        expression={'browDownLeft': 0.12, 'browDownRight': 0.12, 'mouthSmile': 0.24},
+        shape=both(graceful(0.9, 0.95), lovely, VARMA), dress=dress_surasa, skin_size=1024, hair_size=2048,
+        look=dict(skin='#5f8f80', contrast=0.6, reds=0.25, lips='#4a2a4e', lips_w=0.6, warm='#5a7f8a', blush=0.5, kohl=1.0, shadow=0.45, iris='#f0b820', brow='#06100e', lash='#040808', lash_w=1.0,
+                  marks=[makeup(lid='#0c3a40', lip='#4a2048', wing=1.0), brow_shade('#06100e', 0.0026, 0.65)], cap=('#060c0c', long_cap(0.0600, parted=True, arch=True)), rough=0.42),
     ),
 }

@@ -8,7 +8,7 @@
 import { FAR } from '../render/farshade.js';
 import * as THREE from 'three';
 import { makeNoise2, fbm, smoothstep, clamp, lerp } from '../core/math.js';
-import { LANKA, ARISTA, MAHENDRA, MAINLAND_Z, TEMPLE_HILL, GROVE, POOLS, POOL_DEPTH, WORLD, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, SARAYU, HIMALAYA, OSHADHI } from './layout.js';
+import { LANKA, ARISTA, MAHENDRA, MAINLAND_Z, TEMPLE_HILL, GROVE, POOLS, POOL_DEPTH, WORLD, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, SARAYU, HIMALAYA, OSHADHI, MITHILA, PANCHAVATI, CAVE, LEVELS } from './layout.js';
 import { painted } from '../render/paint.js';
 import LAND from './land.json' with { type: 'json' };
 
@@ -48,7 +48,19 @@ const read = (A) => {
 /** The land's height at (x, z), before meshing. */
 export function fieldAt(x, z) {
   const h = find(x, z) ? spot.r.lo + (read(spot.r.h) / 65535) * (spot.r.hi - spot.r.lo) : shapeAt(x, z);
-  return h - dug(x, z) + shelf(x, z, h);
+  return level(x, z, h - dug(x, z) + shelf(x, z, h));
+}
+
+/** The floors on which the hermitages and Mithilā stand. */
+function level(x, z, h) {
+  if (z > -3600 || x < 600) return h;
+  for (const p of LEVELS) {
+    const dx = x - p.x, dz = z - p.z, R = p.r + p.f;
+    if (dx > R || dx < -R || dz > R || dz < -R) continue;
+    const d = Math.hypot(dx, dz);
+    if (d < R) return lerp(p.y, h, smoothstep(p.r, R, d));
+  }
+  return h;
 }
 
 /**
@@ -276,6 +288,29 @@ const W = { sky: 1, wet: 0 };
 const T = { r: 1, g: 1, b: 1 };
 const mixT = (r, g, b, k) => { T.r += (r - T.r) * k; T.g += (g - T.g) * k; T.b += (b - T.b) * k; };
 
+/** Where feet have worn the grass away: about the huts, along the streets, in the cave. */
+function worn(x, z, v) {
+  if (z > -900) {
+    // The field before the northern gate, trodden bare by drill and then by war.
+    const d = -(z - LANKA.z) - LANKA.wallR, e = fbm(n2, x * 0.07 + 9, z * 0.07 - 4, 3), g = fbm(n2, x * 0.23, z * 0.23 + 8, 2);
+    return clamp(smoothstep(112, 58, Math.hypot(x - LANKA.x, (d - 92) * 1.15) + e * 34) * (0.74 + 0.5 * g + 0.3 * e), 0, 0.9) * (d > 8 ? 1 : 0);
+  }
+  for (const p of LEVELS) {
+    const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+    if (d > p.r + 14) continue;
+    const e = (fbm(n2, x * 0.11 + 3, z * 0.11, 2) * 0.5) + (v - 0.5) * 0.5;
+    if (p === CAVE) return smoothstep(24, 18, Math.hypot(dx, dz * 0.72) + e * 5) * 0.95;
+    if (p === MITHILA) { // the street up to the hall, and a square before it
+      const street = smoothstep(9.5, 5.5, Math.abs(dx) + e * 5) * smoothstep(-18, -8, dz) * smoothstep(p.r + 12, p.r - 6, d), square = smoothstep(30, 22, Math.hypot(dx, (dz - 8) * 1.3) + e * 7);
+      return Math.max(street, square) * 0.92;
+    }
+    // A trodden yard, and a path out of it to the south.
+    const yard = smoothstep(p.r * 0.62, p.r * 0.30, d + e * 13), path = smoothstep(3.6, 1.2, Math.abs(dx - Math.sin(dz * 0.09) * 3) + e * 2) * (dz > 0 ? 1 : 0) * smoothstep(p.r + 12, p.r, d);
+    return Math.max(yard, path) * 0.86;
+  }
+  return 0;
+}
+
 /**
  * What covers the ground at a corner of the mesh. col: a tint and, last, how
  * far it is paved; lay: rock, scree, sand (the rest is grass) and open sky.
@@ -317,6 +352,8 @@ function cover(x, z, h, grad, col, lay, k) {
   } else if (garden) {
     if (POOLS.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + 0.4)) { sand = 0.8; mixT(0.72, 0.74, 0.62, 1); } else mixT(0.80, 1.04, 0.80, 0.7 * v);
   }
+  if (z < -3650) sand = Math.max(sand, worn(x, z, v) * (1 - rock));
+  else if (!inside && z < LANKA.z - LANKA.wallR && z > LANKA.z - LANKA.wallR - 230 && Math.abs(x - LANKA.x) < 160) { const w = worn(x, z, v); sand = Math.max(sand, w * (1 - rock)); mixT(0.80, 0.68, 0.56, w); }
   const u = (n) => clamp(Math.round(n * 255), 0, 255);
   // Tints run to 1.5, so they are stored at two thirds.
   col[k * 4] = u(T.r / 1.5); col[k * 4 + 1] = u(T.g / 1.5); col[k * 4 + 2] = u(T.b / 1.5); col[k * 4 + 3] = paved * 255;
@@ -432,6 +469,9 @@ export function buildTerrain(quality = 1) {
     { cx: -1880, cz: -4660, size: 1440, step: 6 },
     { cx: 1960, cz: -4640, size: 900, step: 6 },
     { cx: OSHADHI.x, cz: OSHADHI.z + 10, size: 780, step: 6 },
+    { cx: 975, cz: -4590, size: 820, step: 5 },
+    { cx: PANCHAVATI.x, cz: PANCHAVATI.z, size: 260, step: 4 },
+    { cx: CAVE.x, cz: CAVE.z, size: 170, step: 4 },
   ];
   const inside = (t, x, z) => Math.abs(x - t.cx) < t.size / 2 - 2 && Math.abs(z - t.cz) < t.size / 2 - 2;
   const q = quality;

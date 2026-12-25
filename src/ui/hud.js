@@ -7,11 +7,11 @@ import '@fontsource/cormorant-garamond/400-italic.css';
 import '@fontsource/cormorant-garamond/600.css';
 import '@fontsource/yatra-one/400.css';
 import * as THREE from 'three';
-import { LANKA, GROVE, WORLD, MAHENDRA, MAINAKA, SURASA, SIMHIKA, ARISTA, TEMPLE_HILL, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, OSHADHI, SETU } from '../world/layout.js';
+import { LANKA, GROVE, WORLD, MAHENDRA, MAINAKA, SURASA, SIMHIKA, ARISTA, TEMPLE_HILL, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, OSHADHI, SETU, SIDDHASHRAMA, MITHILA, CHITRAKUTA, PANCHAVATI, VALMIKI, CAVE } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
 
 // Keyboard keys named in hints, and the touch button that does the same.
-const TOUCH_NAMES = { Space: 'Jump', E: 'Swing', Q: 'Dive', F: 'Mace', X: 'Size', Esc: '❚❚' };
+const TOUCH_NAMES = { Space: 'Jump', E: 'Swing', Q: 'Dive', F: 'Mace', G: 'Heavy', V: 'Power', X: 'Size', Esc: '❚❚' };
 
 const h = (tag, cls, html) => {
   const e = document.createElement(tag);
@@ -68,11 +68,14 @@ export class Hud {
       else if (v) { this.bigView = v; this.bigDirty = true; }
     });
     this.vital = h('div', 'vital', '<span>Life</span><b><i></i><u></u></b><em></em>');
+    this.vital.appendChild(h('div', 'might', '<b><i></i></b><kbd>V</kbd>'));
     this.foeBar = h('div', 'foebar', '<span></span><b><i></i></b>');
+    this.combo = h('div', 'combo', '<div class="n"></div><div class="w"></div><b><i></i></b>');
+    this.moved = h('div', 'moved');
     this.red = h('div', 'red');
     this.fade = h('div', 'fade');
     this.notice = h('div', 'notice');
-    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.red, this.vital, this.foeBar, this.fade, this.notice, this.big, this.dlg);
+    L.append(this.obj, this.timer, this.marker, this.arrow, this.narr, this.card, this.prompt, this.strip, this.meters, this.map, this.red, this.vital, this.foeBar, this.combo, this.moved, this.fade, this.notice, this.big, this.dlg);
     this.buildPause();
     this.buildTouch();
     this.narrQueue = [];
@@ -162,7 +165,7 @@ export class Hud {
       .replace(/<kbd>Shift<\/kbd> \+ <kbd>Space<\/kbd>/g, 'the stick pushed all the way + <kbd>Jump</kbd>')
       .replace(/<kbd>Shift<\/kbd>/g, 'the stick pushed all the way')
       .replace(/ or (left|right) mouse/g, '')
-      .replace(/<kbd>(Space|E|Q|F|X|Esc)<\/kbd>/g, (_, k) => `<kbd>${TOUCH_NAMES[k]}</kbd>`);
+      .replace(/<kbd>(Space|E|Q|F|G|V|X|Esc)<\/kbd>/g, (_, k) => `<kbd>${TOUCH_NAMES[k]}</kbd>`);
   }
 
   setPrompt(html) {
@@ -177,6 +180,24 @@ export class Hud {
   setTimer(html) { this.timer.innerHTML = html || ''; }
 
   showNotice(html) { this.notice.innerHTML = html; this.notice.classList.toggle('show', !!html); }
+
+  /** Where the arrow will go: a ring that closes as the string comes back. */
+  archer(on) { this.aimRing ??= this.layer.appendChild(h('div', 'reticle', '<i></i><b></b>')); this.aimRing.classList.toggle("on", on); this.layer.classList.toggle('archer', on); if (this.tbtn?.act) { this.tbtn.act.textContent = on ? 'Bow' : 'Mace'; this.tbtn.heavy.textContent = on ? 'Three' : 'Heavy'; } }
+  reticle(on, pull, hot, cool) { const r = this.aimRing; if (!r) return; r.style.opacity = on ? 0.45 + 0.55 * Math.max(pull, hot) : 0; r.firstChild.style.transform = `scale(${(1.7 - 0.95 * pull).toFixed(3)})`; r.classList.toggle('hot', !!hot); r.classList.toggle('full', pull > 0.92); }
+
+  /** A strength to be held just so: k along the bar, lo..hi the gold part of it; null: none. */
+  gauge(o) {
+    const e = (this.bar ??= this.layer.appendChild(h('div', 'gauge', '<p></p><div><b></b><i></i></div>')));
+    e.classList.toggle('on', !!o);
+    if (!o) return;
+    if (this.barText !== o.text) { this.barText = o.text; e.firstChild.innerHTML = o.text; }
+    const [b, i] = e.lastChild.children;
+    b.style.left = `${o.lo * 100}%`; b.style.width = `${(o.hi - o.lo) * 100}%`; i.style.left = `${Math.min(1, Math.max(0, o.k)) * 100}%`;
+    e.classList.toggle('good', o.k >= o.lo && o.k <= o.hi);
+  }
+
+  /** A filmed moment can be passed over. */
+  skipping(on) { this.skip ??= this.layer.appendChild(h('div', 'skip')); this.skip.innerHTML = this.touchOn ? 'Mace ▸ skip' : 'Space ▸ skip'; this.skip.classList.toggle('on', on); }
 
   /** Red at the edge of sight when he is hit. */
   hurt(k) { this.pain = Math.min(1, (this.pain ?? 0) + k); }
@@ -206,6 +227,60 @@ export class Hud {
     for (; k < L.length; k++) if (L[k].style.display !== 'none') L[k].style.display = 'none';
   }
 
+  /** Where every enemy is: a mark over the head of those in sight, an arrow at
+   * the edge toward the nearest of the others. */
+  foes(list, camera, from, mark, near) {
+    const M = (this.foeMarks ??= Array.from({ length: 12 }, () => { const e = h('div', 'foe', '<svg viewBox="0 0 24 24"><path d="M12 21 3 6l9 4 9-4z"/></svg><span></span>'); this.layer.insertBefore(e, this.vital); return e; }));
+    const W = innerWidth, H = innerHeight, v = (this._fv ??= new THREE.Vector3());
+    let k = 0, edge = 0;
+    const L = list.length > 1 ? [...list].sort((a, b) => a.pos.distanceToSquared(from) - b.pos.distanceToSquared(from)) : list;
+    for (const n of L) {
+      if (k >= M.length) break;
+      const d = n.pos.distanceTo(from);
+      v.copy(n.pos); v.y += 2.45 * n.scale;
+      v.project(camera);
+      const behind = v.z > 1, seen = !behind && Math.abs(v.x) < 0.97 && Math.abs(v.y) < 0.95;
+      if (!seen && edge >= 4) continue;
+      const e = M[k++], b = n.mind?.blow;
+      let x, y, turn = 0;
+      if (seen) { x = ((v.x + 1) / 2) * W; y = ((1 - v.y) / 2) * H; }
+      else {
+        edge++;
+        const vx = behind ? -v.x : v.x, vy = behind ? -Math.abs(v.y) - 0.5 : v.y, a = Math.atan2(vy, vx * (W / H));
+        x = W / 2 + Math.cos(a) * 0.44 * W; y = H / 2 - Math.sin(a) * 0.36 * H; turn = -a - Math.PI / 2;
+      }
+      const cls = `foe on${seen ? '' : ' edge'}${n === mark ? ' mark' : ''}${b && !b.done ? ' strikes' : ''}`;
+      if (e.className !== cls) e.className = cls;
+      e.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      e.firstChild.style.transform = turn ? `rotate(${turn}rad)` : '';
+      const t = !seen || d > near * 0.6 ? `${Math.round(d)} m` : '';
+      if (e._t !== t) { e._t = t; e.lastChild.textContent = t; }
+    }
+    for (; k < M.length; k++) if (M[k].className !== 'foe') M[k].className = 'foe';
+  }
+
+  /** Blows in a row, the move just made, and the strength they have given him. */
+  fight(on, w, any) {
+    if (on !== this._fight) { this._fight = on; this.layer.classList.toggle('fight', on); }
+    const n = w.count, C = this.combo;
+    C.classList.toggle('on', n > 1);
+    if (n > 1) {
+      if (n !== this._n) { C.children[0].textContent = n; C.children[1].textContent = w.praise || 'blows'; C.classList.remove('hit'); void C.offsetWidth; C.classList.add('hit'); }
+      C.querySelector('i').style.width = `${Math.round(Math.min(1, w.left / 2.6) * 100)}%`;
+    }
+    this._n = n;
+    const name = w.nameT > 0 ? w.name : '';
+    if (name !== this._move) { this._move = name; if (name) this.moved.textContent = name; this.moved.classList.toggle('on', !!name); }
+    const M = this.vital.querySelector('.might'), f = Math.round(w.full * 100);
+    if (f !== this._might) {
+      this._might = f;
+      M.querySelector('i').style.width = `${f}%`;
+      const s = f >= 100 ? 'full' : f >= 50 ? 'half' : '';
+      M.className = `might ${s}`;
+      const b = this.tbtn.might; if (b) { b.classList.toggle('ready', f >= 50); b.classList.toggle('full', f >= 100); }
+    }
+  }
+
   fadeTo(on) { this.fade.classList.toggle('on', on); }
 
   // ---------------- pause ----------------
@@ -222,6 +297,7 @@ export class Hud {
         <button data-a="sens">Look speed: 1×</button>
         <button data-a="invert">Look: normal</button>
         <button data-a="blood">Blood: on</button>
+        <button data-a="sweep">Motion blur: on</button>
         <button data-a="restart">Restart chapter</button>
         <button data-a="title">Title screen</button>
       </div>
@@ -235,9 +311,13 @@ export class Hud {
         <tr><td>Jump · Vāyu's dash</td><td><kbd>Space</kbd> (again in mid-air to dash to a roof)</td></tr>
         <tr><td>Great leap</td><td>Hold <kbd>Space</kbd> standing still, release</td></tr>
         <tr><td>Tail swing</td><td>Hold <kbd>E</kbd> or right mouse; let go on the upswing</td></tr>
+        <tr><td>Fight</td><td><kbd>F</kbd> or left mouse: quick blow · <kbd>G</kbd> or right mouse: heavy blow · <kbd>Q</kbd> step aside</td></tr>
+        <tr><td>Rows of blows</td><td><kbd>F</kbd><kbd>F</kbd><kbd>F</kbd><kbd>F</kbd> smash · <kbd>F</kbd><kbd>G</kbd> throw them up, strike again in the air · <kbd>F</kbd><kbd>F</kbd><kbd>G</kbd> whirl · <kbd>F</kbd><kbd>F</kbd><kbd>F</kbd><kbd>G</kbd> shake the earth · run and <kbd>F</kbd> charge · jump and <kbd>F</kbd> fall on them</td></tr>
+        <tr><td>Vāyu’s strength</td><td><kbd>V</kbd> with the bar half full: the roar · full: the storm. A step aside at the last instant slows the world.</td></tr>
         <tr><td>Dive</td><td><kbd>Q</kbd></td></tr>
         <tr><td>Fly (once unlocked)</td><td><kbd>Shift</kbd> + <kbd>Space</kbd> in the air; steer with the view</td></tr>
-        <tr><td>Mace · interact</td><td><kbd>F</kbd> or left mouse; three blows in a row end in a smash; from the air he drops on them</td></tr>
+        <tr><td>Talk · lift · take</td><td><kbd>F</kbd></td></tr>
+        <tr><td>The bow</td><td>Look at the mark; hold <kbd>F</kbd> or left mouse to draw, let go to shoot. A full draw flies flat and strikes hard.</td></tr>
         <tr><td>Dodge</td><td><kbd>Q</kbd> on the ground, with a direction</td></tr>
         <tr><td>Change size</td><td><kbd>X</kbd></td></tr>
         <tr><td>Face the objective</td><td><kbd>T</kbd></td></tr>
@@ -288,6 +368,7 @@ export class Hud {
       this.pause.querySelector('[data-a=voice]').textContent = `Voices: ${state.voice ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=music]').textContent = `Music: ${state.music ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=blood]').textContent = `Blood: ${state.blood ? 'on' : 'off'}`;
+      this.pause.querySelector('[data-a=sweep]').textContent = `Motion blur: ${state.sweep ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=quality]').textContent = `Quality: ${state.quality}`;
       if (state.sens != null) this.pause.querySelector('[data-a=sens]').textContent = `Look speed: ${state.sens}×`;
       if (state.invertY != null) this.pause.querySelector('[data-a=invert]').textContent = `Look: ${state.invertY ? 'inverted' : 'normal'}`;
@@ -298,7 +379,7 @@ export class Hud {
   buildTouch() {
     const t = (this.touch = h('div', 'touch'));
     this.tbtn = {};
-    for (const [k, label] of [['swing', 'Swing'], ['jump', 'Jump'], ['dive', 'Dive'], ['act', 'Mace'], ['size', 'Size'], ['map', 'Map'], ['pause', '❚❚']]) {
+    for (const [k, label] of [['swing', 'Swing'], ['jump', 'Jump'], ['dive', 'Dive'], ['act', 'Mace'], ['heavy', 'Heavy'], ['might', 'Power'], ['size', 'Size'], ['map', 'Map'], ['pause', '❚❚']]) {
       const b = h('div', `tbtn ${k === 'map' ? 'tmap' : k === 'pause' ? 'tpause' : k}`, label);
       t.appendChild(b);
       this.tbtn[k] = b;
@@ -436,7 +517,7 @@ export class Hud {
     this.mapBase = true;
   }
 
-  drawMap(playerPos, yaw, targets, burning) {
+  drawMap(playerPos, yaw, targets, burning, foes = []) {
     if (!this.mapBase) return;
     const g = this.mapCanvas.getContext('2d');
     const C = this.mapCanvas.width;
@@ -478,6 +559,13 @@ export class Hud {
       g.beginPath(); g.arc(C / 2 + x, C / 2 + y, 9, 0, Math.PI * 2); g.fill();
       g.strokeStyle = '#3a1a10'; g.lineWidth = 3; g.stroke();
     }
+    for (const n of foes) {
+      const dx = (n.pos.x - playerPos.x) * scale, dz = (n.pos.z - playerPos.z) * scale, c = Math.cos(yaw), s = Math.sin(yaw);
+      let x = dx * c - dz * s, y = dx * s + dz * c;
+      const r = Math.hypot(x, y), R = C / 2 - 12;
+      if (r > R) { x *= R / r; y *= R / r; }
+      g.fillStyle = '#ff4a30'; g.beginPath(); g.arc(C / 2 + x, C / 2 + y, 7, 0, Math.PI * 2); g.fill();
+    }
     // The player, pointing up.
     g.fillStyle = '#ffffff';
     g.beginPath();
@@ -504,8 +592,8 @@ export class Hud {
     more.style.visibility = done ? 'visible' : 'hidden';
   }
 
-  dialogueChoices(list, pick) {
-    this.dlg.querySelector('.who').textContent = 'Hanumān';
+  dialogueChoices(list, pick, who) {
+    this.dlg.querySelector('.who').textContent = who ?? 'Hanumān';
     this.dlg.querySelector('.who').style.display = '';
     this.dlg.classList.remove('narration');
     this.dlg.querySelector('.say').textContent = '';
@@ -557,6 +645,7 @@ export class Hud {
       label(RISHYAMUKA.x - 330, RISHYAMUKA.z + 60, 'Ṛṣyamūka');
       label(KISHKINDHA.x, KISHKINDHA.z + 8, 'Kiṣkindhā', true);
       label(AYODHYA.x, AYODHYA.z + 8, 'Ayodhyā', true);
+      for (const [p, t] of [[SIDDHASHRAMA, 'Siddhāśrama'], [MITHILA, 'Mithilā'], [CHITRAKUTA, 'Citrakūṭa'], [PANCHAVATI, 'Pañcavaṭī'], [VALMIKI, 'Vālmīki’s hermitage'], [CAVE, 'Svayaṃprabhā’s cave']]) label(p.x, p.z + 8, t);
       label(OSHADHI.x, OSHADHI.z + 60, 'The snows');
       if (this.setu?.laid) { const [ax, ay] = P(SETU.x0, SETU.z0), [bx, by] = P(SETU.x1, SETU.z1); g.strokeStyle = '#e8d2a0'; g.lineWidth = 5; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
       label(MAINAKA.x + 260, MAINAKA.z + 8, 'Maināka');

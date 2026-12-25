@@ -15,7 +15,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3
 const TIME = { belly: 1.25, chest: 0.95, back: 0.9, head: 1.15, arm: 1.3, leg: 1.2 };
 
 /** A hand to a place in the world: the elbow stays out, down and to its side. */
-export function handTo(B, side, to, D, w) {
+export function handTo(B, side, to, D, w, pole = null) {
   const S = B[side + 'Arm'], E = B[side + 'ForeArm'], H = B[side + 'Hand'];
   if (!S || !E || !H || w < 0.01) return;
   _a.setFromMatrixPosition(S.matrixWorld);
@@ -24,7 +24,7 @@ export function handTo(B, side, to, D, w) {
   _d.subVectors(to, _a);
   const L = clamp(_d.length(), Math.abs(l1 - l2) + 0.01, (l1 + l2) * 0.995);
   _d.normalize();
-  _k.copy(D(side === 'Left' ? -0.8 : 0.8, -0.75, -0.25));
+  _k.copy(pole ?? D(side === 'Left' ? -0.8 : 0.8, -0.75, -0.25));
   _k.addScaledVector(_d, -_k.dot(_d)).normalize();
   const x = (l1 * l1 - l2 * l2 + L * L) / (2 * L), y = Math.sqrt(Math.max(0, l1 * l1 - x * x));
   const elbow = _k.multiplyScalar(y).addScaledVector(_d, x);
@@ -183,9 +183,10 @@ export function sleepPose(char, D, side, t, holds) {
     aim('RightUpLeg', 'RightLeg', 0.42, -0.90, 0.22); aim('RightLeg', 'RightFoot', -0.42, -0.90, -0.24);
     aim('LeftFoot', 'LeftToeBase', -0.35, -0.55, 0.75); aim('RightFoot', 'RightToeBase', 0.6, -0.55, 0.55);
     aim('LeftArm', 'LeftForeArm', -0.55, -0.82, -0.05); aim('LeftForeArm', 'LeftHand', 0.86, -0.18, 0.46 + breath);
-    aim('RightArm', 'RightForeArm', 0.93, 0.34, -0.04); aim('RightForeArm', 'RightHand', -0.05, 1, 0.02);
-    turn('Neck', D(0, 1, 0), 0.30); turn('Head', D(0, 1, 0), 0.38);
-    turn('Neck', D(1, 0, 0), -0.12);
+    aim('RightArm', 'RightForeArm', 0.50, -0.86, -0.06); aim('RightForeArm', 'RightHand', 0.22, -0.97, 0.02 + breath);
+    // Head and shoulders up on the pillow, his face fallen a little to one side.
+    turn('Spine2', D(1, 0, 0), -0.13); turn('Neck', D(1, 0, 0), -0.17); turn('Head', D(1, 0, 0), -0.05);
+    turn('Neck', D(0, 1, 0), 0.12); turn('Head', D(0, 1, 0), 0.22);
     return;
   }
   // On one side: that arm goes under the cheek, the knees are drawn up.

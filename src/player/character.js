@@ -8,7 +8,7 @@
 // Mixamo-compatible humanoid GLB with the same clips works.
 
 import * as THREE from 'three';
-import { Pain, sleepPose } from './pain.js';
+import { Pain, sleepPose, handTo } from './pain.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -115,6 +115,24 @@ const once = (key, make) => { if (!shared.has(key)) shared.set(key, make()); ret
 function prop(name) {
   const m = new THREE.Mesh(assets.parts.get(name), assets.mats.sheet);
   return m;
+}
+
+/** A bow with a string that can be drawn, and an arrow to lay on it. */
+function bow() {
+  const o = new THREE.Group(), wood = prop('bow'), T = [new THREE.Vector3(0, 0.845, -0.135), new THREE.Vector3(0, -0.845, -0.135)];
+  const geo = new THREE.CylinderGeometry(0.0032, 0.0032, 1, 5).translate(0, 0.5, 0), mat = new THREE.MeshStandardMaterial({ color: '#efe4c8', roughness: 0.7 });
+  const S = T.map(() => new THREE.Mesh(geo, mat)), arrow = prop('arrow');
+  arrow.visible = false;
+  o.add(wood, ...S, arrow);
+  /** Bring the string to p (in the bow's own measure); null: let it go straight. */
+  o.draw = (p, laid) => {
+    const q = p ?? new THREE.Vector3(0, 0, -0.135);
+    S.forEach((m, i) => { m.position.copy(T[i]); const d = q.clone().sub(T[i]), l = d.length(); m.scale.y = l; m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(l)); });
+    arrow.visible = !!laid;
+    if (laid) { const d = new THREE.Vector3(0.012, 0.03, 0.02).sub(q).normalize(); arrow.position.copy(q).addScaledVector(d, 0.47); arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d); }
+  };
+  o.draw(null, false);
+  return o;
 }
 
 /** Height of the character in its bind pose, from the head bone. */
@@ -415,7 +433,7 @@ export class Character {
     let chains = null;
     model.traverse((o) => { if (o.userData.soft) chains = JSON.parse(o.userData.soft); });
     // Normalise to a target height so every export lines up.
-    const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9, rama: 2.0, lakshmana: 1.96, sugriva: 1.94, vibhishana: 2.2, mandodari: 1.76, sage: 1.78, child: 1.95, citizen: 1.84, lady: 1.68, vanara: 1.7 }[kind] ?? 1.7);
+    const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9, rama: 2.0, lakshmana: 1.96, sugriva: 1.94, vibhishana: 2.2, mandodari: 1.76, surasa: 1.76, sage: 1.78, child: 1.95, boy: 1.5, king: 1.82, citizen: 1.84, lady: 1.68, vanara: 1.7 }[kind] ?? 1.7);
     this.unit = target / this.baseHeight;
     this.soft = chains ? new Soft(chains, this.bones, model) : null; // measured before the figure is scaled
     model.scale.setScalar(this.unit);
@@ -474,7 +492,7 @@ export class Character {
     this.reel = new Reel();
     this.blow = null; // { B, u, pitch }: a blow on its way
     this.pain = new Pain(this);
-    this.pose = { ward: 0, arms: 0, swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0, tread: 0, hold: 0, draw: 0 };
+    this.pose = { ward: 0, arms: 0, swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0, tread: 0, hold: 0, draw: 0, kneel: 0, knees: 0, roar: 0 };
     if (kind === 'hanuman') this.dressHanuman();
     if (kind === 'angada') {
       // A vānara: the same living tail as Hanumān's, in a golden coat.
@@ -482,7 +500,7 @@ export class Character {
       this.tail = new Tail(this.tailMat, 20);
     }
     if (kind === 'sugriva') this.tail = new Tail((this.tailMat = furMaterial(0xe0a860)), 20);
-    if (kind === 'rama' || kind === 'lakshmana') this.dressPrince();
+    if (kind === 'rama' || kind === 'lakshmana' || kind === 'boy') this.dressPrince();
     if (kind === 'child') this.tail = new Tail((this.tailMat = furMaterial(0xdc9a62)), 18);
     if (kind === 'vanara') this.tail = new Tail((this.tailMat = furMaterial(0xc09058)), 20);
     if (kind === 'ravana') this.dressRavana();
@@ -548,24 +566,43 @@ export class Character {
 
   /** A bow slung across the back, and the same bow in the hand when he draws it. */
   dressPrince() {
-    this.slung = this.attach('Spine2', prop('bow'), [0.02, 0.05, -0.19], [0, Math.PI, 0.62], 1);
-    this.bow = this.attach('LeftHand', prop('bow'), [0, 0.075, 0.03], [0, 0, 0], 1.05);
+    this.slung = this.attach('Spine2', bow(), [0.02, 0.05, -0.19], [0, Math.PI, 0.62], 1);
+    this.bow = this.attach('LeftHand', bow(), [0, 0.075, 0.03], [0, 0, 0], 1.05);
     this.bow.visible = false;
   }
 
+  /** Anyone may take up a bow, laying aside what he holds. */
+  takeBow() { if (this.bow) return; this.bare(); this.arm = null; this.dressPrince(); }
+  /** With nothing in his hands. */
+  bare(k = true) { for (const o of [this.arm, this.lantern]) if (o) o.visible = !k; }
+
   /** Bow arm out, string hand at the cheek. */
   drawBow(k, D) {
-    const B = this.bones;
-    aimBone(B.Spine1, B.Spine2, D(0.1, 1, -0.06), k * 0.5);
-    aimBone(B.LeftArm, B.LeftForeArm, D(-0.12, 0.06, 1), k);
-    aimBone(B.LeftForeArm, B.LeftHand, D(-0.06, 0.06, 1), k);
-    aimBone(B.RightArm, B.RightForeArm, D(0.92, 0.12, 0.1), k);
-    aimBone(B.RightForeArm, B.RightHand, D(-0.72, 0.16, 0.66), k);
+    const B = this.bones, up = Math.tan(this.aimUp ?? 0), pull = this.pull ?? 1, sc = this.root.scale.x;
+    // He stands side-on to the mark: the chest turned, the face not.
+    const side = _q2.setFromAxisAngle(D(0, 1, 0), 0).clone(), axis = new THREE.Vector3().crossVectors(D(0, 0, 1).clone(), D(1, 0, 0)).normalize();
+    const turn = (n, a) => B[n] && turnWorld(B[n], side.setFromAxisAngle(axis, a * k));
+    for (const n of ['Spine', 'Spine1', 'Spine2']) turn(n, 0.30 + 0.09 * pull);
+    turn('Neck', -0.45 - 0.13 * pull); turn('Head', -0.45 - 0.14 * pull);
     this.model.updateMatrixWorld(true);
-    _m0.makeBasis(D(-1, 0, 0), D(0, 1, 0), D(0, 0, 1));
+    const F = D(0, up, 1).normalize().clone(), X = D(-1, 0, 0).clone(), Y = new THREE.Vector3().crossVectors(F, X);
+    aimBone(B.LeftArm, B.LeftForeArm, F, k);
+    aimBone(B.LeftForeArm, B.LeftHand, F, k);
+    this.act.palm('Left', F.clone(), D(1, 0, 0.35).clone(), k, { curl: 1.05 });
+    this.model.updateMatrixWorld(true);
+    _m0.makeBasis(X, Y, F);
     _q1.setFromRotationMatrix(_m0);
     this.bow.parent.getWorldQuaternion(_q2).invert();
     this.bow.quaternion.copy(_q2.multiply(_q1));
+    this.bow.updateMatrixWorld(true);
+    // His fingers have the string, straight behind the grip; it comes back with them.
+    const nock = new THREE.Vector3(0, 0.03, -0.14 - 0.47 * pull), held = this.loosed ? 0 : 1;
+    const at = this.bow.localToWorld(nock.clone());
+    // Loosed: the hand flies back past his ear, and then for another arrow.
+    if (!held) at.addScaledVector(F, -0.42 * sc).addScaledVector(D(1, 0, 0), 0.10 * sc);
+    handTo(B, 'Right', at.addScaledVector(F, -0.03 * sc), D, k, D(0.9, 0.25, -0.9));
+    this.act.palm('Right', D(-0.35, up * 0.6, 1).clone(), D(-1, 0, -0.35).clone(), k, { curl: held ? 0.8 : 0.3 });
+    this.bow.draw(k > 0.6 && held ? nock : null, k > 0.6 && held);
   }
 
   dressRavana() {
@@ -673,8 +710,16 @@ export class Character {
       aimBone(B.LeftForeArm, B.LeftHand, D(0.1, 0.75, 0.7), P.ward);
       this.point = D(-1, 0.25, 0.25); this.pointW = Math.max(P.arms, P.ward);
     }
+    if (P.roar > 0.01) {
+      // Chest out, arms flung wide, head back.
+      for (const [n, q] of [['Spine1', 0.14], ['Spine2', 0.16], ['Neck', 0.14], ['Head', 0.16]]) if (B[n]) turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), q * P.roar));
+      aimBone(B.LeftArm, B.LeftForeArm, D(-0.92, 0.05, -0.18), P.roar); aimBone(B.LeftForeArm, B.LeftHand, D(-0.55, 0.75, 0.25), P.roar);
+      aimBone(B.RightArm, B.RightForeArm, D(0.92, 0.05, -0.18), P.roar); aimBone(B.RightForeArm, B.RightHand, D(0.55, 0.75, 0.25), P.roar);
+    }
     if (this.blow) this.swing(this.blow, D);
     this.sway(ctx);
+    const seat = ctx.seated ? this.weights.sit ?? 0 : 0;
+    if (seat > 0.01) this.settle(seat, D);
     // Carrying the mace on the shoulder, as Hanumān is shown: the right arm
     // bent with the fist before the shoulder, the haft resting over it and
     // the head behind. (Held straight from the hand it would drag.)
@@ -682,6 +727,30 @@ export class Character {
     if (carry > 0.01 && B.RightArm) {
       aimBone(B.RightArm, B.RightForeArm, D(0.3, -0.85, 0.28), carry);
       aimBone(B.RightForeArm, B.RightHand, D(-0.12, 0.8, 0.55), carry);
+    }
+    if (P.kneel > 0.01) {
+      // Down on his right knee, the left foot flat before him.
+      const k = P.kneel, s = this.root.scale.x;
+      shift(B.Hips, _v0.set(0, -0.44 * s * k, 0));
+      aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.16, -0.06, 1), k); aimBone(B.LeftLeg, B.LeftFoot, D(0, -1, -0.12), k);
+      aimBone(B.RightUpLeg, B.RightLeg, D(0.10, -1, 0.10), k); aimBone(B.RightLeg, B.RightFoot, D(0, -0.14, -1), k);
+      this.kneeOn(k, ['Right']);
+      for (const n of ['Spine', 'Spine1']) turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), -0.16 * k));
+      aimBone(B.LeftArm, B.LeftForeArm, D(-0.30, -0.80, 0.55), k * 0.8); aimBone(B.RightArm, B.RightForeArm, D(0.30, -0.80, 0.55), k * 0.8);
+    }
+    if (this.stamp > 0.01) {
+      // The right foot lifted, to be brought down hard (or because someone is lifting it).
+      const k = Math.min(1, this.stamp);
+      aimBone(B.RightUpLeg, B.RightLeg, D(0.12, -1 + 0.95 * k, 0.95 * k), Math.min(1, k * 4)); aimBone(B.RightLeg, B.RightFoot, D(0.04, -1, 0.05), Math.min(1, k * 4));
+    }
+    if (this.stoop > 0.01) for (const [n, a] of [['Hips', -0.55], ['Spine', -0.35], ['Spine1', -0.35], ['Spine2', -0.22], ['Head', 0.5]]) turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), a * this.stoop)); // bent right over
+    if (P.knees > 0.01) {
+      // On both knees, sitting back a little on the heels.
+      const k = P.knees;
+      shift(B.Hips, _v0.set(0, -0.50 * this.root.scale.x * k, 0));
+      for (const [n, x] of [['Left', -0.12], ['Right', 0.12]]) { aimBone(B[n + 'UpLeg'], B[n + 'Leg'], D(x, -0.92, 0.42), k); aimBone(B[n + 'Leg'], B[n + 'Foot'], D(0, -0.06, -1), k); }
+      this.kneeOn(k, ['Left', 'Right']);
+      for (const n of ['Spine', 'Spine1']) turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), 0.10 * k));
     }
     if (P.hold > 0.01) {
       // Both arms up under a burden.
@@ -701,12 +770,19 @@ export class Character {
       aimBone(B.LeftLeg, B.LeftFoot, D(-0.1, -1, -0.30 + 0.45 * M), P.tread);
       aimBone(B.RightLeg, B.RightFoot, D(0.1, -1, -0.30 - 0.45 * M), P.tread);
     }
+    // Holding something out, or holding on to it: { L, R } in the world, w how far.
+    if (this.hands) for (const [side, k] of [['Left', 'L'], ['Right', 'R']]) if (this.hands[k]) {
+      this.model.updateMatrixWorld(true);
+      handTo(B, side, this.hands[k], D, this.hands.w ?? 1);
+      this.act.palm(side, D(0, 0, 1).clone(), D(side === 'Left' ? 1 : -1, this.hands.up ?? 0.5, 0).clone(), this.hands.w ?? 1, { curl: this.hands.curl ?? 0.45 });
+    }
     if (this.arm && !this.mace) this.hold(this.arm, this.point, this.pointW);
     if (this.mace) {
       const mace = this.mace;
       this.stow(!!this.stowed);
       if (this.stowed) return;
       if (this.blow) return this.hold(mace, this.point, this.pointW);
+      if (P.roar > 0.3) return this.hold(mace, D(0.35, 0.92, 0.1), P.roar); // held up to the sky
       mace.quaternion.identity();
       if (mace.home) mace.position.copy(mace.home.p);
       if (carry > 0.01) {
@@ -736,7 +812,7 @@ export class Character {
       return D(-Math.sin(q) * Math.cos(e), Math.sin(e), Math.cos(q) * Math.cos(e));
     };
     const k = sweep(S, u, 0, stop), turn = (S.from[0] + (S.to[0] - S.from[0]) * k) * 0.30;
-    const bend = S.from[1] > 1 ? (k - 0.35) * 0.65 : 0.12 * Math.sin(Math.PI * k);
+    const bend = S.lift && S.two ? (0.3 - k) * 0.7 : S.from[1] > 1 ? (k - 0.35) * 0.65 : 0.12 * Math.sin(Math.PI * k);
     // The trunk.
     for (const [n, q] of [['Spine', 0.35], ['Spine1', 0.35], ['Spine2', 0.30]]) if (B[n]) {
       turnWorld(B[n], _q2.setFromAxisAngle(_up, turn * q * w));
@@ -755,7 +831,7 @@ export class Character {
     }
     aimBone(B.RightArm, B.RightForeArm, dir(0), w);
     aimBone(B.RightForeArm, B.RightHand, dir(0.035), w);
-    if (S.from[1] > 1) { // both hands on it
+    if (S.from[1] > 1 || S.two) { // both hands on it
       aimBone(B.LeftArm, B.LeftForeArm, dir(0, -0.35), w);
       aimBone(B.LeftForeArm, B.LeftHand, dir(0.035, -0.5), w);
     } else { // the other arm swings wide against it
@@ -775,6 +851,12 @@ export class Character {
   }
 
   /** Lay a weapon in the hand along a direction in the world. */
+  /** Kneeling: the knee is on the ground, no higher and no lower. */
+  kneeOn(k, legs) {
+    const s = this.root.scale.x, y = Math.min(...legs.map((n) => _v0.setFromMatrixPosition(this.bones[n + 'Leg'].matrixWorld).y));
+    shift(this.bones.Hips, _v0.set(0, (this.root.position.y + 0.075 * s - y) * k, 0));
+  }
+
   hold(prop, dir, w) {
     prop.home ??= { p: prop.position.clone(), s: prop.scale.x, q: prop.quaternion.clone() };
     prop.quaternion.copy(prop.home.q ?? _q1.identity());
@@ -863,6 +945,25 @@ export class Character {
     this.ragdoll = null;
   }
 
+  /** Sat down: the hands rest in the lap or on the knees, her knees together, and the back is easy. */
+  settle(w, D) {
+    const B = this.bones, she = SHE.has(this.kind);
+    if (!B.LeftUpLeg || !B.LeftForeArm) return;
+    for (const [side, s] of [['Left', -1], ['Right', 1]]) {
+      if (she) {
+        aimBone(B[side + 'UpLeg'], B[side + 'Leg'], D(0.02 * s, -0.10, 1), w);
+        aimBone(B[side + 'Leg'], B[side + 'Foot'], D(0.02 * s, -1, side === 'Left' ? 0.02 : -0.08), w);
+        aimBone(B[side + 'Arm'], B[side + 'ForeArm'], D(0.20 * s, -0.96, 0.16), w);
+        aimBone(B[side + 'ForeArm'], B[side + 'Hand'], D(-0.52 * s, side === 'Left' ? -0.16 : -0.22, 0.80), w);
+        this.act.palm(side, D(-0.80 * s, -0.12, 0.55), D(0, side === 'Left' ? -1 : 1, 0.1), w, { curl: 0.28 });
+      } else if (this.kind !== 'ravana') {
+        aimBone(B[side + 'Arm'], B[side + 'ForeArm'], D(0.30 * s, -0.90, 0.34), w);
+        aimBone(B[side + 'ForeArm'], B[side + 'Hand'], D(-0.08 * s, -0.24, 1), w);
+        this.act.palm(side, D(-0.10 * s, -0.45, 1), D(0, -1, -0.3), w, { curl: 0.35 });
+      }
+    }
+  }
+
   /**
    * ctx: fwd, right, toAnchor, time; planted (0..1) and ground(x, z, y) to
    * stand on it; gaze, a point to look at; lean (0..1) how far weight tells.
@@ -891,10 +992,11 @@ export class Character {
       this.act.update(dt);
       this.applyPoses(ctx);
       if (this.lodLevel < 2 && !ctx.asleep) {
-        this.body.stand(dt, scale, ctx.planted ?? 0, ctx.ground, ctx.seated, Math.max(this.pose.crouch, this.pain.knees));
+        this.body.stand(dt, scale, (ctx.planted ?? 0) * (1 - Math.max(this.pose.kneel, this.pose.knees, Math.min(1, (this.stamp ?? 0) * 6))), ctx.ground, ctx.seated, Math.max(this.pose.crouch, this.pain.knees));
         if (ctx.cling) this.body.cling(this.pose.climb, scale, ctx.cling);
         this.body.look(dt, ctx.gaze ?? null, near);
         this.act.head(dt);
+        if (ctx.solid) this.body.clear(dt, ctx.solid, scale);
       }
       if (this.rising) this.riseOn(dt);
       // What he holds goes through no one, himself included.
@@ -926,7 +1028,7 @@ export class Character {
   }
 }
 
-const _up = new THREE.Vector3(0, 1, 0), NONE = [];
+const _up = new THREE.Vector3(0, 1, 0), NONE = [], SHE = new Set(['sita', 'lady', 'mandodari', 'rakshasi', 'surasa']);
 const _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 /** Whether wounds are shown (the pause menu's choice). */
 export const WOUNDS_ON = { on: localStorage.getItem('sundara.blood') !== 'off' };

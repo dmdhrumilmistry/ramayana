@@ -1,12 +1,15 @@
 // Who speaks with which voice, and what a line's recording is called. Used by
 // the game and by scripts/voices, which makes the recordings.
 
+// One voice to a name: it is his in every chapter, whatever he feels.
 const VOICE = {
-  '': 'teller', 'Hanumān': 'hanuman', 'Rāma': 'rama', 'Lakṣmaṇa': 'lakshmana', 'Sītā': 'sita', 'Sugrīva': 'sugriva', 'Vālī': 'vali', 'Jāmbavān': 'jambavan', 'Aṅgada': 'angada',
-  'Rāvaṇa': 'ravana', 'Vibhīṣaṇa': 'vibhishana', 'Mandodarī': 'queen', 'Tārā': 'queen', 'Añjanā': 'mother', 'Trijaṭā': 'crone', 'Laṅkā': 'fury', 'Surasā': 'fury', 'Siṃhikā': 'fury', 'Rākṣasī': 'fury', 'Rākṣasīs': 'fury',
-  'Maināka': 'mountain', 'Kumbhakarṇa': 'mountain', 'Indrajit': 'warrior', 'Prahasta': 'warrior', 'Guard': 'warrior', 'Guards': 'warrior', 'Rākṣasa': 'warrior', 'Bharata': 'lakshmana', 'Suṣeṇa': 'sage', 'Nala': 'vanara', 'Nīla': 'vanara',
-  'Brahmā': 'sage', 'Indra': 'rama', 'The Sun': 'mountain', 'Vāyu': 'mountain', 'The Cāraṇas': 'queen', 'The Ocean': 'mountain',
-  Sage: 'sage', 'Vānara': 'vanara', 'Vānaras': 'vanara', Townsman: 'townsman', Townswoman: 'townswoman',
+  '': 'teller', 'Hanumān': 'hanuman', 'Rāma': 'rama', 'Lakṣmaṇa': 'lakshmana', 'Sītā': 'sita', 'Bharata': 'bharata', 'Śatrughna': 'shatrughna', 'Lava': 'lava', 'Kuśa': 'kusha',
+  'Sugrīva': 'sugriva', 'Vālī': 'vali', 'Jāmbavān': 'jambavan', 'Aṅgada': 'angada', 'Nala': 'nala', 'Nīla': 'nila', 'Suṣeṇa': 'sushena', 'Tārā': 'tara', 'Añjanā': 'anjana', 'Vānara': 'vanara', 'Vānaras': 'vanara',
+  'Rāvaṇa': 'ravana', Beggar: 'beggar', 'Vibhīṣaṇa': 'vibhishana', 'Kumbhakarṇa': 'kumbha', 'Indrajit': 'indrajit', 'Prahasta': 'prahasta', 'Mandodarī': 'mandodari', 'Trijaṭā': 'crone', 'Śūrpaṇakhā': 'siren', 'Mārīca': 'marica', 'Khara': 'khara', 'Tāṭakā': 'tataka',
+  'Laṅkā': 'lankini', 'Surasā': 'surasa', 'Siṃhikā': 'simhika', 'Rākṣasī': 'fury', 'Rākṣasīs': 'fury', 'Guard': 'warrior', 'Guards': 'warrior', 'Rākṣasa': 'warrior',
+  'Daśaratha': 'dasharatha', 'Kaikeyī': 'kaikeyi', 'Janaka': 'janaka', 'Guha': 'guha', 'Viśvāmitra': 'vishvamitra', 'Paraśurāma': 'axeman', 'Vālmīki': 'poet', 'Svayaṃprabhā': 'svayam', 'Jaṭāyu': 'jatayu', 'Sampāti': 'sampati', 'Mātali': 'matali',
+  'Brahmā': 'brahma', 'Indra': 'indra', 'The Sun': 'sun', 'Vāyu': 'vayu', 'Agni': 'agni', 'Garuḍa': 'garuda', 'The Earth': 'earth', 'The Ocean': 'ocean', 'Maināka': 'mainaka', 'The Cāraṇas': 'caranas',
+  Sage: 'sage', Townsman: 'townsman', Townswoman: 'townswoman',
 };
 
 /** The voice for a name; child: Hanumān while he is small. */

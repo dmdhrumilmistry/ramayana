@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { assets } from './assets.js';
 import { solidOf } from './solid.js';
+import { card } from '../render/canopy.js';
 import { FAR } from '../render/farshade.js';
 
 // Wood, by where it lies on the leaf sheet: bark and palm bark, silver bark.
@@ -80,7 +81,7 @@ export function plantTrees(list, mats, collider, anchors) {
   const tint = new THREE.Color();
   const partsOf = (type) => {
     const metal = type === 'silver' || type === 'golden';
-    return { hi: [{ geo: assets.nature.get(type), mat: metal ? mats.gilded : mats.nature }], lo: [{ geo: assets.nature.get(type + '_far'), mat: metal ? mats.gilded : mats.far }] };
+    return { hi: [{ geo: assets.nature.get(type), mat: metal ? mats.gilded : mats.nature }], lo: [{ geo: card(mats.portraits, type), mat: metal ? mats.cardGilded : mats.card, hull: assets.nature.get(type + '_far'), dark: metal ? mats.gilded : mats.far }] };
   };
 
   // Sort trees into cells.
@@ -116,7 +117,7 @@ export function plantTrees(list, mats, collider, anchors) {
       fill(im, items, false);
       items.forEach((t, k) => bucket(loSlot, t.i, () => []).push({ im, k }));
       // Its shadow on the wide land is cast by a copy that is never seen.
-      const dark = new THREE.InstancedMesh(part.geo, part.mat, items.length);
+      const dark = new THREE.InstancedMesh(part.hull, part.dark, items.length);
       dark.instanceMatrix = new THREE.InstancedBufferAttribute(im.instanceMatrix.array.slice(), 16);
       dark.castShadow = true;
       dark.layers.set(FAR);

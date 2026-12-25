@@ -72,6 +72,7 @@ export class Kit {
     this.anchors = [];
     this.roofs = [];
     this.lamps = [];
+    this.loose = []; this.hung = []; // what is not built in (loose.js)
     this.glows = []; // lamps whose light falls on what is round them, indoors
     this.chunkKey = '0,0';
     this.region = ''; // 'far': of the mainland, not drawn from across the sea
@@ -94,7 +95,7 @@ export class Kit {
   unlit(on) { dark = on; }
 
   /** Lamplight, indoors: how bright it is. */
-  glow(x, y, z, power) { const p = this.world(x, y, z); this.glows.push({ x: p.x, y: p.y, z: p.z, power, ph: Math.random() * 40 }); }
+  glow(x, y, z, power) { const p = this.world(x, y, z), g = { x: p.x, y: p.y, z: p.z, power, dim: 1, ph: Math.random() * 40 }; this.glows.push(g); return g; }
 
   push(x = 0, y = 0, z = 0, yaw = 0, sx = 1) {
     _m.makeRotationY(yaw);
@@ -162,6 +163,11 @@ export class Kit {
     for (let i = 0; i < idx.length; i++) I[i] = idx[i] + b.n;
     b.P.push(P); b.N.push(N); b.U.push(U); b.C.push(C); b.I.push(I);
     b.n += n;
+  }
+
+  /** Something that stands there by its own weight, and can be moved. o: { yaw, lamp, glow, flame }. */
+  stand(name, x, y, z, w = 1, h = w, d = w, o = {}) {
+    this.loose.push({ name, at: this.world(x, y, z), s: new THREE.Vector3(w, h, d), yaw: (o.yaw ?? 0) + this.yaw(), lamp: o.lamp, glow: o.glow, flame: o.flame ?? 0 });
   }
 
   /**
@@ -360,7 +366,9 @@ export class Kit {
 
   lamp(x, y, z, size = 0.5) {
     const p = this.world(x, y, z);
-    this.lamps.push({ x: p.x, y: p.y, z: p.z, s: size });
+    const l = { x: p.x, y: p.y, z: p.z, s: size };
+    this.lamps.push(l);
+    return l;
   }
 
   /** Merge everything into meshes. */

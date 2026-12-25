@@ -344,7 +344,7 @@ class Wander {
   leave() {
     const g = this.g;
     for (const n of [...g.cast.list]) if (n.kind === 'guard' && n.behave !== 'patrol' && !g.household.here?.includes(n)) g.cast.remove(n);
-    g.combat.boss = null; this.fightOn = null; this.status();
+    g.combat.boss = null; g.combat.arena = null; this.fightOn = null; this.status();
   }
 
   /** Death, or a fall out of the world: back to the nearest place he knows. */

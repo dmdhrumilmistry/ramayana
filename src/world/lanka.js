@@ -9,7 +9,7 @@ import { Collider } from './collide.js';
 import { groundRing, heightAt, landAt } from './terrain.js';
 import { plantTrees, scatterRocks } from './nature.js';
 import { mansion, torana, gopura, goldenWall, palace, pushpaka, groveTemple, guardianTemple, chhatri, PAL, seeded } from './architecture.js';
-import { LANKA, GROVE, POOLS, POOL_DEPTH, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, WORLD, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, OSHADHI } from './layout.js';
+import { LANKA, GROVE, POOLS, POOL_DEPTH, TEMPLE_HILL, ARISTA, MAHENDRA, MAINLAND_Z, WORLD, RISHYAMUKA, PAMPA, KISHKINDHA, AYODHYA, OSHADHI, SIDDHASHRAMA, CHITRAKUTA, PANCHAVATI, VALMIKI, MITHILA } from './layout.js';
 import { buildRealms, cleared, Setu } from './realms.js';
 import { rng, angleDelta, makeNoise2, fbm, smoothstep } from '../core/math.js';
 
@@ -229,7 +229,7 @@ export function buildWorld(mats) {
   // The low stone seat under the simshapa where Sītā waits.
   kit.site(places.sita.x, places.sita.z);
   kit.push(places.sita.x, places.sita.y, places.sita.z, places.sitaYaw);
-  kit.box('plinth', PAL.none, -0.34, 0.12, -0.70, 1.5, 0.56, 0.72, { topTile: 'marble', bay: 0.75 });
+  kit.box('plinth', PAL.none, -0.04, 0.12, -0.70, 1.5, 0.56, 0.72, { topTile: 'marble', bay: 0.75 });
   kit.pop();
 
   // ---- Trees ----
@@ -302,6 +302,7 @@ export function buildWorld(mats) {
     const h = heightAt(x, z);
     if (h < 3 || !wooded(x, z)) continue;
     n++;
+    if (cleared(x, z)) { R(); R(); continue; }
     addTree(h > 220 ? 'pine' : R() < 0.5 ? 'banyan' : R() < 0.6 ? 'palm' : 'ashoka', x, z, R.range(0.8, 1.5));
   }
   for (let i = 0, n = 0; n < 900 && i < 9000; i++) {
@@ -324,6 +325,14 @@ export function buildWorld(mats) {
   woods(RISHYAMUKA.x, RISHYAMUKA.z, 18, 460, 420, 3000, (h, u) => (h > 150 && u < 0.6 ? 'pine' : u < 0.6 ? 'banyan' : 'ashoka'));
   woods(KISHKINDHA.x, KISHKINDHA.z, KISHKINDHA.r + 8, 420, 260, 2000, (h, u) => (u < 0.5 ? 'banyan' : u < 0.8 ? 'ashoka' : 'pine'));
   woods(AYODHYA.x, AYODHYA.z, AYODHYA.r + 20, 520, 280, 2200, (h, u) => (u < 0.5 ? 'banyan' : u < 0.85 ? 'ashoka' : 'palm'));
+  // Tāṭakā's forest stands close and dark; the other hermitages have their own trees.
+  woods(SIDDHASHRAMA.x, SIDDHASHRAMA.z, 40, 210, 300, 1800, (h, u) => (u < 0.72 ? 'banyan' : u < 0.9 ? 'ashoka' : 'palm'), true);
+  woods(CHITRAKUTA.x, CHITRAKUTA.z, 25, 150, 110, 700, (h, u) => (u < 0.5 ? 'ashoka' : u < 0.8 ? 'banyan' : 'pine'), true);
+  woods(PANCHAVATI.x, PANCHAVATI.z, 38, 170, 130, 1000, (h, u) => (h < 6 ? 'palm' : u < 0.5 ? 'banyan' : 'ashoka'), true);
+  woods(VALMIKI.x, VALMIKI.z, 35, 150, 110, 900, (h, u) => (u < 0.5 ? 'banyan' : 'ashoka'), true);
+  woods(MITHILA.x, MITHILA.z, MITHILA.r + 8, 260, 90, 800, (h, u) => (u < 0.5 ? 'banyan' : 'ashoka'));
+  for (let i = 0; i < 5; i++) { const a = 0.55 + i * 1.02; addTree('banyan', PANCHAVATI.x - Math.cos(a) * 25, PANCHAVATI.z - Math.sin(a) * 25, 1.25); } // the five banyans, north about the hut
+  for (const [P, r, n] of [[SIDDHASHRAMA, 31, 7], [VALMIKI, 27, 5]]) for (let i = 0; i < n; i++) { const a = Math.PI * 1.02 + (i / (n - 1)) * Math.PI * 0.96; addTree(i % 2 ? 'ashoka' : 'banyan', P.x + Math.cos(a) * r, P.z + Math.sin(a) * r, 1.05); }
   woods(OSHADHI.x, OSHADHI.z, 90, 620, 300, 2600, () => 'pine');
   // Where no undergrowth comes up: water, paths, floors.
   const bare = (x, z) => {
@@ -381,6 +390,7 @@ export function buildWorld(mats) {
   places.arista = new THREE.Vector3(ARISTA.x, heightAt(ARISTA.x, ARISTA.z), ARISTA.z);
 
   Object.assign(places, buildRealms(kit));
+  group.add(places.caveRock); delete places.caveRock;
   kit.build(group);
   const setu = new Setu(mats, collider);
   group.add(setu.group);
@@ -391,7 +401,7 @@ export function buildWorld(mats) {
   for (const l of kit.lamps) { const key = `${Math.floor(l.x / 160)},${Math.floor(l.z / 160)}`; if (!lampCells.has(key)) lampCells.set(key, []); lampCells.get(key).push(l); }
   for (const its of lampCells.values()) {
     const lamps = new THREE.InstancedMesh(lampGeo, mats.lamp, its.length);
-    its.forEach((l, i) => { m.makeScale(l.s, l.s * 1.3, l.s); m.setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, m); });
+    its.forEach((l, i) => { m.makeScale(l.s, l.s * 1.3, l.s); m.setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, m); l.mesh = lamps; l.i = i; });
     lamps.computeBoundingSphere();
     lampMeshes.push(lamps);
     group.add(lamps);
@@ -402,7 +412,7 @@ export function buildWorld(mats) {
     for (const l of lampMeshes) l.visible = l.boundingSphere.distanceToPoint(cam) < 900;
     boulders.update(cam);
   } };
-  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, moats, pools, forest, bare, setu };
+  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, loose: kit.loose, hung: kit.hung, moats, pools, forest, bare, setu };
 }
 
 /** Still water: rings for the moats, discs for the grove pools. */

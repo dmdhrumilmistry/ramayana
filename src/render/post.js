@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { U } from './look.js';
 
-const _s = new THREE.Vector3(), _d = new THREE.Vector3();
+const _s = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Matrix4();
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 
 /** The layer drawn second: water, and see-through things in front of it. */
@@ -61,8 +61,10 @@ export class Post {
     // Soft shade in corners, under eaves and about feet, where the sky does not
     // reach: measured from the distances, at half size, and laid over what is
     // drawn before the water comes. Places in full sun keep most of their light.
+    // The same look round finds what is bright near by, and the light it throws
+    // back: a red wall reddens the floor beside it. (rgb: thrown light; a: shade)
     this.shade = opts.shade ?? true;
-    const half = () => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    const half = () => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, type: THREE.HalfFloatType });
     this.aoA = half(); this.aoB = half();
     this.occlude = fsPass(/* glsl */ `
       uniform sampler2D tSrc; uniform vec2 uTexel, uTan; varying vec2 vUv;
@@ -70,7 +72,7 @@ export class Post {
       void main(){
         vec3 P = at(vUv);
         float z = -P.z;
-        if (z > 420.) { gl_FragColor = vec4(1., 0., 0., 1.); return; }
+        if (z > 420.) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
         // The surface's own lean, from the nearer neighbour each way.
         vec3 l = P - at(vUv - vec2(uTexel.x, 0.)), r = at(vUv + vec2(uTexel.x, 0.)) - P, d = P - at(vUv - vec2(0., uTexel.y)), u = at(vUv + vec2(0., uTexel.y)) - P;
         vec3 N = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u));
@@ -85,31 +87,62 @@ export class Post {
           float dd = dot(v, v), n = dot(v, N) - .012 * z * .12 - .01;
           occ += max(n, 0.) / (sqrt(dd) + .02) * max(0., 1. - dd / (R * R));
         }
-        float ao = 1. - clamp(occ / 14. * 3.8, 0., 1.);
-        gl_FragColor = vec4(mix(ao, 1., smoothstep(200., 420., z)), 0., 0., 1.);
+        float ao = 1. - clamp(occ / 14. * 3.8, 0., 1.), far = smoothstep(200., 420., z);
+        // Farther about, and only for its light.
+        vec3 thrown = vec3(0.); float R2 = R * 4.;
+        for (float i = 0.; i < 8.; i++) {
+          float k = (i + .5) / 8., a = turn * 1.7 + i * 2.39996;
+          vec2 uv = vUv + vec2(cos(a) * asp, sin(a)) * min(px * 4., .3) * (.12 + .88 * k);
+          if (uv != clamp(uv, 0., 1.)) continue;
+          vec4 c = textureLod(tSrc, uv, 1.); if (c.a > 900.) continue;
+          vec3 v = vec3((uv * 2. - 1.) * uTan * c.a, -c.a) - P;
+          float dd = dot(v, v), l = sqrt(dd) + .05;
+          thrown += min(c.rgb, vec3(4.)) * max(dot(v, N) / l - .08, 0.) / (1. + dd / (R2 * R2) * 6.);
+        }
+        gl_FragColor = vec4(thrown / 8. * (1. - far), mix(ao, 1., far));
       }`, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uTan: { value: new THREE.Vector2() } });
     // Smoothed along surfaces, never across an edge.
     this.settle = fsPass(/* glsl */ `
       uniform sampler2D tSrc, tDist; uniform vec2 uStep; varying vec2 vUv;
       void main(){
-        float z = textureLod(tDist, vUv, 0.).a, s = 0., w = 0.;
+        float z = textureLod(tDist, vUv, 0.).a, w = 0.; vec4 s = vec4(0.);
         for (float i = -3.; i <= 3.; i++) {
           vec2 uv = vUv + uStep * i;
           float k = exp(-i * i * .16) * max(0., 1. - abs(textureLod(tDist, uv, 0.).a - z) / (.03 * z + .05));
-          s += texture2D(tSrc, uv).r * k; w += k;
+          s += texture2D(tSrc, uv) * k; w += k;
         }
-        gl_FragColor = vec4(w > 0. ? s / w : 1., 0., 0., 1.);
+        gl_FragColor = w > 0. ? s / w : vec4(0., 0., 0., 1.);
       }`, { tSrc: { value: null }, tDist: { value: null }, uStep: { value: new THREE.Vector2() } });
     this.darken = fsPass(/* glsl */ `
-      uniform sampler2D tSrc, tDist; uniform vec3 uTint; varying vec2 vUv;
+      uniform sampler2D tSrc, tDist; uniform float uBounce; varying vec2 vUv;
       void main(){
-        vec4 c = textureLod(tDist, vUv, 0.);
-        float ao = texture2D(tSrc, vUv).r, l = dot(c.rgb, vec3(.3, .6, .1));
+        vec4 c = textureLod(tDist, vUv, 0.), g = texture2D(tSrc, vUv);
+        float ao = g.a, l = dot(c.rgb, vec3(.3, .6, .1));
         ao = mix(ao, 1., smoothstep(.35, 1.5, l) * .72);
         // Light thrown back and forth in a corner keeps some of the colour.
-        gl_FragColor = vec4(mix(vec3(ao), pow(vec3(ao), vec3(.86, 1., 1.04)), .8), 1.);
-      }`, { tSrc: { value: null }, tDist: { value: null }, uTint: U.uShadowTint });
+        vec3 k = mix(vec3(ao), pow(vec3(ao), vec3(.86, 1., 1.04)), .8);
+        // What comes from near by tells in the shade, and is lost in the sun.
+        k += min(g.rgb * uBounce / (l + .10), vec3(.9));
+        gl_FragColor = vec4(k, 1.);
+      }`, { tSrc: { value: null }, tDist: { value: null }, uBounce: { value: 0.55 } });
     Object.assign(this.darken, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+
+    // The eye settles to what it looks at: a picture of one point holds the
+    // middle brightness of the view, following it with a little delay.
+    const point = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.eyeA = point(); this.eyeB = point();
+    this.settleEye = fsPass(/* glsl */ `
+      uniform sampler2D tSrc, tWas; uniform float uK;
+      void main(){
+        float s = 0., w = 0.;
+        for (float y = 0.; y < 5.; y++) for (float x = 0.; x < 7.; x++) {
+          vec2 uv = (vec2(x, y) + .5) / vec2(7., 5.), d = uv - vec2(.5, .45);
+          float k = exp(-dot(d, d) * 5.);
+          s += log(max(dot(min(textureLod(tSrc, uv, 5.).rgb, vec3(4.)), vec3(.25, .65, .1)), .002)) * k; w += k;
+        }
+        float was = texture2D(tWas, vec2(.5)).r, now = s / w;
+        gl_FragColor = vec4(uK >= 1. ? now : mix(was, now, uK * (now > was ? 1.8 : 1.)), 0., 0., 1.);
+      }`, { tSrc: { value: null }, tWas: { value: null }, uK: { value: 1 } });
 
     this.mips = [];
     for (let i = 0; i < this.bloomLevels; i++) {
@@ -182,7 +215,8 @@ export class Post {
       }`, { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uReach: { value: 1 } });
 
     this.composite = fsPass(/* glsl */ `
-      uniform sampler2D tColor, tDepth, tBloom, tShaft, tSpark;
+      uniform sampler2D tColor, tDepth, tBloom, tShaft, tSpark, tEye;
+      uniform mat4 uWas; uniform vec4 uHero; uniform float uShutter;
       uniform vec2 uRes;
       uniform vec4 uSunAt; // where the sun stands in the picture, how strong, and the picture's shape
       uniform vec3 uSunColor, uSkyGlow, uSunDir, uEye;
@@ -235,6 +269,26 @@ export class Post {
             col = sum / n;
           }
         }
+        else if (uShutter > .01) {
+          // The shutter stands open a moment: what the lens sweeps past is drawn
+          // out. He whom it follows stays sharp.
+          float zb = texture2D(tDepth, uv).x;
+          vec4 w4 = uInv * vec4(uv * 2. - 1., zb * 2. - 1., 1.);
+          vec3 at = w4.xyz / w4.w;
+          vec4 q4 = uWas * vec4(at, 1.);
+          vec2 v = (uv - (q4.xy / q4.w * .5 + .5)) * uShutter;
+          float len = length(v), z = lin(zb), mine = distance(uEye, uHero.xyz) + uHero.w;
+          v *= min(1., .035 / max(len, 1e-5)) * smoothstep(uHero.w, uHero.w * 1.6, distance(at, uHero.xyz));
+          if (length(v * uRes) > 1.2) {
+            float j = hash(gl_FragCoord.xy) - .5, n = 1.; vec3 sum = col;
+            for (float i = 0.; i < 9.; i++) {
+              vec2 q = uv + v * ((i + .5 + j) / 9. - .5);
+              float zq = lin(texture2D(tDepth, q).x), w = z > mine ? step(mine, zq) : 1.;
+              sum += min(texture2D(tColor, q).rgb, vec3(12.)) * w; n += w;
+            }
+            col = sum / n;
+          }
+        }
         if (uUnder > .5) {
           // Water takes the red first, then everything, with distance.
           float zb = texture2D(tDepth, uv).x;
@@ -268,7 +322,9 @@ export class Post {
           col += warm * seen * uSunAt.z * (.05 * exp(-length((vUv - uSunAt.xy) * asp) * 1.8)
             + .035 * smoothstep(.055, .045, g1) * vec3(.5, .9, 1.) + .025 * smoothstep(.11, .06, g2) * smoothstep(.05, .11, g2) * vec3(1., .7, .45));
         }
-        col = film(col * uExposure);
+        // The eye opens a little in dim places and narrows in bright ones, never so far that night looks like day.
+        float eye = clamp(exp((mix(-1.35, -3.1, uNight) - texture2D(tEye, vec2(.5)).r) * .30), .74, 1.38);
+        col = film(col * uExposure * eye);
 
         // A light grade: cool in the deepest shade, warm in the lights.
         float l = dot(col, vec3(.2126, .7152, .0722));
@@ -290,6 +346,7 @@ export class Post {
       tShaft: { value: null }, tSpark: { value: null }, uSunAt: { value: new THREE.Vector4() }, uSunColor: U.uSunColor, uSkyGlow: U.uSkyGlow, uSunDir: U.uSunDir,
       uEye: { value: new THREE.Vector3() }, uInv: { value: new THREE.Matrix4() }, uWaterY: { value: 0 },
       uSpeed: { value: 0 }, uFlash: { value: 0 }, uShadowTint: U.uShadowTint, uUnder: { value: 0 }, uBlur: { value: 0 }, uFocus: { value: 3 },
+      tEye: { value: null }, uWas: { value: new THREE.Matrix4() }, uHero: { value: new THREE.Vector4(0, -1e6, 0, 1) }, uShutter: { value: 0 },
     });
 
     // Edges the multisampling missed (bright against dark, cut-out leaves):
@@ -385,7 +442,17 @@ export class Post {
     this.renderer.autoClear = clear;
   }
 
-  render(scene, camera) {
+  /** Follow the brightness of the view (dt in seconds), at once after a cut. */
+  adapt(dt, cut) {
+    const u = this.settleEye.uniforms;
+    u.tSrc.value = this.behind.texture; u.tWas.value = this.eyeA.texture;
+    u.uK.value = cut ? 1 : 1 - Math.exp(-dt * 1.3);
+    this.blit(this.settleEye, this.eyeB);
+    [this.eyeA, this.eyeB] = [this.eyeB, this.eyeA];
+    this.composite.uniforms.tEye.value = this.eyeA.texture;
+  }
+
+  render(scene, camera, dt = 1 / 60) {
     const r = this.renderer;
     // First everything solid; then, seeing that, the water and what floats
     // in the air before it (sparks, spray, rings).
@@ -398,6 +465,16 @@ export class Post {
     k.uNear.value = camera.near;
     k.uFar.value = camera.far;
     this.blit(this.keep, this.behind);
+    // Where the lens was a moment ago; a leap of it is a cut, not a movement.
+    const cu = this.composite.uniforms, now = _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    camera.getWorldPosition(_s); camera.getWorldDirection(_d);
+    const cut = !this.lens || this.lens.p.distanceTo(_s) > 12 || this.lens.d.dot(_d) < 0.9 || Math.abs(this.lens.fov - camera.fov) > 6;
+    this.lens ??= { p: new THREE.Vector3(), d: new THREE.Vector3(), m: new THREE.Matrix4(), fov: 0 };
+    cu.uWas.value.copy(cut ? now : this.lens.m);
+    this.lens.p.copy(_s); this.lens.d.copy(_d); this.lens.m.copy(now); this.lens.fov = camera.fov;
+    // As long as a film camera's: half a twenty-fourth of a second, however fast the frames come.
+    cu.uShutter.value = this.shutter && !cut ? Math.min(1.6, 0.0125 / Math.max(dt, 1 / 240)) : 0;
+    this.adapt(dt, cut);
     if (this.shade) this.corners(camera);
     U.uBehind.value = this.behind.texture;
     U.uProj.value.copy(camera.projectionMatrix);

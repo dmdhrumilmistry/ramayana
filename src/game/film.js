@@ -28,7 +28,7 @@ export function headOf(char, pos, scale) {
  * n: which line of the talk this is; how: what the speaker feels.
  * side: which side of the line between them the camera keeps to.
  */
-export function shoot(g, A, B, { n, how = '', long = false, side = 1 }) {
+export function shoot(g, A, B, { n, how = '', long = false, side = 1, alone = false }) {
   const f = new THREE.Vector3(B.head.x - A.head.x, 0, B.head.z - A.head.z), dist = Math.max(0.6, f.length());
   f.normalize();
   const across = new THREE.Vector3(-f.z * side, 0, f.x * side), a = A.size, b = B.size;
@@ -47,9 +47,11 @@ export function shoot(g, A, B, { n, how = '', long = false, side = 1 }) {
   };
   const strong = /angry|resolve|stern|scorn/.test(how), tender = /sad|plead|fear|joy|wonder|heart/.test(how);
   let order = n === 0 || how === "teller" ? ['two', 'mid', 'over'] : strong ? ['low', 'close', 'mid', 'over'] : tender ? ['close', 'mid', 'over'] : long ? [n % 2 ? 'mid' : 'close', 'over'] : [['over', 'close', 'mid', 'over', 'two'][n % 5], 'mid', 'close'];
-  if (!alike) order = ['over', ...order];
+  // Giants and small folk: over the small one's shoulder at the great one; the small one close.
+  if (!alike) order = a > b ? (n % 3 === 1 ? ['low', 'over'] : ['over', 'low']) : ['close', 'mid'];
+  if (alone) order = [['mid', 'close', 'low', 'mid'][n % 4], 'mid', 'close'];
   let best = null, bo = -1;
-  for (const k of [...order, 'over', 'mid', 'close']) {
+  for (const k of [...order, ...(alone ? [] : ['over']), 'mid', 'close']) {
     const s = S[k](), o = open(g, s.look, s.pos), low = g.m.groundAt(s.pos.x, s.pos.z, s.pos.y + 0.5) + 0.35;
     if (s.pos.y < low) s.pos.y = low;
     if (o > bo + 0.08) { best = s; bo = o; best.kind = k; }

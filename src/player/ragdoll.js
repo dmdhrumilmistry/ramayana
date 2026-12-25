@@ -133,6 +133,12 @@ export class Ragdoll {
     for (const q of all) { q.p.x -= sum.x; q.p.z -= sum.z; }
   }
 
+  /** Struck again in the air: all of it goes this way now. */
+  kick(v) {
+    for (const [k, q] of Object.entries(this.pt)) q.o.copy(q.p).addScaledVector(v, -STEP * (/Ha|Fo|El|Kn/.test(k) ? 0.8 : 1));
+    this.still = 0; this.touched = 0;
+  }
+
   /** Pushed by something round at c, moving at v: feet, or a mace. */
   shove(c, r, v) {
     let any = false;

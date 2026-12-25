@@ -1,6 +1,6 @@
 """Trees, rocks and lotuses.
 
-Leaf sprays are modelled leaf by leaf and photographed flat into a texture
+Leaf sprays are laid together from scanned leaves (leaves.py) into a texture
 sheet with their normals; the trees are then built from real trunks and
 branches carrying hundreds of those sprays, each lit as part of a round crown.
 Every tree also has a light far version.
@@ -13,8 +13,10 @@ far light passes through) and nature.glb.
 
 import json
 import os
+import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import bpy
 import numpy as np
@@ -98,78 +100,13 @@ def branchlets(m, n=5, spread=1.0, r=0.010):
     return out
 
 
-def spray(kind):
-    def fn(m):
-        pts = branchlets(m, *dict(ashoka=(5, 0.9), banyan=(4, 1.0), silver=(6, 1.0), golden=(6, 1.0), simshapa=(7, 1.0), pine=(6, 0.85)).get(kind, (5, 1.0)))
-        depth = 0.0
-        for p, a, o in pts:
-            depth -= 0.0008
-            q = p + [0, depth, 0]
-            if kind == 'ashoka':
-                for s in (-1, 1, 0):
-                    leaf(m, q, a + s * rng.uniform(0.5, 1.2) + rng.uniform(-0.2, 0.2), rng.uniform(0.17, 0.24), 0.052, shade('#4d8a30', 0.25, 0.15), rng.uniform(-0.4, 0.2), rng.uniform(-0.5, 0.5), wavy=0.05)
-            elif kind == 'banyan':
-                for s in (-1, 1, 0):
-                    leaf(m, q, a + s * rng.uniform(0.6, 1.3) + rng.uniform(-0.2, 0.2), rng.uniform(0.15, 0.21), 0.105, shade('#3f7a2e', 0.25, 0.12), rng.uniform(-0.5, 0.2), rng.uniform(-0.5, 0.5), point=0.6)
-            elif kind in ('silver', 'golden'):
-                c = '#cfd6e2' if kind == 'silver' else '#f0b03a'
-                for s in (-1, 1, 0):
-                    leaf(m, q, a + s * rng.uniform(0.5, 1.3) + rng.uniform(-0.25, 0.25), rng.uniform(0.12, 0.17), 0.072, shade(c, 0.22), rng.uniform(-0.5, 0.3), rng.uniform(-0.7, 0.7), point=0.7)
-                if rng.random() < (0.4 if kind == 'silver' else 0.25):
-                    bloom(m, q + [rng.uniform(-0.05, 0.05), -0.05, rng.uniform(-0.05, 0.05)], 0.055, '#ffb020' if kind == 'silver' else '#fff0c8', 6)
-            elif kind == 'simshapa':
-                for s in (-1, 1):
-                    b = a + s * rng.uniform(0.5, 1.0)
-                    d = np.array([np.sin(b), 0, np.cos(b)])
-                    for j in range(1, 5):
-                        for t in (-1, 1):
-                            leaf(m, q + d * 0.036 * j, b + t * 1.0, rng.uniform(0.055, 0.075), 0.048, shade('#4b8238', 0.28, 0.12), rng.uniform(-0.4, 0.2), rng.uniform(-0.4, 0.4), point=0.3, nl=5)
-            elif kind == 'pine':
-                for j in range(26):
-                    b = a + rng.normal(0, 0.75)
-                    L = rng.uniform(0.09, 0.16)
-                    e = q + np.array([np.sin(b) * L, rng.uniform(-0.05, 0.02), np.cos(b) * L])
-                    m.tube(np.stack([q, (q + e) / 2 + [0, -0.004, 0], e]), np.array([0.0035, 0.0032, 0.0012]), LEAFM, seg=3, color=shade('#3a6a3c', 0.3, 0.1))
-    return fn
-
-
-def bloom(m, p, r, col, n=5):
-    """A small open flower facing the viewer."""
-    for i in range(n):
-        a = i / n * 2 * PI + 0.3
-        leaf(m, np.asarray(p) + [0, -0.01, 0], a, r, r * 0.8, shade(col, 0.12), 0.35, 0, bend=-0.2, point=0.2, nl=5)
-    m.ball(p[0], p[1] - 0.02, p[2], r * 0.22, LEAFM, seg=8, rings=5, color=srgb('#ffd860'))
-
-
-def blossom(m):
-    """Aśoka flowers: round clusters, orange opening to scarlet."""
-    for s in (-1, 1, 0):
-        for k in range(3):
-            leaf(m, (0, 0.05, 0.1 + 0.2 * k), s * rng.uniform(0.6, 1.3), 0.34, 0.085, shade('#3f7a2c', 0.2), -0.2, wavy=0.05)
-    twig(m, (0, 0.03, 0), (0, 0.03, 0.7), 0.01)
-    for cx, cz, R in ((0.0, 0.62, 0.23), (-0.24, 0.40, 0.18), (0.25, 0.36, 0.19), (0.02, 0.24, 0.14)):
-        n = int(170 * (R / 0.22) ** 2)
-        for i in range(n):
-            q = unit(rng.normal(size=3))
-            q[1] = -abs(q[1])
-            p = np.array([cx, 0, cz]) + q * R * rng.uniform(0.75, 1.0)
-            k = rng.random()
-            c = '#ff4a18' if k < 0.5 else '#ff8a24' if k < 0.8 else '#e02414'
-            for t in range(4):
-                leaf(m, p, t * PI / 2 + rng.uniform(0, 1), 0.042, 0.032, shade(c, 0.15), 0.3, 0, bend=-0.2, point=0.2, nl=4)
-
-
-def frond(m):
-    """A palm frond lying along the card, stem to the left."""
-    x = np.linspace(0, 3.94, 40)
-    m.tube(np.stack([x, 0 * x - 0.02, 0.5 + 0 * x], 1), np.linspace(0.03, 0.006, 40), Mat('#8a8a3a', glow=0.3), seg=6)
-    for s in (-1, 1):
-        for i in range(78):
-            t = (i + rng.random() * 0.4) / 78
-            p = (0.18 + t * 3.68, 0.0002 * i, 0.5)
-            L = 0.50 * np.sin(PI * min(1, t * 0.80 + 0.17)) ** 0.7 + 0.02
-            a = PI / 2 - s * lerp(1.15, 0.50, t) + rng.uniform(-0.06, 0.06)
-            leaf(m, p, a, L * 1.08, 0.046, shade('#5f9430', 0.2, 0.15), rng.uniform(-0.15, 0.1), s * 0.5, bend=0.12, nl=6)
+def needles(m):
+    for p, a, o in branchlets(m, 6, 0.85):
+        for j in range(26):
+            b = a + rng.normal(0, 0.75)
+            L = rng.uniform(0.09, 0.16)
+            e = p + np.array([np.sin(b) * L, rng.uniform(-0.05, 0.02), np.cos(b) * L])
+            m.tube(np.stack([p, (p + e) / 2 + [0, -0.004, 0], e]), np.array([0.0035, 0.0032, 0.0012]), LEAFM, seg=3, color=shade('#3a6a3c', 0.3, 0.1))
 
 
 def pad(m):
@@ -237,18 +174,20 @@ def srgb_array(c):
 # Sheet layout: pixels from the top left, and the size each card shows in metres.
 T = 512
 CARDS = {
-    'ashoka': (0, 0, T, T, 1, 1, spray('ashoka')), 'banyan': (T, 0, T, T, 1, 1, spray('banyan')),
-    'silver': (2 * T, 0, T, T, 1, 1, spray('silver')), 'golden': (3 * T, 0, T, T, 1, 1, spray('golden')),
-    'simshapa': (0, T, T, T, 1, 1, spray('simshapa')), 'pine': (T, T, T, T, 1, 1, spray('pine')), 'blossom': (2 * T, T, T, T, 1, 1, blossom),
-    'palm': (0, 2 * T, 2 * T, 256, 4, 1, frond),
+    'pine': (T, T, T, T, 1, 1, needles),
     'pad': (0, 2 * T + 256, 256, 256, 1, 1, pad), 'petal': (256, 2 * T + 256, 256, 256, 1, 1, petal),
+}
+# Laid together from scanned leaves (leaves.py).
+SCANNED = {
+    'ashoka': (0, 0, T, T), 'banyan': (T, 0, T, T), 'silver': (2 * T, 0, T, T), 'golden': (3 * T, 0, T, T), 'simshapa': (0, T, T, T), 'blossom': (2 * T, T, T, T),
+    'palm': (0, 2 * T, 2 * T, 256), 'fern': (640, 2 * T + 256, 384, 128), 'turf': (3 * T, T, T, 256), 'herb': (3 * T, T + 256, 256, 256), 'flowers': (3 * T + 256, T + 256, 256, 256),
 }
 FLATS = {
     'bark': (2 * T, 2 * T, T, T, lambda w, h: photo('bark_brown_02', w, h, depth=1.2)), 'palmbark': (3 * T, 2 * T, T, T, lambda w, h: photo('palm_tree_bark', w, h, depth=1.2)),
     'rock': (0, 3 * T, T, T, lambda w, h: photo('rock_face_03', w, h, (0.92, 1.04, 1.22), 1.2, 1.45, 0.6)), 'silverbark': (T, 3 * T, T, T, lambda w, h: bark(w, h, 21, '#c9cbd2', '#7a7c86', 0.0)),
     'canopy': (2 * T, 3 * T, T, T, None), 'needles': (3 * T, 3 * T, T, T, None), 'white': (512, 2 * T + 256, 128, 128, None),
 }
-RECT = {k: v[:4] for k, v in {**CARDS, **FLATS}.items()}
+RECT = {k: v[:4] for k, v in {**CARDS, **SCANNED, **FLATS}.items()}
 
 
 def shoot(name, sc, cam, mats, tmp, tile):
@@ -344,6 +283,15 @@ def build_sheet(out):
         got[name] = shoot(name, sc, cam, mats, out, tile)
         put(name, *got[name])
         print(f'  {name} {time.time() - t:.1f}s', flush=True)
+    def laid(name):
+        f = os.path.join(out, f'leaf_{name}.npz')
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'leaves.py'), out, name], check=True)
+        q = np.load(f)
+        return [q[k] for k in 'CNGA']
+    with ThreadPoolExecutor(3) as ex:
+        for name, q in zip(SCANNED, ex.map(laid, SCANNED)):
+            got[name] = q
+            put(name, *q)
     for name, (x, y, w, h, fn) in FLATS.items():
         one, nil = np.ones((h, w)), np.zeros((h, w))
         if name == 'canopy':
@@ -711,36 +659,34 @@ def rocks(mat):
         t.mesh(f'rock{i}', mat)
 
 
-def blades(t, n, h, w, spread, col, dry=0.2):
-    """A tuft of grass: tapering blades leaning out from one root."""
+def stand(t, tile, n, size, wide, ring=0.12, lean=0.35, C=(1, 1, 1, 0), droop=0.05):
+    """Cards standing in a star about one root, each leaning a little outward."""
     for i in range(n):
-        a = i * 2.39996 + rng.uniform(-0.3, 0.3)
-        q = (i + 0.5) / n
-        d, sd = np.array([np.cos(a), np.sin(a), 0]), np.array([-np.sin(a), np.cos(a), 0])
-        L, lean = h * rng.uniform(0.65, 1.1), lerp(0.15, 0.95, q) * rng.uniform(0.7, 1.2)
-        s = np.array([0, 0.5, 1.0])
-        C = d * (spread * q * 0.35 + L * lean * s[:, None] ** 1.8 * 0.8) + np.array([0, 0, 1.0]) * (L * s * (1 - 0.35 * lean * s))[:, None] - [0, 0, 0.05]
-        ww = w * np.array([1, 0.72])
-        V = np.array([C[0] - sd * ww[0], C[0] + sd * ww[0], C[1] - sd * ww[1], C[1] + sd * ww[1], C[2]])
-        c = np.array(col) * rng.uniform(0.8, 1.2)
-        if rng.random() < dry:
-            c = np.array([0.52, 0.42, 0.17]) * rng.uniform(0.8, 1.1)
-        k = np.array([0.42, 0.42, 0.85, 0.85, 1.25])
-        N = unit(np.array([0, 0, 1.0]) + d * 0.35)
-        t.add(V, [[0, 1, 3], [0, 3, 2], [2, 3, 4]], np.repeat(N[None], 5, 0), np.full((5, 2), 0.5), 'white', np.c_[c * k[:, None], np.zeros(5)])
+        a = i / n * PI + rng.uniform(-0.25, 0.25)
+        for s in (-1, 1):
+            d = np.array([np.cos(a), np.sin(a), 0]) * s
+            k = rng.uniform(0.85, 1.12)
+            sh = np.r_[np.array(C[:3]) * rng.uniform(0.85, 1.1), C[3]]
+            t.card(d * ring * size - [0, 0, 0.03], unit([d[0] * lean, d[1] * lean, 1.0]), d, size * k, tile, unit(d * 0.25 + [0, 0, 1.0]), sh, droop, wide)
 
 
 def undergrowth(mat):
     t = Tree()
-    blades(t, 13, 0.46, 0.017, 0.5, (0.115, 0.165, 0.035))
+    stand(t, 'turf', 2, 0.42, 1.7, 0.16)
     t.mesh('tuft', mat)
     t = Tree()
-    blades(t, 15, 0.95, 0.020, 0.5, (0.20, 0.20, 0.055), 0.45)
+    stand(t, 'turf', 3, 0.85, 1.15, 0.10, 0.25, (1.45, 1.12, 0.75, 0), 0.12)
     t.mesh('sedge', mat)
+    t = Tree()
+    stand(t, 'flowers', 2, 0.55, 1.1, 0.10, 0.3)
+    t.mesh('flowers', mat)
+    t = Tree()
+    stand(t, 'herb', 2, 0.42, 1.3, 0.05, 0.7, droop=0.25)
+    t.mesh('herb', mat)
     t = Tree()                                  # a fern: fronds arching from the root
-    for i in range(9):
+    for i in range(13):
         a = i * 2.39996
-        L, el = rng.uniform(0.75, 1.05), lerp(1.15, 0.45, i / 8)
+        L, el = rng.uniform(0.75, 1.05), lerp(1.25, 0.40, i / 12)
         s = np.linspace(0, 1, 4)
         ang = el - 1.25 * s ** 1.2
         st = L / 3
@@ -754,7 +700,7 @@ def undergrowth(mat):
         j = np.arange(3)
         F = np.stack([j, j + 1, j + 5], 1).tolist() + np.stack([j, j + 5, j + 4], 1).tolist()
         sh = rng.uniform(0.6, 0.95)
-        t.add(V, F, np.concatenate([unit(nn + [0, 0, 0.8])] * 2), UV, 'palm', (sh * 0.72, sh * 0.92, sh * 0.62, 0))
+        t.add(V, F, np.concatenate([unit(nn + [0, 0, 0.8])] * 2), UV, 'fern', (sh * 1.1, sh * 1.1, sh, 0))
     t.mesh('fern', mat)
     t = Tree()                                  # a low bush
     cl = [(0, 0, 0.58, 0.60), (0.48, 0.2, 0.42, 0.45), (-0.42, 0.28, 0.45, 0.48), (0.05, -0.48, 0.40, 0.45)]

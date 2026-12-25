@@ -171,26 +171,72 @@ def collar_plate(f, drop, width=0.022, gems=(RUBY, EMERALD), leaves=9, half=0.07
     return P
 
 
-def garland(f, drop, r=0.0042, half=0.08, pendant=None, color=GOLD, every=None, alt=None, surf=None, gap=0.004, power=1.3, pend_h=0.045):
+def bare(f, surf):
+    """The garments strings lie on: all but a loose shawl, which goes over them."""
+    return [s.surface() for s in f.sheets if (getattr(s, 'soft', None) or {}).get('kind') != 'shawl'] if surf is not None else None
+
+
+def tucked(f, C, N):
+    """Which of the points C along a string are well under a shawl."""
+    srf = [s.surface() for s in f.sheets if (getattr(s, 'soft', None) or {}).get('kind') == 'shawl']
+    hid = np.array([any(q.ray(c, n, 0.10) is not None for q in srf) for c, n in zip(C, N)], bool) if srf else np.zeros(len(C), bool)
+    return ndimage.binary_erosion(np.r_[hid[-4:], hid, hid[:4]], iterations=3)[4:-4]
+
+
+def strung(f, P, r, since, tip=None):
+    """Hang the pieces made since `since` on a string along the closed loop P.
+    Each piece says where it is on it (`at`, 0..1 from the front), or is the pendant."""
+    d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    m = int(np.clip(round(d[-1] / 0.040), 8, 24))
+    u = (np.linspace(0, 1, m + 1) + 0.5) % 1                         # from the nape, round the front
+    Q = np.stack([np.interp(u * d[-1], d, P[:, k]) for k in range(3)], 1)
+    W = f.body.weights_at(Q)
+    _, N, _, _ = f.body.surface.nearest(Q, 0.5)
+    bones, hang = f.soft.string(Q, W, N, r, tip, None if tip is None else W[m // 2])
+    nb = len(f.body.bones)
+    for p in f.smith.pieces[since:]:
+        w = np.zeros(nb)
+        at = p.get('at')
+        if at is None:
+            w[hang] = 1
+        else:
+            x = ((at + 0.5) % 1) * m
+            s = np.clip(1 - np.abs(x - (np.arange(m) + 0.5)), 0, 1)
+            s[0], s[-1] = max(s[0], x < 0.5), max(s[-1], x > m - 0.5)
+            w[bones] = s / s.sum()
+        p['W'] = np.tile(w, (len(p['V']), 1))
+
+
+def garland(f, drop, r=0.0042, half=0.08, pendant=None, color=GOLD, every=None, alt=None, surf=None, gap=0.002, power=1.3, pend_h=0.045):
     """A long string of beads, with a pendant."""
     S = f.smith
     since = len(S.pieces)
-    P = f.collar(drop, half=half, power=power, surf=surf, gap=gap + r)
+    P = f.collar(drop, half=half, power=power, surf=bare(f, surf), gap=min(gap, 0.004) + r)
     P = np.concatenate([P, P[:1]])
-    W = f.body.weights_at(P)
-    S.beads(P, r, 'Spine2', color=color, W=W, every=every, alt=alt)
+    d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    n = max(2, int(d[-1] / (r * 2.1)))
+    x = (np.arange(n) + 0.5) / n
+    C = np.stack([np.interp(x * d[-1], d, P[:, k]) for k in range(3)], 1)
+    _, N, _, _ = f.body.surface.nearest(C, 0.5)
+    for i, hid in enumerate(tucked(f, C, N)):
+        if hid:
+            continue
+        big = every and i % every == every // 2
+        S.ball(C[i], r * (1.45 if big else 1), 'Spine2', alt if big and alt is not None else color, rings=4 if big else 3, segs=6)
+        S.pieces[-1]['at'] = x[i]
+    tip = None
     if pendant is not None:
         # Square to the chest, not to the crease at the breastbone.
         _, N, _, _ = f.body.surface.nearest(P[:1], 0.5)
         n = unit(N[0] * [0, 1, 0.5])
         dn = unit(np.array([0, 0, -1.0]) - n * -n[2])
-        S.leaf(P[0] + dn * r + n * 0.001, n, pend_h * 0.8, pend_h, 'Spine2', up=dn, gem=pendant, curl=-0.04, W=W[0])
-        S.ball(P[0] + dn * (pend_h * 1.08) + n * 0.003, 0.0042, 'Spine2', PEARL, W=W[0])
-    if drop >= 0.12:                 # a long one swings from the collarbones
-        f.dangles(since, 'beads', P[:, 2].min() + 0.6 * (P[:, 2].max() - P[:, 2].min()), k=2)
+        S.leaf(P[0] + dn * r + n * 0.001, n, pend_h * 0.8, pend_h, 'Spine2', up=dn, gem=pendant, curl=-0.04)
+        tip = P[0] + dn * (pend_h * 1.08) + n * 0.003
+        S.ball(tip, 0.0042, 'Spine2', PEARL)
+    strung(f, P, r, since, tip)
 
 
-def bloom(f, p, ax, r, color, W, turn=0.0, petals=5):
+def bloom(f, p, ax, r, color, turn=0.0, petals=5):
     """One flower threaded on a garland: a round of petals, ruffled at the rim."""
     m = petals * 2
     a = np.arange(m) / m * 2 * np.pi + turn
@@ -208,29 +254,33 @@ def bloom(f, p, ax, r, color, W, turn=0.0, petals=5):
             F += [[s, s + m, t + m], [s, t + m, t]]
     F += [[1 + 2 * m + i, len(V) - 1, 1 + 2 * m + (i + 1) % m] for i in range(m)]
     V = np.array(V) * r @ R + p
-    f.smith.add(V, F, 'Spine2', color, W=np.repeat(np.atleast_2d(W), len(V), 0))
+    f.smith.add(V, F, 'Spine2', color)
 
 
 def flowers(f, drop, half=0.095, r=0.0125, surf=None):
     """A long garland: white jasmine, broken by bands of leaf, marigold and rose."""
     since = len(f.smith.pieces)
-    P = f.collar(drop, half=half, power=1.25, surf=surf, gap=0.004 + r * 0.8, n=96)
+    P = f.collar(drop, half=half, power=1.25, surf=bare(f, surf), gap=0.002 + r * 0.8, n=96)
     P = np.concatenate([P, P[:1]])
-    W = f.body.weights_at(P)
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
     n = int(d[-1] / (r * 0.92))
     white, leaf, gold, rose = (petal(c) for c in ('#f4f0e6', '#2f7d2e', '#e9a21c', '#d0447a'))
     band = [white] * 7 + [leaf, gold, leaf] + [white] * 7 + [leaf, rose, rose, leaf]
     T = np.gradient(P, axis=0)
+    C = np.stack([np.interp((np.arange(n) + 0.5) / n * d[-1], d, P[:, k]) for k in range(3)], 1)
+    hid = tucked(f, C, f.body.surface.nearest(C, 0.5)[1])
     for i in range(n):
         x = (i + 0.5) / n * d[-1]
         at = lambda A: np.array([np.interp(x, d, A[:, k]) for k in range(A.shape[1])])  # noqa: E731,B023
         c = band[i % len(band)]
-        bloom(f, at(P), unit(at(T)), r * (1.0 if c is white else 0.90), c, at(W), turn=i * 0.9)
+        if hid[i]:
+            continue
+        bloom(f, at(P), unit(at(T)), r * (1.0 if c is white else 0.90), c, turn=i * 0.9)
+        f.smith.pieces[-1]['at'] = x / d[-1]
     e = P[0]
     for k, (c, q) in enumerate(((leaf, 0.9), (rose, 1.35), (rose, 1.15), (white, 0.9))):
-        bloom(f, e + np.array([0, -0.004, -r * (1.0 + 0.95 * k)]), np.array([0, -0.25, -1.0]), r * q, c, W[0], turn=k)
-    f.dangles(since, 'beads', P[:, 2].min() + 0.6 * (P[:, 2].max() - P[:, 2].min()), k=2)
+        bloom(f, e + np.array([0, -0.004, -r * (1.0 + 0.95 * k)]), np.array([0, -0.25, -1.0]), r * q, c, turn=k)
+    strung(f, P, r * 0.8, since, e + np.array([0, -0.004, -r * 4.2]))
 
 
 def pearls(f, a, b, ts, r=0.0044):

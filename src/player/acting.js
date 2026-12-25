@@ -20,6 +20,7 @@ export const MOODS = {
   fear: { wide: 0.80, sad: 0.55, aa: 0.08 },
   stern: { angry: 0.50 },
   angry: { angry: 1.0, wide: 0.15 },
+  roar: { angry: 1.0, aa: 0.95, wide: 0.5 },
   scorn: { angry: 0.45, smile: 0.45 },
   gasp: { wide: 0.95, aa: 0.75, brow: 0.6 },
   pain: { angry: 0.70, sad: 0.75, ee: 0.70, aa: 0.32, shut: 0.88 },
@@ -32,7 +33,7 @@ export const MOODS = {
 const ANSWER = { warm: 'warm', joy: 'joy', tender: 'tender', proud: 'warm', wonder: 'wonder', plead: 'tender', sad: 'sad', fear: 'plead', stern: 'resolve', angry: 'resolve', scorn: 'stern', resolve: 'proud' };
 
 // What each is like when nothing moves him.
-const NATURE = { hanuman: 'warm', child: 'wonder', sita: 'plead', ravana: 'stern', guard: 'stern', rakshasi: 'scorn', angada: 'warm', jambavan: 'calm', citizen: 'warm', lady: 'warm', sage: 'calm', vanara: 'warm', rama: 'warm', lakshmana: 'resolve', sugriva: 'warm', vibhishana: 'warm', mandodari: 'calm' };
+const NATURE = { hanuman: 'warm', child: 'wonder', boy: 'warm', king: 'calm', sita: 'plead', ravana: 'stern', guard: 'stern', rakshasi: 'scorn', angada: 'warm', jambavan: 'calm', citizen: 'warm', lady: 'warm', sage: 'calm', vanara: 'warm', rama: 'warm', lakshmana: 'resolve', sugriva: 'warm', vibhishana: 'warm', mandodari: 'calm', surasa: 'stern' };
 
 // Which hands are free: the guards carry a spear and a lantern, Rāvaṇa a sword.
 const FREE = { guard: '', ravana: 'L' };

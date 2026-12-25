@@ -547,7 +547,179 @@ def bird(mat):
     a.finish(mat, .08)
 
 
-KINDS = dict(cow=cow, deer=deer, goat=goat, elephant=elephant, peacock=peacock, swan=swan, bird=bird)
+def vulture(mat):
+    """A king of vultures, 1.1 m from beak to tail with its wings spread for
+    flight; the game makes him as big as his story."""
+    a = Animal('vulture')
+    c = Clay()
+    loft(c, [(-.34, 0, -.02, .03, .02), (-.24, 0, -.01, .085, .070), (-.06, 0, 0, .125, .120), (.10, 0, .015, .110, .115), (.20, 0, .05, .075, .085), (.26, 0, .11, .042, .046), (.31, 0, .175, .034, .036), (.355, 0, .215, .042, .044), (.40, 0, .21, .036, .034), (.425, 0, .20, .020, .022)], 60, 26)
+    V, F = c.melt(0.0075, 3)
+    V, F = thin(V, F, 3600 * detail)
+    f, x, z = fz(V)
+    n = noise3(V, 24, 3, 2)
+    N = vertex_normals(V, F)
+    # Small feathers lie over one another down the breast and back.
+    q = smooth(.25, .20, f)
+    V = V + N * (q * .0045 * np.sin(f * 105 + np.cos(np.arctan2(z, x) * 14) * 1.6))[:, None]
+    C = lerp(srgb('#2c1d12'), srgb('#6e4c2c'), smooth(-.5, .6, n + np.sin(f * 105) * .25)[:, None])
+    C = lerp(C, srgb('#8f6a3e'), (smooth(.02, -.10, z) * q * .6)[:, None])
+    bare = smooth(.262, .285, f)
+    C = lerp(C, lerp(srgb('#b0584a'), srgb('#d89a84'), smooth(-.4, .5, n)[:, None]), bare[:, None])
+    R = np.zeros((len(V), 4))
+    w = smooth(.16, .30, f)
+    R[:, 0] = np.where(w > 1e-3, NECK, BODY); R[:, 1] = w; R[:, 2] = smooth(.29, .35, f)
+    a.add(V, F, C, R[:, 0], R[:, 1], R[:, 2])
+    # The ruff: a collar of white down.
+    def ruff(c):
+        r = np.random.default_rng(3)
+        for i in range(46):
+            g = i / 46 * 2 * PI
+            o = P(.225, .066 * np.cos(g), .075 + .066 * np.sin(g))
+            d = unit(P(-.035, np.cos(g), np.sin(g) + .1)) * r.uniform(.035, .055)
+            c.tube([o, o + d * .6 + P(.012, 0, 0), o + d + P(-.012, 0, 0)], [.010, .013, .003], 5)
+    a.bit(ruff, lambda V: lerp(srgb('#d8cdb8'), srgb('#fbf6ea'), smooth(-.4, .5, noise3(V, 60, 2))[:, None]), NECK, faces=1500, w1=lambda V: smooth(.16, .30, -V[:, 1]))
+    # A hooked beak, its cere, and the brow that makes him stern.
+    a.bit(lambda c: loft(c, [(.412, 0, .207, .021, .022), (.445, 0, .206, .018, .021), (.475, 0, .197, .013, .017), (.492, 0, .178, .007, .010), (.490, 0, .158, .002, .003)], 16, 12), lambda V: lerp(srgb('#d9b27a'), srgb('#3a2c22'), smooth(.43, .48, -V[:, 1])[:, None]), NECK, w1=1, w2=1)
+    a.bit(lambda c: loft(c, [(.415, 0, .190, .015, .008), (.450, 0, .184, .011, .006), (.472, 0, .180, .004, .003)], 8, 10), '#9a7a50', NECK, w1=1, w2=1)
+    both(lambda s: a.bit(lambda c: loft(c, [(.350, s * .034, .242, .008, .006), (.378, s * .038, .238, .011, .007), (.405, s * .026, .225, .006, .005)], 8, 8), '#8a3f34', NECK, w1=1, w2=1))
+    eyes(a, .383, .0335, .222, .0075, ring='#3a1410', col='#3a1604')
+
+    # The arm of the wing, and its feathers laid out from it, each with a shaft.
+    def wing(s):
+        arm = lambda c: loft(c, [(.12, s * .06, .035, .070, .030), (.15, s * .28, .055, .052, .022), (.17, s * .56, .060, .040, .016), (.13, s * .80, .050, .026, .011), (.08, s * .95, .042, .010, .005)], 26, 12, side=(0, 1, 0))
+        part = WINGL if s > 0 else WINGR
+        w1, w2 = (lambda V: smooth(.05, .14, np.abs(V[:, 0]))), (lambda V: smooth(.46, .62, np.abs(V[:, 0])))
+        a.bit(arm, lambda V: lerp(srgb('#3a2716'), srgb('#7a5632'), smooth(-.4, .6, noise3(V, 30, 3))[:, None]), part, w1=w1, w2=w2)
+        r = np.random.default_rng(11)
+        Vs, Fs, Cs, k = [], [], [], 0
+        def feather(x0, f0, z0, ang, L, wide, base, tip, lift=0.0, bend=.05):
+            nonlocal k
+            n = 7
+            t = np.linspace(0, 1, n)
+            fc = f0 - L * t * np.cos(ang)
+            xc = x0 + L * t * np.sin(ang)
+            zc = z0 + lift * t - bend * L * t ** 2
+            w = wide * np.array([.55, .95, 1, 1, .95, .72, .10])
+            cx, cf = np.cos(ang), np.sin(ang)
+            rows = np.stack([np.c_[s * (xc - w * cx), -(fc - w * cf), zc - .006], np.c_[s * xc, -fc, zc + .004], np.c_[s * (xc + w * cx), -(fc + w * cf), zc - .002]], 1).reshape(-1, 3)
+            col = lerp(srgb(base), srgb(tip), smooth(.2, .9, t)[:, None]) * r.uniform(.82, 1.18)
+            Vs.append(rows); Cs.append(np.repeat(col, 3, 0) * np.tile([1, .72, .92], n)[:, None])
+            for q in range(n - 1):
+                for e in (0, 1):
+                    A = k + q * 3 + e
+                    Fs.extend([[A, A + 1, A + 4], [A, A + 4, A + 3]])
+            k += len(rows)
+        N1 = 12 if detail == 1 else 7
+        for i in range(N1):                       # secondaries, along the forearm
+            u = i / (N1 - 1)
+            feather(.10 + .52 * u, .08 + .02 * u, .035 + .012 * u, -.10 + .22 * u, .42 + .03 * u, .034 * 12 / N1, '#24180f', '#3a281a')
+        N2 = 9 if detail == 1 else 6
+        for i in range(N2):                       # primaries, fingered at the tip
+            u = i / (N2 - 1)
+            feather(.64 + .30 * u ** .9, .10 - .02 * u, .048, .18 + 1.12 * u, .52 + .16 * np.sin(u * PI) - .06 * u, .031 * 9 / N2, '#1e140c', '#0e0906', lift=.05 * u)
+        if detail == 1:
+            for lay, (L, sh) in enumerate(((.24, .012), (.13, .020))):   # coverts over their roots
+                for i in range(17):
+                    u = i / 16
+                    feather(.09 + .80 * u, .13 + .03 * np.sin(u * PI), .040 + sh + .012 * np.sin(u * PI), -.08 + .55 * u ** 2, L * (1 - .25 * u), .036, '#5a3f26' if lay else '#46301d', '#8a6640' if lay else '#6a4a2c')
+        V, F, C = np.concatenate(Vs), np.array(Fs), np.concatenate(Cs)
+        fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+        F = np.where((fn[:, 2] < 0)[:, None], F[:, ::-1], F)
+        a.add(V, F, C, part, w1(V), w2(V))
+    both(wing)
+
+    # The tail, a broad fan.
+    Vs, Fs, Cs, k = [], [], [], 0
+    for i in range(9):
+        g = (i - 4) / 4 * .42
+        t = np.linspace(0, 1, 5)
+        fc, xc = -.26 - .34 * t * np.cos(g), .02 * (i - 4) * .8 + .34 * t * np.sin(g)
+        w = .030 * np.array([.7, 1, 1.1, 1.05, .5])
+        z0 = -.012 - .02 * t - abs(i - 4) * .003
+        rows = np.stack([np.c_[xc - w, -fc, z0 - .004], np.c_[xc, -fc, z0 + .003], np.c_[xc + w, -fc, z0 - .004]], 1).reshape(-1, 3)
+        Vs.append(rows); Cs.append(np.repeat(lerp(srgb('#33220f'), srgb('#150d07'), t[:, None]), 3, 0))
+        for q in range(4):
+            for e in (0, 1):
+                A = k + q * 3 + e
+                Fs += [[A, A + 1, A + 4], [A, A + 4, A + 3]]
+        k += 15
+    V, F = np.concatenate(Vs), np.array(Fs)
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    a.add(V, np.where((fn[:, 2] < 0)[:, None], F[:, ::-1], F), np.concatenate(Cs), BODY)
+    # Feathered thighs and yellow feet, drawn up under him.
+    def leg(s):
+        a.bit(lambda c: loft(c, [(-.04, s * .062, -.06, .045, .055), (-.05, s * .066, -.13, .034, .042), (-.07, s * .066, -.19, .016, .018)], 10, 10), '#5a3f26', BODY)
+        def foot(c):
+            loft(c, [(-.07, s * .066, -.18, .012, .013), (-.075, s * .066, -.26, .011, .012)], 5, 8)
+            for g in (-.6, 0, .6):
+                c.tube([P(-.075, s * .066, -.258), P(-.075 + .05 * np.cos(g), s * .066 + .05 * np.sin(g), -.250), P(-.075 + .085 * np.cos(g), s * .066 + .085 * np.sin(g), -.272)], [.010, .008, .002], 6)
+            c.tube([P(-.075, s * .066, -.258), P(-.115, s * .066, -.252), P(-.13, s * .066, -.272)], [.010, .007, .002], 6)
+        a.bit(foot, '#c79a4a', BODY)
+    both(leg)
+    a.rig = dict(front=[0, 0, 0], hind=[0, 0, 0], neck=[.18, .05], head=[.31, .17], tail=[0, 0], ear=[0, 0, 0], horn=[0, 0, 0], wing=[.07, .035, .54, .058], legs=0)
+    a.finish(mat, .12)
+
+
+def horse(mat):
+    """A white horse of the Sindhu country, 1.55 m at the withers."""
+    a = Animal('horse')
+    c = Clay()
+    loft(c, [(-.84, 0, 1.33, .05, .07), (-.79, 0, 1.30, .16, .18), (-.64, 0, 1.24, .235, .275), (-.40, 0, 1.17, .235, .285), (-.12, 0, 1.10, .250, .300), (.16, 0, 1.09, .248, .320), (.38, 0, 1.12, .215, .320), (.55, 0, 1.17, .150, .265), (.67, 0, 1.22, .08, .15)], 60, 30, square=2.15)
+    loft(c, [(-.12, 0, 1.34, .05, .06), (.10, 0, 1.42, .075, .10), (.26, 0, 1.46, .072, .11), (.40, 0, 1.44, .06, .10)], 18, 14)   # withers
+    # The neck, arched, deep at the shoulder and fine at the throat.
+    loft(c, [(.18, 0, 1.20, .10, .20), (.42, 0, 1.30, .135, .265), (.60, 0, 1.44, .108, .220), (.75, 0, 1.61, .086, .170), (.86, 0, 1.77, .070, .130), (.93, 0, 1.87, .062, .100), (.965, 0, 1.92, .055, .07)], 34, 24)
+    # The head: dished face, round jaw, soft muzzle.
+    loft(c, [(.90, 0, 1.955, .060, .055), (.965, 0, 1.940, .088, .085), (1.04, 0, 1.875, .090, .108), (1.12, 0, 1.785, .070, .092), (1.21, 0, 1.68, .050, .070), (1.29, 0, 1.59, .046, .060), (1.345, 0, 1.525, .044, .050), (1.37, 0, 1.495, .030, .032)], 40, 26, square=2.35)
+    both(lambda s: c.ball(P(1.005, s * .052, 1.80), (.036, .088, .088)))                            # cheek
+    both(lambda s: c.ball(P(1.055, s * .072, 1.905), (.024, .040, .022)))                           # brow
+    both(lambda s: c.ball(P(1.345, s * .030, 1.555), (.018, .024, .024)))                           # nostril
+    c.ball(P(1.315, 0, 1.49), (.028, .034, .022))                                                   # lower lip
+    both(lambda s: c.ball(P(.52, s * .10, 1.06), (.10, .12, .15)))                                  # breast
+
+    def front(s):
+        loft(c, [(.40, s * .12, 1.30, .05, .16), (.47, s * .165, 1.13, .078, .165), (.45, s * .165, .96, .072, .120), (.425, s * .150, .82, .054, .076), (.435, s * .140, .68, .043, .055), (.445, s * .136, .56, .040, .047), (.445, s * .135, .495, .043, .050), (.435, s * .135, .43, .030, .036), (.435, s * .135, .26, .025, .031), (.430, s * .135, .175, .036, .041), (.452, s * .135, .115, .030, .032), (.475, s * .135, .07, .038, .044)], 54, 18)
+
+    def hind(s):
+        loft(c, [(-.58, s * .12, 1.34, .07, .20), (-.60, s * .165, 1.17, .110, .250), (-.56, s * .172, 1.00, .100, .200), (-.55, s * .160, .85, .070, .125), (-.63, s * .145, .72, .048, .075), (-.715, s * .138, .60, .040, .058), (-.735, s * .136, .52, .040, .052), (-.715, s * .135, .40, .030, .036), (-.695, s * .135, .26, .027, .033), (-.685, s * .135, .175, .037, .042), (-.660, s * .135, .115, .031, .033), (-.640, s * .135, .07, .039, .044)], 58, 18)
+    both(front); both(hind)
+    V, F = c.melt(0.0105, 5)
+    V, F = thin(V, F, 7800 * detail)
+    f, x, z = fz(V)
+    R = quad_rig(V, (.445, .14, 1.12, .82, .50, .16), (-.63, .14, 1.16, .80, .55, .22), ((.46, 1.26), (.88, 1.80)), ((.90, 1.86), (1.03, 1.85)))
+    n = noise3(V, 6, 9)
+    C = lerp(srgb('#cfc8bc'), srgb('#f6f2ea'), smooth(-.5, .5, n + (z - 1.0) * 1.4)[:, None])
+    C = lerp(C, srgb('#8d8580'), np.clip(smooth(.62, .25, z) * .45 + smooth(1.27, 1.36, f) * .75, 0, 1)[:, None])
+    nos = np.min([np.linalg.norm(V - P(1.362, s * .034, 1.555), axis=1) for s in (1, -1)], 0)
+    C = lerp(C, srgb('#1c1412'), smooth(.020, .010, nos)[:, None])
+    a.add(V, F, C, R[:, 0], R[:, 1], R[:, 2])
+
+    def foot(s, f0, part):
+        a.bit(lambda c: loft(c, [(f0 - .012, s * .135, .100, .036, .040), (f0 + .008, s * .135, .055, .045, .052), (f0 + .024, s * .135, 0, .054, .066)], 6, 16), '#3a322c', part, w1=1, w2=1)
+    both(lambda s: [foot(s, .470, FL if s > 0 else FR), foot(s, -.645, BL if s > 0 else BR)])
+    eyes(a, 1.052, .080, 1.875, .0185, ring='#1a1412')
+    both(lambda s: a.bit(lambda c: leaf_ear(c, s, (.935, .040, 1.985), (.955, .078, 2.135), .034, .006, .0), lambda V: srgb('#ddd4c6'), EARL if s > 0 else EARR, 0.004, 220, w1=1, w2=1))
+    # Mane and forelock: long locks falling to one side.
+    rng = np.random.default_rng(8)
+    def mane(c):
+        for i in range(44 if detail == 1 else 16):
+            u = i / 43 if detail == 1 else i / 15
+            f0, z0 = lerp(.30, .94, u), np.interp(u, [0, .3, .6, .85, 1], [1.50, 1.665, 1.835, 1.955, 2.005])
+            L, o = lerp(.24, .30, np.sin(u * PI)) * rng.uniform(.8, 1.15), rng.uniform(-.02, .02)
+            c.tube([P(f0, 0, z0), P(f0 - .02, .055, z0 + .012), P(f0 - .02 + o, .118 + .02 * (1 - u), z0 - L * .45), P(f0 - .035 + o * 2, .125 + .04 * (1 - u), z0 - L)], [.016, .021, .017, .003], 5)
+        for i in range(7):
+            q = (i - 3) * .012
+            c.tube([P(.945, q, 2.0), P(1.02, q * 1.5, 1.985), P(1.085 + rng.uniform(0, .03), q * 2.4, 1.87 + rng.uniform(-.02, .03))], [.013, .014, .003], 5)
+    a.bit(mane, lambda V: lerp(srgb('#8f887e'), srgb('#f0ebe0'), smooth(-.4, .6, noise3(V, 26, 2))[:, None]), NECK, w1=lambda V: smooth(.46, .88, -V[:, 1]), w2=lambda V: smooth(.90, 1.0, -V[:, 1]))
+    def tail(c):
+        for i in range(26 if detail == 1 else 10):
+            q, r = rng.uniform(-1, 1), rng.uniform(.6, 1)
+            c.tube([P(-.80, q * .016, 1.385), P(-.90 - .02 * r, q * .03, 1.36), P(-.965 - .03 * r, q * .055, 1.12), P(-.955 - .04 * r, q * .065, .80), P(-.92, q * .045, .52 + .16 * (1 - r))], [.020, .024, .026, .021, .003], 5)
+    a.bit(tail, lambda V: lerp(srgb('#8f887e'), srgb('#efe9de'), smooth(-.4, .6, noise3(V, 22, 2))[:, None]), TAIL, w1=lambda V: smooth(1.38, .60, V[:, 2]))
+    a.rig = dict(front=[.44, 1.10, .50], hind=[-.62, 1.16, .56], neck=[.48, 1.30], head=[.95, 1.88], tail=[-.80, 1.37], ear=[.040, .94, 1.99], horn=[0, 0, 0])
+    a.finish(mat, .45)
+
+
+KINDS = dict(horse=horse, vulture=vulture, cow=cow, deer=deer, goat=goat, elephant=elephant, peacock=peacock, swan=swan, bird=bird)
 
 
 def main(out, *only):

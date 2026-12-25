@@ -79,6 +79,19 @@ def grow(B, arm):
     B.refresh()
 
 
+def youth(B, arm, k=0.40):
+    """The same towards a boy of eleven: k of the way back to the small child."""
+    global LONG, GIRTH
+    was = LONG, GIRTH
+    LONG = {n: 1 + (v - 1) * k for n, v in LONG.items()}
+    GIRTH = {n: 1 + (v - 1) * k for n, v in GIRTH.items()}
+    GIRTH.update(Arm=0.80, ForeArm=0.84, UpLeg=0.82, Leg=0.84, Spine=0.90, Spine1=0.88, Spine2=0.84, Shoulder=0.84, Neck=0.80, Hips=0.90)
+    try:
+        grow(B, arm)
+    finally:
+        LONG, GIRTH = was
+
+
 def soften(B, passes=26):
     """No muscle and no bone shows through: the surface smoothed below the neck."""
     from scipy import sparse
@@ -221,3 +234,9 @@ def little_vanara(B):
         w = smooth(0.0, 0.012, (r[:, 0] - c[0]) * d) * blob(r, e, (0.03, 0.035, 0.05))
         B.V = B.V + (B.V - B.h(*c)) * 0.35 * w[:, None]
     B.refresh()
+
+
+def boy_face(B):
+    """A boy's face: the grown bones not yet come through, the eyes still large."""
+    soften(B, 12)
+    smooth_face(B, 16, 0.65)

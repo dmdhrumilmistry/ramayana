@@ -11,7 +11,7 @@ const RIG = /* glsl */ `
 attribute vec4 rig;     // part, first joint, second joint, mask
 attribute vec4 aStride; // phase, length of step, neck down, head down
 attribute vec4 aHold;   // neck aside, running, young, lying
-attribute vec4 aLife;   // own time, trunk curl, how far wings beat, unused
+attribute vec4 aLife;   // own time, trunk curl, how far wings beat, wings let down
 uniform vec3 jFront, jHind; uniform vec2 jNeck, jHead, jTail, jTrunk; uniform vec3 jEar, jHorn; uniform vec4 jWing; uniform float jLegs, jBig;
 varying vec3 vRest; varying float vMask;
 void turnX(inout vec3 p, inout vec3 n, vec2 c, float a){ // c = (z, y)
@@ -75,7 +75,7 @@ void creature(inout vec3 p, inout vec3 n){
     if (jLegs > 3.) { turnZ(p, n, vec2(0., jTail.y), w1 * (.10 * sin(t * 1.3) + .75 * sw * sin(t * 4.2))); turnX(p, n, jTail, w1 * aHold.y * .9); }
     else turnY(p, n, vec2(0., jTail.x), w1 * (.05 * sin(t * .8) - aHold.x * .3));
   } else if (part == 10 || part == 11) {
-    float beat = sin(t * 11.) * aLife.z, up = .10 + .62 * beat, tip = .55 * cos(t * 11.) * aLife.z - .10;
+    float beat = sin(t * 11.) * aLife.z, up = .10 + .62 * beat - 1.28 * aLife.w, tip = .55 * cos(t * 11.) * aLife.z - .10 + 1.0 * aLife.w;
     turnZ(p, n, vec2(side * jWing.z, jWing.w), side * tip * w2);
     turnZ(p, n, vec2(side * jWing.x, jWing.y), side * up * w1);
   }
@@ -164,8 +164,8 @@ export class Herd {
       jTrunk: { value: v2(R.trunk) }, jEar: { value: v3(R.ear) }, jHorn: { value: v3(R.horn) }, jWing: { value: new THREE.Vector4(...(R.wing ?? [0, 0, 0, 0])) },
       jLegs: { value: R.legs ?? 4 }, jBig: { value: name === 'elephant' ? 1 : 0 },
     };
-    const sheen = { peacock: 0.35, swan: 0.6, bird: 0.7, elephant: 0.85 }[name] ?? 0.68;
-    const mat = paint(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: sheen, metalness: name === 'peacock' ? 0.35 : 0, side: name === 'peacock' ? THREE.DoubleSide : THREE.FrontSide }), { surface: 'beast' });
+    const sheen = { peacock: 0.35, swan: 0.6, bird: 0.7, vulture: 0.62, elephant: 0.85 }[name] ?? 0.68;
+    const mat = paint(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: sheen, metalness: name === 'peacock' ? 0.35 : 0, side: name === 'peacock' || name === 'vulture' ? THREE.DoubleSide : THREE.FrontSide }), { surface: 'beast' });
     const inner = mat.onBeforeCompile, key = mat.customProgramCacheKey;
     mat.onBeforeCompile = (sh) => {
       inner(sh);

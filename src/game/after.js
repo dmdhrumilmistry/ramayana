@@ -8,6 +8,9 @@ import { heightAt } from '../world/terrain.js';
 import { LANKA, SETU } from '../world/layout.js';
 import { assets } from '../world/assets.js';
 import { onGround, Waves } from './deeds.js';
+import { trodden } from '../render/paint.js';
+import { wreath, stow, stream } from './acts.js';
+import { mount, dismount, heave, bowshot } from './scenes.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const N = (t) => ['', t];
@@ -96,17 +99,15 @@ const bridgeChapter = {
         break;
       case 1: {
         const next = g.crags.find((c) => c.state === 'here');
+        if (g.film.on) break;
         if (!next) { s.go(3); break; }
         if (s.enter()) { const k = g.crags.length - g.crags.filter((c) => c.state === 'here').length; g.goal(`Fetch a crag for the bridge (${k} of ${g.crags.length})`, 'Go up to it and press <kbd>F</kbd>.', next.p, 'Crag'); }
         const near = g.crags.find((c) => c.state === 'here' && Math.hypot(c.p.x - m.pos.x, c.p.z - m.pos.z) < c.size * 0.6 + 3.4);
-        if (near && m.mode === 'ground') {
+        if (near && m.mode === 'ground' && !g.film.on) {
           g.hud.setPrompt('<kbd>F</kbd> Lift the crag');
           if (g.pressed.act) {
             near.state = 'held'; s.held = near; g.held = near;
-            g.deeds.lift(near.o, near.low / 2.6 + 0.15);
-            g.audio.play('thud', 1, 0.6); g.audio.play('grunt', 0.6, 0.8); g.cam.shake = 0.5;
-            for (let i = 0; i < 24; i++) { const a = Math.random() * 6.28; g.fx.spawn('smoke', near.p.x + Math.cos(a) * near.size * 0.4, near.p.y, near.p.z + Math.sin(a) * near.size * 0.4, Math.cos(a) * 3, 1, Math.sin(a) * 3, 1.4, 1, 2); }
-            s.go(2);
+            heave(g, near.o, near.low / 2.6 + 0.15, { swift: g.crags.some((c) => c.state === 'laid') }, () => s.go(2));
           }
         }
         break;
@@ -152,11 +153,9 @@ const bridgeChapter = {
         break;
       case 4: {
         const far = B0.point(B0.length + 6, 0, s.far ??= V(0, 0, 0)); far.y = heightAt(far.x, far.z);
-        if (s.enter()) { g.sizes = [2.6]; m.sizeTarget = 2.6; }
-        if (s.t > 1.2 && !s.up) {
+        if (s.enter()) mount(g, rama, lak, () => { s.ready = true; });
+        if (s.ready && !s.up) {
           s.up = true;
-          g.deeds.ride(rama, 1); g.deeds.ride(lak, -1); g.deeds.puff();
-          g.audio.play('conch', 0.9);
           g.cam.faceTo(far, m.pos);
           g.goal('Carry Rāma and Lakṣmaṇa across to Laṅkā', 'Run over the bridge, or fly.', far, 'Laṅkā');
         }
@@ -165,9 +164,8 @@ const bridgeChapter = {
       }
       case 5:
         if (s.enter()) {
-          g.deeds.alight(); g.sizes = [1]; m.sizeTarget = 1;
           g.audio.play('trumpet', 0.5, 0.8);
-          s.wait = 1.6;
+          dismount(g, () => { s.wait = 0.4; });
         }
         if (s.wait > 0) {
           s.wait -= g.dt;
@@ -191,10 +189,11 @@ const bridgeChapter = {
 };
 
 // ------------------------------------------------------------ the battle
+const TEACH = '<kbd>F</kbd> quick · <kbd>G</kbd> or right mouse heavy · <kbd>F</kbd><kbd>G</kbd> throws them up · <kbd>F</kbd><kbd>F</kbd><kbd>G</kbd> whirls · <kbd>Q</kbd> steps aside · <kbd>V</kbd> when the bar is half full or more';
 const field = (d, side) => V(side, 0, -LANKA.wallR - 32 - d); // d metres out from the northern gate
 const COMPANIES = [
-  { title: 'Dhūmrākṣa’s guard', men: 7, most: 3, at: 3, hp: 3, skill: 0.25, name: 'Dhūmrākṣa', scale: 1.65, captain: 13, haste: 1, line: 'Dhūmrākṣa of the smoke-coloured eyes came out laughing, swinging an iron mace.' },
-  { title: 'Akampana’s guard', men: 7, most: 4, at: 3, hp: 4, skill: 0.35, name: 'Akampana', scale: 1.75, captain: 17, haste: 0.85, line: 'Then Akampana, whom even the gods could not make tremble, drove the vānaras before him.' },
+  { title: 'Dhūmrākṣa’s guard', men: 9, most: 4, at: 3, hp: 3, skill: 0.25, name: 'Dhūmrākṣa', scale: 1.65, captain: 13, haste: 1, line: 'Dhūmrākṣa of the smoke-coloured eyes came out laughing, swinging an iron mace.' },
+  { title: 'Akampana’s guard', men: 10, most: 6, at: 4, hp: 4, skill: 0.35, name: 'Akampana', scale: 1.75, captain: 17, haste: 0.85, line: 'Then Akampana, whom even the gods could not make tremble, drove the vānaras before him.' },
 ];
 const beforeBattle = [
   N('Aṅgada was sent as an envoy, to offer Rāvaṇa peace a last time. He came back over the wall with four guards hanging from his arms. The next morning the gates opened.'),
@@ -229,6 +228,7 @@ const gateChapter = {
     g.m.canFly = false;
     g.combat.felled = 0;
     const p = onGround(g, field(34, 0).x, field(34, 0).z);
+    trodden.value.set(field(40, 0).x, field(40, 0).z, 70, 0.8);
     g.m.place(p, 0);
     g.cam.yaw = Math.PI;
     g.princes = [['rama', 62, -4, 'Rāma'], ['lakshmana', 63, 3, 'Lakṣmaṇa'], ['sugriva', 44, 6, 'Sugrīva'], ['vibhishana', 66, 9, 'Vibhīṣaṇa']].map(([k, d, e, name]) => { const f = field(d, e); return g.cast.add(k, { at: onGround(g, f.x, f.z), yaw: 0, name }); });
@@ -266,7 +266,8 @@ const gateChapter = {
       case 1: {
         if (s.enter()) {
           s.on = true;
-          g.goal('Hold the northern gate', 'Three blows in a row end in a smash. Dodge with <kbd>Q</kbd>. Leap up and press <kbd>F</kbd> to come down on them.');
+          g.goal('Hold the northern gate', '');
+          g.hud.setStrip(TEACH);
           s.waves = new Waves(g, COMPANIES, () => { const e = field(4 + Math.random() * 5, (Math.random() - 0.5) * 9); return onGround(g, e.x, e.z); }, g.waveFrom);
         }
         const r = s.waves.update(g.dt);
@@ -419,16 +420,13 @@ const herbsChapter = {
       }
       case 3:
         if (s.enter()) { g.sizes = [2.6]; m.sizeTarget = 2.6; g.goal('Take the whole peak', 'Stand at the top of the hill and press <kbd>F</kbd>.', o, 'Peak'); }
-        if (m.mode === 'ground' && Math.hypot(m.pos.x - o.x, m.pos.z - o.z) < 26 && s.t > 0.6) {
+        if (m.mode === 'ground' && Math.hypot(m.pos.x - o.x, m.pos.z - o.z) < 26 && s.t > 0.6 && !g.film.on) {
           g.hud.setPrompt('<kbd>F</kbd> Lift the mountain');
           if (g.pressed.act) {
             const c = crag(g, 21, true);
-            g.deeds.lift(c.o, c.low / 2.6 + 0.1);
             g.peak = c;
-            g.cam.shake = 1.4; g.audio.play('thud', 1, 0.4); g.audio.play('roar', 1, 0.7); g.audio.play('strike', 0.7, 0.4);
-            for (let i = 0; i < 120; i++) { const a = Math.random() * 6.28, r = 4 + Math.random() * 10; g.fx.spawn('smoke', m.pos.x + Math.cos(a) * r, m.pos.y + 0.3, m.pos.z + Math.sin(a) * r, Math.cos(a) * 6, 2 + Math.random() * 3, Math.sin(a) * 6, 2.5, 1.6, 2); }
-            g.checkpoint = 4; g.clockAt = g.clock;
-            s.go(4);
+            c.o.position.set(m.pos.x, m.pos.y + c.low * 0.2, m.pos.z); g.deeds.group.add(c.o); c.o.visible = false;
+            heave(g, c.o, c.low / 2.6 + 0.1, { great: true }, () => { g.checkpoint = 4; g.clockAt = g.clock; s.go(4); });
           }
         }
         break;
@@ -477,26 +475,13 @@ const herbsChapter = {
 };
 
 // ------------------------------------------------------------ home
-const LAST = [{ title: 'Rāvaṇa’s last guard', men: 9, most: 5, at: 3, hp: 3, skill: 0.35 }];
-const lastDay = [
-  N('Kumbhakarṇa was dead, and Indrajit, and all the great captains. On the last day Rāvaṇa came out himself.'),
-  say('Rāvaṇa')('Ten times I have cut the string of my own life to please the gods. I will not beg it now from a man who walks about in bark.', 'proud fist'),
-  R('Nobody asked you to beg. You were only asked to give back what was not yours.', 'stern open'),
-  say('Rāvaṇa')('It is too late for that.', 'angry shake'),
-  R('Yes. I am sorry for it.', 'sad nod'),
-];
-const tellSita = [
-  H('Mother, it is finished. Rāvaṇa is dead. Rāma is well, and Lakṣmaṇa, and he has sent me first, so that you should not wait a moment longer than you must.', 'joy namaste'),
-  N('Sītā opened Her mouth, and could not speak.'),
-  H('Will you say nothing to me?', 'plead open'),
-  ['Sītā', 'I was looking for something to give you, Hanumān. There is no gold or jewel, and no kingdom in the three worlds, that is worth what you have just said.', 'joy heart'],
-  { choose: [
-    { text: 'I have seen you smile. I am paid.', how: 'tender heart' },
-    { text: 'These women frightened you all year. Say the word, and I will frighten them.', how: 'stern point', then: [['Sītā', 'No. They did as their king told them. Let there be somebody in Laṅkā today who is not afraid.', 'tender shake']] },
-  ] },
-  ['Sītā', 'I should like to see my husband now.', 'tender open'],
-  N('So She was brought out of the garden, and what had been parted for a year was whole again. The gods filled the sky to look at it, and Vibhīṣaṇa was made king of Laṅkā.'),
+const going = [
   R('Fourteen years end tomorrow. If I am one day late, my brother Bharata has sworn to walk into the fire. Hanumān, go ahead of us. Tell him we are coming home.', 'plead open'),
+  { choose: [
+    { text: 'I shall be there before you have finished packing.', how: 'joy fist' },
+    { text: 'And if he should not want to give the kingdom back?', how: 'think open', then: [R('Then let him keep it, and welcome. But look at his face when you tell him; and then come and tell me what you saw.', 'tender open')] },
+  ] },
+  B('There is a chariot of my brother’s that flies wherever one thinks of. Rāma, Sītā and Lakṣmaṇa shall ride in it, and every one of you who wishes to see Ayodhyā.', 'warm sweep'),
 ];
 const bharata = [
   N('Outside the city Bharata sat on the ground, thin and in deerskin, before a pair of wooden sandals. Beside him a fire had been laid, and was not yet lit.'),
@@ -510,10 +495,10 @@ const bharata = [
   ['Bharata', 'Light the lamps! Every lamp there is! Sweep the road, and hang the gates with flowers. He is coming home.', 'joy fist'],
 ];
 const crowning = [
-  N('That night there was no dark street in Ayodhyā. Vasiṣṭha poured the water of the four seas over Rāma’s head, and Bharata held the white umbrella, and would not let anybody else have it.'),
   R('I have given presents to everyone but one. I do not know what to give him.', 'warm open'),
   ['Sītā', 'I do.', 'joy nod'],
-  N('She unclasped the pearls that Rāma had put about Her neck, and looked at Hanumān, and he came and bowed, and She put them on him. They lay on his chest like moonlight on a mountain.'),
+];
+const boon = [
   R('Now ask me for something yourself.', 'tender open'),
   { choose: [
     { text: 'As long as people tell your story, let me live to hear it.', how: 'tender namaste', set: { boon: 'story' } },
@@ -522,88 +507,68 @@ const crowning = [
   R('So be it. As long as the hills stand and the rivers run, they will tell it. And wherever they do, there you shall be.', 'tender heart'),
 ];
 
+const flowers = (g, p, dt) => { if (Math.random() < dt * 60) g.fx.spawn('petal', p.x + (Math.random() - 0.5) * 9, p.y + 5.5, p.z + (Math.random() - 0.5) * 10, 0, -1.3, 0, 6, 0.2); };
+const smooth = (k) => { const x = Math.min(1, Math.max(0, k)); return x * x * (3 - 2 * x); };
+
+/** The water of the four seas, poured over his head. */
+function anoint(g, s, done) {
+  const r = s.rama, h = () => r.char.bones.Head.getWorldPosition(V(0, 0, 0)), H = h(), p = g.m.pos.clone();
+  const old = g.cast.add('sage', { at: V(H.x - 1.12, r.pos.y, H.z + 0.42), yaw: 1.9, name: 'Vasiṣṭha' });
+  stow(old, V(H.x - 0.70, s.floor + 0.62, H.z + 0.42), 1.95);
+  const jar = g.deeds.put('jar', V(H.x - 0.4, H.y + 0.42, H.z + 0.06), { s: 0.24 });
+  const pour = (k) => {
+    const t = 1.9 * smooth(k), at = V(H.x - 0.36, H.y + 0.40, H.z + 0.05); jar.position.copy(at); jar.rotation.set(0, 0, -t);
+    if (old) old.char.hands = { L: at.clone().add(V(-0.02, 0.05, -0.13)), R: at.clone().add(V(-0.02, 0.05, 0.13)), w: 1, up: 0.2, curl: 0.4 };
+  };
+  const water = stream(g, V(H.x - 0.2, H.y + 0.40, H.z + 0.05), V(H.x - 0.02, H.y + 0.165, H.z + 0.02));
+  g.film.play([
+    { t: 5, say: ['', 'That night there was no dark street in Ayodhyā.'], start: () => { g.audio.play('conch', 0.8, 1); }, each: (_, k, dt) => { pour(0); flowers(g, p, dt); }, cam: (k) => ({ pos: V(p.x + 3.4 - 2.4 * smooth(k), p.y + 6.2 - 3.6 * smooth(k), p.z + 12 - 8.5 * smooth(k)), look: V(p.x, p.y + 1.6, p.z - 5), fov: 50, solid: false }) },
+    { t: 6.4, say: ['', 'Vasiṣṭha poured the water of the four seas over Rāma’s head, and Bharata held the white umbrella, and would not let anybody else have it.'], start: () => { g.audio.play('bell', 0.6, 0.8); }, each: (_, k, dt) => {
+      pour(k * 2.2); flowers(g, p, dt);
+const f = Math.min(1, Math.max(0, (k - 0.24) / 0.1)) * Math.min(1, Math.max(0, (0.93 - k) / 0.08));
+      water.update(dt, f, undefined, h().add(V(-0.02, 0.15, 0.02))); if (f > 0 && Math.random() < dt * 7) g.audio.play('splash', 0.12, 1.6);
+    }, cam: (k) => ({ pos: V(H.x + 0.9 - 0.3 * k, H.y + 0.12, H.z + 1.75 - 0.25 * k), look: V(H.x - 0.12, H.y + 0.1, H.z), fov: 38, blur: 0.5 }) },
+  ], () => { water.gone(); g.deeds.group.remove(jar); if (old) { old.char.hands = null; old.walkTo(V(H.x - 3, r.pos.y, H.z + 2.4), 1.1); } done(); }, { who: [r, s.sita, old].filter(Boolean) });
+}
+
+/** Sītā's own pearls. */
+function pearls(g, s, done) {
+  const w = s.sita, m = g.m, C = g.hero.char, h0 = w.char.bones.Head.getWorldPosition(V(0, 0, 0)), neck = () => C.bones.Neck.getWorldPosition(V(0, 0, 0));
+  const o = (g.pearls = wreath(g, 40, { hues: ['#8f887c', '#857d70', '#948c80', '#a07a30'], bead: 0.5, rough: 0.45 })); o.visible = false;
+  m.place(V(h0.x, w.pos.y, h0.z + 1.3), Math.PI);
+  const worn = () => { const n = neck(); o.position.set(n.x, n.y - 0.115, n.z); o.rotation.set(0, m.heading, 0); };
+  g.film.play([
+    { t: 3.4, say: ['', 'She unclasped the pearls that Rāma had put about Her neck, and looked at Hanumān.'], each: (_, k) => { g.deeds.kneel = smooth(k * 1.6); g.deeds.palms = 1; const at = V(h0.x, h0.y - 0.22, h0.z + 0.42); o.visible = k > 0.2; o.position.copy(at); o.rotation.set(0, 0, 0); const q = smooth(k * 3 - 0.3); w.char.hands = { L: at.clone().add(V(0.12, -0.04, 0)), R: at.clone().add(V(-0.12, -0.04, 0)), w: q, up: 0.8, curl: 0.8 }; }, cam: (k) => ({ pos: V(h0.x - 1.1 + 0.2 * k, h0.y + 0.15, h0.z + 2.0), look: V(h0.x, h0.y - 0.16, h0.z + 0.2), fov: 38, blur: 0.5 }) },
+    { t: 4.6, say: ['', 'He came and bowed, and She put them on him. They lay on his chest like moonlight on a mountain.'], start: () => { g.audio.play('bell', 0.5, 1.6); }, each: (_, k) => {
+      g.deeds.kneel = 1; g.deeds.palms = 1; const n = neck(), from = V(h0.x, h0.y - 0.22, h0.z + 0.42), over = V(n.x, n.y + 0.30, n.z - 0.06), on = V(n.x, n.y - 0.115, n.z), u = smooth(k * 2.4), v = smooth(k * 4 - 1.7), off = smooth(k * 5 - 3);
+      o.position.lerpVectors(from, over, u); if (v > 0) o.position.lerpVectors(over, on, v); o.rotation.set(0, Math.PI, 0); o.drape(v);
+      const p = o.position; w.char.hands = { L: V(p.x + 0.13, p.y - 0.05, p.z - 0.02), R: V(p.x - 0.13, p.y - 0.05, p.z - 0.02), w: 1 - off, up: 0.8, curl: 0.8 };
+    }, cam: (k) => { const n = neck(); return { pos: V(n.x + 1.25 - 0.2 * k, n.y + 0.28, n.z - 0.95), look: V(n.x, n.y + 0.06, n.z - 0.1), fov: 42, blur: 0.5 }; } },
+  ], () => { w.char.hands = null; g.deeds.kneel = g.deeds.palms = 0; m.place(m.pos.clone().add(V(0, 0, 1.6)), Math.PI); g.deeds.tasks.push(() => { worn(); return false; }); done(); }, { who: [w] });
+}
+
 const ayodhyaChapter = {
-  id: 'ayodhya', music: 'havoc', needs: ['rama', 'lakshmana', 'sugriva', 'vibhishana', 'citizen', 'vanara'], setu: 9,
+  id: 'ayodhya', music: 'home', needs: ['rama', 'lakshmana', 'sita', 'sugriva', 'vibhishana', 'citizen', 'vanara', 'sage'], setu: 9,
   title: 'The Road Home',
   line: 'Fourteen years to the day. Every window in Ayodhyā had a lamp in it.',
   close: 'Wherever this story is told, it is said, one listener sits at the back with his palms joined and his eyes full of tears. The whole land is open to you now.',
   clock: [11, 4800],
   clearing: (g) => { const s = g.P.ayodhyaSeats[0].at; return { x: s.x + 1.7, z: s.z + 6, r: 17 }; },
   start(g) {
-    g.sizes = [1.7]; g.m.sizeTarget = 1.7;
-    g.m.canFly = false;
-    g.combat.felled = 0;
+    g.sizes = [1, 2.6]; g.m.canFly = true;
     const at = (d, e) => { const f = field(d, e); return onGround(g, f.x, f.z); };
-    g.fieldAt = at;
-    g.m.place(at(56, 5), 0);
-    g.cam.yaw = Math.PI;
-    g.princes = [['rama', 58, -2, 'Rāma'], ['lakshmana', 63, 1, 'Lakṣmaṇa']].map(([k, d, e, name]) => g.cast.add(k, { at: at(d, e), yaw: 0, name }));
-    g.king = g.cast.add('ravana', { at: at(20, 0), yaw: Math.PI, name: 'Rāvaṇa', scale: 1.5 });
+    g.m.place(at(56, 3), Math.PI * 0.75);
+    g.cam.yaw = Math.PI * 1.75;
+    g.princes = [['rama', 58, -0.4, 'Rāma', 0.9], ['lakshmana', 60, -2.4, 'Lakṣmaṇa', 0.9], ['sita', 57.4, -2.6, 'Sītā', 1.1], ['vibhishana', 54.6, -0.2, 'Vibhīṣaṇa', 0.6]].map(([k, d, e, name, yaw]) => g.cast.add(k, { at: at(d, e), yaw, name }));
   },
   update(g, s) {
-    const m = g.m, [rama, lak] = g.princes, king = g.king;
+    const m = g.m;
     switch (s.i) {
       case 0:
-        if (s.enter()) {
-          g.goal('The last day', '');
-          if (g.checkpoint) { s.go(1); break; }
-          g.talk(lastDay, { 'Rāvaṇa': king, 'Rāma': rama }, () => { g.checkpoint = 1; s.go(1); });
-        }
-        break;
-      case 1:
-        if (s.enter()) {
-          g.goal('Keep Rāvaṇa’s guard away from Rāma', 'Strike with <kbd>F</kbd>, dodge with <kbd>Q</kbd>.');
-          s.waves = new Waves(g, LAST, () => g.fieldAt(12 + Math.random() * 8, (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 12)));
-          g.audio.play('roar', 1, 0.7);
-        }
-        // The two archers' duel goes on over their heads.
-        s.shot = (s.shot ?? 2) - g.dt;
-        if (rama) { rama.drawn = s.shot < 1.2 ? 1 : 0; if (king) rama.yaw = Math.atan2(king.pos.x - rama.pos.x, king.pos.z - rama.pos.z); }
-        if (s.shot < 0 && king && rama) {
-          s.shot = 2.6 + Math.random() * 1.6;
-          g.deeds.shoot(rama.pos.clone().add(V(0, 1.55, 0)), king.pos.clone().add(V((Math.random() - 0.5) * 2, 2.4, 0)), { speed: 70, then: (d, p) => { g.fx.burst('spark', p, 18, 8, 0.4, 0.14, 1); g.audio.play('clang', 0.5, 0.8); king.char.reel.hit(d, 0.6); } });
-        }
-        if (s.waves.update(g.dt) === 'done') s.go(2);
-        break;
-      case 2: {
-        if (s.enter()) {
-          g.goal('', '');
-          m.locked = true;
-          g.say('Then Rāma set to his string the arrow that Brahmā had made, with the wind in its feathers and the sun in its head.', '', 6);
-          if (rama) { rama.drawn = 1; if (king) rama.yaw = Math.atan2(king.pos.x - rama.pos.x, king.pos.z - rama.pos.z); }
-        }
-        const from = (rama?.pos ?? m.pos).clone().add(V(0, 1.55, 0)), to = (king?.pos ?? g.fieldAt(20, 0)).clone().add(V(0, 1.95, 0));
-        g.cam.cinematic = s.t < 4.2 ? { pos: from.clone().add(V(2.1, 0.5, 2.6)), look: from.clone().add(V(-0.3, 0, 0)), rate: 5, fov: 40 } : { pos: to.clone().add(V(4.4, 0.8, -6.5)), look: to, rate: 9, fov: 44 };
-        if (s.t < 4 && Math.random() < g.dt * 40) g.fx.spawn('ember', from.x + 0.1, from.y + (Math.random() - 0.5) * 0.4, from.z + 0.8, 0, 0.4, 0, 0.6, 0.025);
-        if (s.t > 4 && !s.sent) {
-          s.sent = true;
-          g.audio.play('conch', 0.8, 1.2);
-          g.deeds.shoot(from, to, { speed: 30, big: 2, glow: true, then: (d, p) => {
-            g.flash = 0.9; g.cam.shake = 1; g.audio.play('strike', 1, 0.6); g.audio.play('cry', 0.9, 0.6);
-            if (king) { king.hp = 0; king.lies = 1e9; g.combat.blood.spray(p, d, 0.9, 1.4); king.char.wound(p, d, 0.16); king.fling(d.clone().multiplyScalar(5).setY(2), p); }
-            s.hit = s.t;
-          } });
-        }
-        if (s.hit && s.t > s.hit + 3.4) {
-          g.cam.cinematic = null; m.locked = false; if (rama) rama.drawn = 0;
-          g.checkpoint = 3; s.go(3);
-        }
-        break;
-      }
-      case 3:
-        if (s.enter()) {
-          g.audio.music('sita');
-          g.sizes = [1]; m.sizeTarget = 1; m.canFly = true;
-          g.sita = g.cast.add('sita', { at: g.P.sita, yaw: g.P.sitaYaw, clip: 'sit', name: 'Sītā' });
-          g.goal('Tell Sītā', 'Over the wall, to the grove. You may fly.', g.P.sita, 'Sītā');
-          g.hud.setStrip('The bow fell from Rāvaṇa’s hand. For a moment there was no sound at all, and then it began to rain flowers.');
-        }
-        if (Math.random() < g.dt * 40 && s.t < 14) { const c = g.camera.position; g.fx.spawn('petal', c.x + (Math.random() - 0.5) * 30, c.y + 9, c.z + (Math.random() - 0.5) * 30, 0, -2, 0, 7, 0.3); }
-        if (!s.talked && m.mode === 'ground' && m.pos.distanceTo(g.P.sita) < 5.5) {
-          s.talked = true;
-          if (rama && g.sita) rama.place(g.P.sita.clone().add(V(-3.2, 0, 1.4)), 1.4);
-          g.talk(tellSita, { 'Sītā': g.sita, 'Rāma': rama }, () => { g.checkpoint = 4; s.go(4); });
-        }
+        if (s.enter()) g.goal('Rāma has an errand for you', '');
+        if (s.talked || m.mode !== 'ground' || s.t < 0.8) break;
+        s.talked = true;
+        g.talk(going, { 'Rāma': g.princes[0], 'Vibhīṣaṇa': g.princes[3] }, () => { g.checkpoint = 4; s.go(4); });
         break;
       case 4:
         if (s.enter()) {
@@ -627,6 +592,7 @@ const ayodhyaChapter = {
           g.clock = 20.6;
           g.audio.music('home');
           const [sa, sb] = g.P.ayodhyaSeats, c = sa.at.clone().add(sb.at).multiplyScalar(0.5), hall = (x, z) => V(c.x + x, sa.floor + 0.05, c.z + z);
+          s.floor = sa.floor;
           s.rama = g.cast.add('rama', { at: hall(-1.15, 0), yaw: 0, name: 'Rāma', seat: sa });
           s.sita = g.cast.add('sita', { at: hall(1.15, 0), yaw: 0, name: 'Sītā', seat: sb });
           g.cast.add('lakshmana', { at: hall(-4.2, 0.6), yaw: 0.7, name: 'Lakṣmaṇa' });
@@ -639,24 +605,25 @@ const ayodhyaChapter = {
           m.place(hall(0, 5.2), Math.PI);
           g.cam.yaw = 0; g.cam.cut = true;
         }
-        if (s.t > 2.6 && !s.talked) { s.talked = true; m.locked = false; g.hud.fadeTo(false); g.talk(crowning, { 'Rāma': s.rama, 'Sītā': s.sita }, () => s.go(6)); }
+        if (s.t > 2.6 && !s.talked) { s.talked = true; m.locked = false; g.hud.fadeTo(false); anoint(g, s, () => g.talk(crowning, { 'Rāma': s.rama, 'Sītā': s.sita }, () => pearls(g, s, () => g.talk(boon, { 'Rāma': s.rama, 'Sītā': s.sita }, () => s.go(6))))); }
         break;
       }
       case 6:
         if (s.enter()) { g.goal('Rāma is king', 'Jaya Śrī Rāma.'); g.fx.burst('petal', g.m.pos.clone().add(V(0, 5, 0)), 300, 8, 6, 0.3, 1); g.audio.play('conch', 0.9); }
-        if (s.t > 4) g.next();
+        if (s.t > 0.6 && !s.last) {
+          // Out over all of them, among the lamps and the falling flowers.
+          s.last = true; const p = g.m.pos.clone();
+          g.film.play([
+            { t: 3.2, start: () => { g.hero.char.act.gesture('namaste', 9); }, each: (_, k, dt) => flowers(g, p, dt), cam: (k) => ({ pos: V(p.x + 0.9, p.y + 1.55, p.z - 1.9 + 0.2 * k), look: V(p.x, p.y + 1.5, p.z), fov: 34, blur: 0.6 }) },
+            { t: 5.6, each: (_, k, dt) => flowers(g, p, dt), cam: (k) => { const e = k * k * (3 - 2 * k); return { pos: V(p.x + 1.4 * (1 - e), p.y + 1.9 + 4.4 * e, p.z + 3 + 9 * e), look: V(p.x, p.y + 1.5 + 0.8 * e, p.z - 4), fov: 50, solid: false }; } },
+          ], () => { s.out = true; }, {});
+        }
+        if (s.out) { s.out = false; g.next(); }
         break;
     }
   },
   checkpoint(g, n) {
-    if (n === 1) {
-      for (const x of [...g.cast.list]) if (x.kind === 'guard') g.cast.remove(x);
-      g.combat.felled = 0;
-      g.m.place(g.fieldAt(52, 4), 0);
-      return 1;
-    }
-    if (n === 3) { if (g.sita && g.cast.list.includes(g.sita)) g.cast.remove(g.sita); g.m.place(g.fieldAt(50, 3), 0); return 3; }
-    if (n === 4) { for (const x of [g.brother]) if (x && g.cast.list.includes(x)) g.cast.remove(x); g.m.place(g.P.sita.clone().add(V(4, 1, 4)), Math.PI); return 4; }
+    if (n === 4) { for (const x of [g.brother]) if (x && g.cast.list.includes(x)) g.cast.remove(x); const f = field(56, 3); g.m.place(onGround(g, f.x, f.z), 0); return 4; }
     if (n >= 5) return 5;
     return false;
   },

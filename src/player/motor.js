@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { clamp, smoothstep, lerp, damp } from '../core/math.js';
 import { heightAt, normalAt } from '../world/terrain.js';
 import { SEA } from '../world/layout.js';
+import { BLOWS } from '../game/combat.js';
 
 const G = 23.5;
 // The chase camera's resting tilt: flight with the view here holds altitude.
@@ -52,8 +53,9 @@ export class AnchorIndex {
   }
 }
 
-// One blow leads to the next: across, back, and down with both arms behind it.
-const CHAIN = [{ kind: 'cut', len: 0.46 }, { kind: 'back', len: 0.44 }, { kind: 'smash', len: 0.66 }];
+// One blow leads to the next: across, back, round, and down with both arms behind it.
+// l is the quick blow, h the heavy one: a heavy blow ends a row in its own way.
+const ROWS = { l: 'cut', ll: 'back', lll: 'turn', llll: 'smash', h: 'smash', lh: 'rise', llh: 'whirl', lllh: 'quake', hl: 'back', hll: 'turn', hh: 'quake', hlh: 'rise', hllh: 'whirl' };
 
 export class Motor {
   constructor(world) {
@@ -89,7 +91,6 @@ export class Motor {
     this.jumpBuffer = 0;
     this.recast = 0;
     this.skid = 0;
-    this.roll = 0;
     this.canFly = false;
     this.flying = false;
     this.flightBoost = 0;
@@ -109,7 +110,8 @@ export class Motor {
     this.locked = false;
     this.strike = 0; // above 0 while a blow is on its way
     this.blow = null; // { kind, t, len, hit }: see BLOWS in combat.js
-    this.chain = 0; this.chainT = 0; this.eager = 0;
+    this.row = ''; this.chainT = 0; this.eager = 0; this.asked = [];
+    this.feat = null; // a great move that has him now: see game/might.js
     this.foe = null; // whom the next blow is meant for
     this.stun = 0; this.dodgeCool = 0; this.slam = false;
   }
@@ -132,7 +134,7 @@ export class Motor {
     this.flow = 0;
     this.flying = false;
     this.zipCharges = 0; // no dash while dropping in: landing restores them
-    this.blow = null; this.slam = false; this.foe = null; this.stun = 0;
+    this.blow = null; this.slam = false; this.foe = null; this.stun = 0; this.row = '';
   }
 
   setMode(m) {
@@ -266,7 +268,9 @@ export class Motor {
 
   // ---------------- blows ----------------
   fight(dt, I) {
-    this.eager = I.pressed.act ? 0.3 : Math.max(0, this.eager - dt);
+    // Blows asked for wait their turn, two at most, and not for long.
+    if (I.pressed.act || I.pressed.heavy) { const k = I.pressed.heavy ? 'h' : 'l'; if (this.asked.length < 2) this.asked.push(k); else this.asked[1] = k; this.eager = 0.5; } else if ((this.eager = Math.max(0, this.eager - dt)) === 0) this.asked.length = 0;
+    if (this.feat) { this.eager = this.asked.length = 0; this.jumpBuffer = 0; this.stun = 0; }
     this.chainT = Math.max(0, this.chainT - dt);
     this.stun = Math.max(0, this.stun - dt);
     this.dodgeCool = Math.max(0, this.dodgeCool - dt);
@@ -277,17 +281,18 @@ export class Motor {
       // He steps in, or gives room, through the wind-up, so that the head of
       // the mace and not its haft, nor the empty air, meets them.
       const F = this.foe, left = b.len * 0.42 - b.t;
-      if (F && !this.slam && this.mode === 'ground' && left > -0.05 && !b.hit.size) {
+      if (F && !this.slam && !this.feat && this.mode === 'ground' && left > -0.05 && !b.hit.size) {
         const dx = F.x - this.pos.x, dz = F.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
-        const v = clamp((d - 1.2 * this.size - 0.55 * F.r) / Math.max(left, 0.05), -3, 13 * Math.sqrt(this.size));
+        const v = clamp((d - 1.2 * this.size - 0.55 * F.r) / Math.max(left, 0.05), -3, (b.kind === 'lunge' ? 26 : 13) * Math.sqrt(this.size));
         this.vel.x = (dx / d) * v; this.vel.z = (dz / d) * v;
       }
-      if (b.t >= b.len) { this.blow = null; this.chainT = 0.45; }
+      if (b.t >= b.len) { this.blow = null; this.chainT = 0.5; }
     }
     const free = this.mode === 'ground' || this.mode === 'air';
     // A blow asked for while the last is still following through comes next.
-    if (this.eager > 0 && free && this.stun <= 0 && !this.slam && (!this.blow || this.blow.t > this.blow.len * 0.72)) {
-      this.eager = 0;
+    if (this.asked.length && free && this.stun <= 0 && !this.slam && (!this.blow || this.blow.t > this.blow.len * 0.72)) {
+      const key = this.asked.shift();
+      this.eager = 0.5;
       if (this.mode === 'air' && this.clearance > 2.6 * this.size && this.vel.y < 14) {
         // From the air he drops on them with all his weight.
         this.slam = true;
@@ -295,10 +300,14 @@ export class Motor {
         this.blow = { kind: 'smash', t: 0.12, len: 9, hit: new Set() };
         this.emit('strike', 1);
       } else {
-        this.chain = this.blow || this.chainT > 0 ? (this.chain + 1) % 3 : 0;
-        const B = CHAIN[this.chain];
-        this.blow = { kind: B.kind, t: 0, len: B.len, hit: new Set() };
-        this.emit('strike', this.chain === 2 ? 1 : 0.6);
+        // At a run the first blow carries him into them.
+        const hs = Math.hypot(this.vel.x, this.vel.z), on = this.blow || this.chainT > 0;
+        this.row = (on ? this.row : '') + key;
+        if (!ROWS[this.row]) this.row = key;
+        const kind = !on && this.mode === 'ground' && hs > 10 * Math.sqrt(this.size) ? 'lunge' : ROWS[this.row];
+        this.blow = { kind, t: 0, len: BLOWS[kind].len, hit: new Set() };
+        this.emit('strike', BLOWS[kind].harm > 1.5 ? 1 : 0.6);
+        this.made = kind;
       }
     }
     this.strike = this.blow ? 1 : 0;
@@ -308,11 +317,11 @@ export class Motor {
       this.slam = false;
     }
     // A quick step out of the way of a blow.
-    if (this.mode === 'ground' && I.pressed.dive && this.dodgeCool <= 0) {
+    if (this.mode === 'ground' && I.pressed.dive && this.dodgeCool <= 0 && !this.feat) {
       const W = I.wish, s = Math.sqrt(this.size);
       const x = W.len > 0.1 ? W.x / W.len : -Math.sin(this.heading), z = W.len > 0.1 ? W.z / W.len : -Math.cos(this.heading);
       this.vel.x = x * 14 * s; this.vel.z = z * 14 * s;
-      this.skid = 0.34; this.roll = W.len > 0.1 ? 0.34 : 0;
+      this.skid = 0.34;
       this.dodgeCool = 0.62; this.blow = null; this.stun = 0;
       this.emit('dodge');
     }
@@ -324,7 +333,7 @@ export class Motor {
     const sprint = I.held.sprint;
     const walk = I.held.walk;
     const sz = Math.sqrt(this.size);
-    let top = (walk ? 2.6 : sprint ? 19 : 8.5) * sz;
+    let top = (walk ? 2.6 : sprint ? (this.mortal ? 9.5 : 19) : this.mortal ? 5.6 : 8.5) * sz * (this.steady ?? 1);
     // Steep ground is climbed, not sprinted: heading uphill on a slope near
     // the walkable limit slows him down.
     const gn = this.groundNormal, gh = Math.hypot(gn.x, gn.z);
@@ -346,15 +355,15 @@ export class Motor {
     // Water holds back the legs: knee-deep he slows, waist-deep he wades.
     top *= 1 - 0.68 * smoothstep(0.08, 0.6, this.wade);
     // His feet are set while the mace is moving, and a hard knock robs him of them.
-    if (this.blow) top *= 0.22;
+    if (this.blow) top *= BLOWS[this.blow.kind].glide ?? 0.22;
+    else if (this.feat) top = 0;
     if (this.stun > 0) top *= 0.1;
     const want = _a.set(W.x, 0, W.z).multiplyScalar(top * (W.len > 0.05 ? 1 : 0));
     const hv = _b.set(this.vel.x, 0, this.vel.z);
     if (this.skid > 0) {
       this.skid -= dt;
       const speed = hv.length();
-      const brake = this.roll > 0 ? 26 : 34;
-      const ns = Math.max(0, speed - brake * dt);
+      const ns = Math.max(0, speed - 34 * dt);
       if (speed > 0.01) hv.multiplyScalar(ns / speed);
       // A lean of the stick bends the slide.
       if (W.len > 0.1 && speed > 1) {
@@ -362,7 +371,6 @@ export class Motor {
         const turn = clamp(Math.atan2(Math.sin(ang), Math.cos(ang)), -1.7 * dt, 1.7 * dt);
         hv.applyAxisAngle(UP, turn);
       }
-      this.roll = Math.max(0, this.roll - dt);
     } else {
       // A heavy body: it takes a few strides to reach a sprint, and a few to
       // lose one. Turning back on himself he digs in harder.
@@ -384,10 +392,11 @@ export class Motor {
     this.vel.y = (n.y > 0.3 ? -(n.x * hv.x + n.z * hv.z) / n.y : 0) - 1;
 
     // The leap of the son of the wind: hold jump while standing to charge.
-    if (I.held.jump && hv.length() < 3 && this.age > 0.05) {
+    if (I.held.jump && hv.length() < 3 && this.age > 0.05 && !this.mortal) {
       this.charge = Math.min(1, this.charge + dt / 0.9);
     }
-    const jumpNow = (I.released.jump && this.charge > 0.25) || (this.jumpBuffer > 0 && hv.length() >= 3) || (I.released.jump && this.charge <= 0.25 && this.charge > 0);
+    if (this.mortal && this.jumpBuffer > 0) this.charge = 0.01;
+    const jumpNow = (this.mortal && this.jumpBuffer > 0) || (I.released.jump && this.charge > 0.25) || (this.jumpBuffer > 0 && hv.length() >= 3) || (I.released.jump && this.charge <= 0.25 && this.charge > 0);
     if (jumpNow) {
       const c = this.charge;
       const run = hv.length() > 10;
@@ -411,6 +420,7 @@ export class Motor {
       } else {
         this.emit('jump');
       }
+      if (this.mortal) vy = run ? 9.5 : 8.2;
       this.vel.y = vy * (1 - 0.4 * smoothstep(0.1, 0.7, this.wade));
       if (this.wade > 0.1) this.emit('splash', 0.2);
       // A running jump (made on the press) is cut short by letting go early;
@@ -894,22 +904,27 @@ export class Motor {
     const lat = (W.x * ax + W.z * az) * 6;
     const into = -(W.x * w.nx + W.z * w.nz);
     this.vel.set(ax * lat - w.nx * 2, into > -0.3 ? rise * Math.max(0.35, into + 0.3) * this.size ** 0.5 : -2, az * lat - w.nz * 2);
+    // Under a ceiling (not a ledge he can get round) he stops short of it, with
+    // room for the crown of his head and whatever beams hang from it.
+    const capped = this.vel.y > 0 && this.roofed(w);
+    if (capped) this.vel.y = 0;
     // Left alone he holds on where he is.
     if (W.len < 0.1 && this.age > 0.5) this.vel.y = 0;
     // Held under a swelling or a moulding that is no clean ledge: he feels his
     // way out over it, further each time, and up.
     if (!this.balk || Math.abs(this.pos.y - this.balk.y) > 1.2) this.balk = { t: 0, y: this.pos.y, out: 0, n: 0 };
     const B = this.balk;
-    if (this.overhead && !this.touchingWall && B.out <= 0) { B.n++; B.out = 0.14 + 0.12 * Math.min(7, B.n); }
+    if (capped) { B.t = 0; B.out = 0; }
+    else if (this.overhead && !this.touchingWall && B.out <= 0) { B.n++; B.out = 0.14 + 0.12 * Math.min(7, B.n); }
     if (B.out > 0) {
       B.out -= dt;
-      this.vel.set(w.nx * 3.2, 6.5 * this.size ** 0.5, w.nz * 3.2);
+      this.vel.set(w.nx * 3.2, this.roofed(w) ? 0 : 6.5 * this.size ** 0.5, w.nz * 3.2);
       return;
     }
     if (into < 0.3 || this.pos.y > B.y + 0.12) { B.t = 0; B.y = this.pos.y; if (this.pos.y > (B.top ?? -1e9) + 1) { B.n = 0; B.top = this.pos.y; } }
     else if ((B.t += dt) > 0.22) { B.t = 0; B.n++; B.out = 0.14 + 0.12 * Math.min(6, B.n); }
     // Lost the wall?
-    if (this.age > 0.12 && !this.touchingWall) {
+    if (this.age > 0.12 && !this.touchingWall && !capped && !this.roofed(w)) {
       // Mantle over the top.
       this.vel.set(-w.nx * 6, 9, -w.nz * 6);
       this.setMode('air');
@@ -926,6 +941,22 @@ export class Motor {
     }
     if (I.held.swing && this.recast <= 0) this.tryCatch(I, false);
     if (into < -0.5 || I.held.dive) { this.vel.set(w.nx * 4, 0, w.nz * 4); this.setMode('air'); }
+  }
+
+  /** Is there a ceiling close over his head that he cannot get round? */
+  roofed(w) {
+    const reach = 3.2 + 1.5 * this.size;
+    let o = 0, y = this.pos.y + this.height * 0.7, far = 0.3 * this.height + 0.75 * this.size;
+    // Ledge over ledge, he goes out round each; what he cannot get round is a ceiling.
+    for (let i = 0; i < 5; i++) {
+      const over = this.collider.raycast(this.pos.x + w.nx * o, y, this.pos.z + w.nz * o, 0, 1, 0, far);
+      if (!over?.box || over.ny > -0.7) return false;
+      const b = over.box, out = this.lipReach(b, w.nx, w.nz);
+      if (b.hy > 2 || out >= reach) return true;
+      if (out <= o) return false;
+      o = out; far = b.cy + b.hy + this.height * 1.05 - y;
+    }
+    return false;
   }
 
   /** Take hold of a trunk. */
@@ -995,7 +1026,7 @@ export class Motor {
 
   /** Something overhead while climbing: a ledge he can reach round? */
   meetLip(box) {
-    if (this.lip?.box === box || box.hy > 2) return;
+    if (this.lip?.box === box || box.hy > 2 || this.roofed(this.lip ?? this.wall)) return;
     const { nx, nz } = this.lip ?? this.wall;
     const out = this.lipReach(box, nx, nz);
     if (out > 0.02 && out < 3.2 + 1.5 * this.size) this.lip = { box, nx, nz, t: 0 };
@@ -1348,8 +1379,9 @@ export class Motor {
         this.flying = false;
         this.impact = impactV;
         if (hs > 30) { v.x *= 30 / hs; v.z *= 30 / hs; }
-        if (hs > 24) { this.roll = 0.66; this.skid = 0.66; this.emit('roll', clamp(hs / 50, 0, 1)); }
-        else if (hs > 12.5) { this.skid = 0.38; this.emit('skid', clamp(hs / 30, 0, 1)); }
+        // He runs his speed out on his feet, or digs in if the way is not onward.
+        const on = I.wish.len > 0.1 ? (I.wish.x * v.x + I.wish.z * v.z) / (I.wish.len * Math.max(hs, 0.01)) : 0;
+        if (hs > 12.5 && on < 0.5) { this.skid = hs > 24 ? 0.55 : 0.38; this.emit('skid', clamp(hs / 30, 0, 1)); }
         this.emit('land', clamp(impactV / 30, 0, 1));
         this.setMode('ground');
         this.zipCharges = 2;

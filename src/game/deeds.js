@@ -8,7 +8,9 @@ import { assets } from '../world/assets.js';
 import { heightAt } from '../world/terrain.js';
 import { angleDelta, clamp } from '../core/math.js';
 import { BLOWS } from './combat.js';
+import { handTo } from '../player/pain.js';
 
+const smooth = (k) => k * k * (3 - 2 * k);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1);
 
 export class Deeds {
@@ -17,26 +19,51 @@ export class Deeds {
     this.riders = [];
     this.load = null;
     this.arrows = [];
+    this.stuck = [];
     this.fires = [];
+    this.kneel = 0; this.palms = 0; this.strain = 0; // how far he is down on one knee, holds out his palms, bends to a load
     this.props = [];
+    this.beasts = [];
+    this.tasks = [];
     this.group = new THREE.Group();
     g.scene.add(this.group);
   }
 
   clear() {
     for (const r of this.riders) r.n.behave = 'idle';
+    this.kneel = this.palms = this.strain = 0;
     this.riders.length = 0;
     this.load = null;
     this.arrows.length = 0;
     this.fires.length = 0;
     this.props.length = 0;
+    this.stuck.length = 0;
+    this.tasks.length = 0; this.lasting = null;
+    for (const b of [...this.beasts]) b.gone();
     this.group.clear();
     this.unmask();
   }
 
   // ------------------------------------------------------ on his shoulders
   /** side: -1 his left shoulder, 1 his right. */
-  ride(n, side) { if (!n) return; n.behave = 'ride'; n.clip = 'sit'; n.goal = null; this.riders.push({ n, side }); }
+  ride(n, side) { if (!n) return; n.behave = 'ride'; n.clip = 'sit'; n.goal = null; this.riders.push({ n, side, k: 1 }); n.step = null; }
+
+  /** On his way up: from where he stands, onto the palm, to the shoulder. */
+  mountUp(n, side, from) { n.behave = 'ride'; n.goal = null; n.clip = null; n.step = 'idle'; this.riders.push({ n, side, k: 0, from: from.clone() }); }
+  climb(k1, k2) { for (const r of this.riders) { r.k = clamp(r.side > 0 ? k1 : k2, 0, 1); } }
+  settle() { for (const r of this.riders) { r.k = 1; r.n.step = null; r.n.clip = 'sit'; } }
+  /** And off again, on the ground. */
+  set(at) { for (const r of this.riders) { const n = r.n; n.step = null; n.behave = 'idle'; n.clip = n.restClip = null; n.place(at?.[r.side < 0 ? 0 : 1] ?? r.from, this.g.m.heading + Math.PI); } this.riders.length = 0; }
+
+  /** Where the feet of one on his way up are, k of it done (from: on the ground). */
+  way({ k, side, from }) {
+    const g = this.g, m = g.m, s = m.size, sn = Math.sin(m.heading), c = Math.cos(m.heading);
+    const at = (f, r, u) => new THREE.Vector3(m.pos.x + (sn * f - c * r * side) * s, m.pos.y + u * s, m.pos.z + (c * f + sn * r * side) * s);
+    const low = at(0.72, 0.42, 0.24), up = at(0.36, 0.50, 0.93), on = at(0.10, 0.30, 1.0);
+    if (k < 0.22) { const u = k / 0.22, p = from.clone().lerp(low, smooth(u)); p.y = from.y + (low.y - from.y) * smooth(clamp(u * 1.7 - 0.7, 0, 1)) + Math.sin(Math.PI * clamp(u * 1.7 - 0.7, 0, 1)) * 0.22; return p; }
+    if (k < 0.78) return low.lerp(up, smooth((k - 0.22) / 0.56));
+    return up.lerp(on, smooth((k - 0.78) / 0.22));
+  }
   alight(at = null) {
     const m = this.g.m;
     for (const { n, side } of this.riders) {
@@ -49,7 +76,7 @@ export class Deeds {
 
   // ------------------------------------------------------ borne overhead
   /** r: how far its middle stands above his hands, at his own size of 1. */
-  lift(object, r) { this.load = { object, r }; this.group.add(object); object.updateMatrixWorld(); }
+  lift(object, r, k = 1, from = null) { this.load = { object, r, k, from }; this.group.add(object); object.updateMatrixWorld(); }
   drop() { const l = this.load; this.load = null; if (l) this.group.remove(l.object); return l; }
 
   /** After he has been posed: whatever rides on him follows him exactly. */
@@ -58,7 +85,8 @@ export class Deeds {
     if (!B) return;
     if (this.riders.length) {
       g.hero.char.root.updateMatrixWorld(true);
-      for (const { n, side } of this.riders) {
+      for (const r of this.riders) {
+        const { n, side } = r;
         const s = B[side < 0 ? 'LeftArm' : 'RightArm'].getWorldPosition(_a), neck = B.Neck.getWorldPosition(_b);
         s.lerp(neck, 0.12).y += 0.11 * m.size;
         n.yaw = m.heading;
@@ -67,14 +95,33 @@ export class Deeds {
         n.root.updateMatrixWorld(true);
         const h = n.char.bones.Hips.getWorldPosition(_b);
         n.root.position.add(s.sub(h));
+        if (r.k < 1) {
+          const f = this.way(r), q = smooth(clamp((r.k - 0.80) / 0.2, 0, 1));
+          r.foot = f;
+          n.root.position.lerp(f, 1 - q);
+          n.root.rotation.y = m.heading + Math.PI * (1 - smooth(clamp((r.k - 0.45) / 0.4, 0, 1))) * side;
+          n.step = r.k > 0.86 ? 'sit' : r.k > 0 && r.k < 0.2 ? 'walk' : 'idle';
+          n.pos.copy(n.root.position);
+        }
         n.root.updateMatrixWorld(true);
       }
+    }
+    if (this.palms > 0.01) {
+      // His palms go where they step.
+      const sn = Math.sin(m.heading), c = Math.cos(m.heading), D = (x, y, z) => new THREE.Vector3(-c * x + sn * z, y, sn * x + c * z).normalize();
+      for (const side of [-1, 1]) {
+        const r = this.riders.find((q) => q.side === side), k = r ? r.k : 0, f = this.way({ k: clamp(k, 0.22, 0.78), side, from: m.pos });
+        f.y -= 0.03 * m.size;
+        handTo(B, side < 0 ? 'Left' : 'Right', f, D, this.palms * (k > 0.8 ? 1 - smooth((k - 0.8) / 0.2) : 1));
+      }
+      g.hero.char.root.updateMatrixWorld(true);
     }
     if (this.load) {
       const o = this.load.object, l = B.LeftHand.getWorldPosition(_a), r = B.RightHand.getWorldPosition(_b);
       o.position.copy(l).add(r).multiplyScalar(0.5);
       o.position.y += this.load.r * m.size;
-      o.rotation.y = m.heading;
+      o.rotation.set(0, m.heading, 0);
+      if (this.load.k < 1 && this.load.from) o.position.lerpVectors(this.load.from, o.position.clone(), this.load.k);
     }
   }
 
@@ -89,17 +136,21 @@ export class Deeds {
   }
 
   // ------------------------------------------------------ arrows
-  shoot(from, to, { speed = 85, then = null, big = 1.6, glow = false } = {}) {
+  /** chase: where the mark is now; stick: it stays where it lands a while. */
+  shoot(from, to, { speed = 85, then = null, big = 1.6, glow = false, chase = null, stick = false } = {}) {
     const o = new THREE.Mesh(assets.parts.get('arrow'), assets.mats.sheet), v = to.clone().sub(from), L = v.length();
     o.scale.setScalar(big);
     o.position.copy(from);
     o.quaternion.setFromUnitVectors(_z, v.divideScalar(L));
     this.group.add(o);
-    this.arrows.push({ o, v: v.multiplyScalar(speed), left: L / speed, then, glow });
+    this.arrows.push({ o, v: v.multiplyScalar(speed), left: L / speed, then, glow, chase, speed, stick });
+    const made = this.arrows[this.arrows.length - 1];
     this.g.audio.play('whip', 0.7, 1.7);
+    return made;
   }
 
   // ------------------------------------------------------ fire, and things set down
+  arrowMesh() { const o = new THREE.Mesh(assets.parts.get('arrow'), assets.mats.sheet); o.castShadow = true; return o; }
   burn(p, size = 1) { const f = { p: p.clone(), size, t: 0 }; this.fires.push(f); return f; }
   quench(f) { const i = this.fires.indexOf(f); if (i >= 0) this.fires.splice(i, 1); }
   put(name, p, { yaw = 0, s = 1, from = 'parts', mat = null } = {}) {
@@ -112,12 +163,16 @@ export class Deeds {
 
   update(dt) {
     const g = this.g;
+    for (const b of this.beasts) b.update(dt);
+    this.lasting?.(dt); // what goes on for the whole chapter
+    this.tasks = this.tasks.filter((f) => !f(dt)); // each until it says it is done
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i], step = Math.min(dt, a.left);
+      if (a.chase) { const t = a.chase(); if (t) { const d = _a.subVectors(t, a.o.position), l = d.length(); if (l > 0.4) { a.left = l / a.speed; a.v.copy(d).multiplyScalar(a.speed / l); a.o.quaternion.setFromUnitVectors(_z, d.divideScalar(l)); } } }
       a.o.position.addScaledVector(a.v, step);
       a.left -= dt;
       if (a.glow) { const u = Math.random() * dt; g.fx.spawn('ember', a.o.position.x - a.v.x * u, a.o.position.y - a.v.y * u, a.o.position.z - a.v.z * u, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, 0.35, 0.05); }
-      if (a.left <= 0) { this.group.remove(a.o); this.arrows.splice(i, 1); a.then?.(a.v.clone().normalize(), a.o.position); }
+      if (a.left <= 0) { if (a.stick) { this.stuck.push(a.o); a.o.position.addScaledVector(a.v, -0.28 * a.o.scale.x / a.speed); if (this.stuck.length > 24) this.group.remove(this.stuck.shift()); } else this.group.remove(a.o); this.arrows.splice(i, 1); a.then?.(a.v.clone().normalize(), a.o.position); }
     }
     for (const f of this.fires) {
       if (f.p.distanceTo(g.camera.position) > 160) continue;
@@ -171,6 +226,9 @@ export class Waves {
     Object.assign(this, { g, list, place, wave: from, sent: 0, base: g.combat.felled, captain: null, wait: 1.5, done: false });
   }
 
+  /** Those of this company still on their feet. */
+  get up() { return this.g.combat.foes().length + this.g.cast.list.filter((n) => n.behave === 'flung' && n.hp > 0 && !n.peace).length; }
+
   enter(o) {
     const g = this.g, p = this.place();
     const n = g.cast.add('guard', { at: p, behave: 'chase', yaw: Math.atan2(g.m.pos.x - p.x, g.m.pos.z - p.z), ...o });
@@ -187,18 +245,23 @@ export class Waves {
       this.sent++;
       this.enter({ speed: 4 + Math.random() * 1.6, hp: W.hp, skill: W.skill, scale: 1.12 + Math.random() * 0.22 });
     }
+    g.combat.arena = this;
+    // If one of them is gone and nobody struck him down, he is not waited for.
+    const all = W.men + (W.name ? 1 : 0), sentAll = this.captain ? all : this.sent;
+    this.empty = this.sent >= W.men && this.up === 0 ? (this.empty ?? 0) + dt : 0;
+    if (this.empty > 2.5 && g.combat.felled - this.base < sentAll) this.base = g.combat.felled - sentAll;
     const fallen = g.combat.felled - this.base;
     if (!this.captain && this.sent >= W.men && fallen >= W.men - 1 && W.name) {
       this.captain = this.enter({ speed: 4.6, hp: W.captain, skill: 0.45, scale: W.scale, might: 1.35, big: true, name: W.name, haste: W.haste });
       if (this.captain) { g.combat.boss = this.captain; if (W.line) g.say(W.line, '', 5); g.audio.play('roar', 1, 0.8); }
     }
     g.combat.at = W.at;
-    const all = W.men + (W.name ? 1 : 0);
-    g.objectiveSub(`${W.title} · ${Math.min(fallen, all)} / ${all}`);
+    const left = all - Math.min(fallen, all);
+    g.objectiveSub(`${W.title} · ${left === 1 && W.name && this.captain ? `only ${W.name} is left` : left === 1 ? 'one left: follow the red mark' : `${left} left`}`);
     if (fallen < all) return null;
     g.combat.boss = null;
     this.wave++;
-    if (this.wave >= this.list.length) { this.done = true; return 'done'; }
+    if (this.wave >= this.list.length) { this.done = true; g.combat.arena = null; return 'done'; }
     this.base = g.combat.felled; this.sent = 0; this.captain = null; this.wait = 2.4;
     return 'next';
   }

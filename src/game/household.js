@@ -44,7 +44,15 @@ export class Household {
 
   fill() {
     const g = this.g, I = g.P.inside, L = (this.here = []);
-    const lie = (kind, bed, o = {}) => { const n = g.cast.add(kind, { bed, ...o }); if (n) L.push(n); return n; };
+    const C = g.world.collider;
+    const lie = (kind, bed, o = {}) => {
+      const n = g.cast.add(kind, { bed, ...o }), s = o.scale ?? 1;
+      if (!n) return n;
+      L.push(n);
+      // One who lies there is as solid as the bed.
+      (this.bodies ??= []).push(C.add(bed.at.x, bed.at.y + 0.13 * s, bed.at.z, 0.24 * s, 0.13 * s, 0.84 * s, bed.yaw, 'sleeper'));
+      return n;
+    };
     this.king = lie('ravana', I.king, { scale: 1.35, name: 'Rāvaṇa' });
     this.queen = lie('mandodari', I.queen, { scale: 1.08, name: 'Mandodarī' });
     let w = 0, f = 0;
@@ -61,10 +69,13 @@ export class Household {
   }
 
   empty() {
+    this.bare();
     const l = this.g.cast.list;
     for (const n of this.here ?? []) if (n && l.includes(n)) this.g.cast.remove(n);
     this.here = null; this.king = this.queen = null;
   }
 
-  reset(on = false) { this.here = null; this.seen = 0; this.on = on; this.king = this.queen = null; } // the cast has been cleared
+  bare() { for (const b of this.bodies ?? []) this.g.world.collider.remove(b); this.bodies = []; }
+
+  reset(on = false) { this.bare(); this.here = null; this.seen = 0; this.on = on; this.king = this.queen = null; } // the cast has been cleared
 }

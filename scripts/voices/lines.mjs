@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parseAst } from 'vite';
 import { lineId, spoken, voiceOf } from '../../src/audio/casting.js';
 
-const FILES = ['scripts', 'before', 'after', 'story', 'smalltalk', 'roam', 'folk', 'household', 'npcs', 'deeds', 'combat'];
+const FILES = ['scripts', 'before', 'after', 'story', 'smalltalk', 'roam', 'folk', 'household', 'npcs', 'princes', 'acts', 'war', 'archery', 'film', 'might', 'deeds', 'combat', 'scenes'];
 const out = new Map(), odd = [];
 const str = (n) => n?.type === 'Literal' && typeof n.value === 'string' ? n.value : n?.type === 'TemplateLiteral' && !n.expressions.length ? n.quasis[0].value.cooked : null;
 // A text may be one of two, by some condition.
@@ -12,6 +12,7 @@ const texts = (n) => { const s = str(n); if (s !== null) return [s]; if (n?.type
 const FOLK = { vanara: 'Vānara', vanaraHome: 'Vānara', sage: 'Sage', citizen: 'Townsman', lady: 'Townswoman' };
 const EITHER = ['Townsman', 'Townswoman'];
 const add = (who, text, file, how = '') => {
+  if (/^(Right|Left)[A-Z]/.test(who)) return; // a limb, not a speaker
   if (!text || !/[a-z]/i.test(text)) return;
   // Lists of small talk that more than one kind of person draws on.
   if (who[0] === '@') { const k = who.slice(1); if (k === 'murmur') return; (FOLK[k] ? [FOLK[k]] : k === 'pampa' ? ['Sage', 'Vānara', ...EITHER] : k === 'kishkindha' ? ['Vānara'] : [...EITHER, ...(k === 'ayodhya' ? ['Sage'] : [])]).forEach((w) => add(w, text, file, how)); return; }
@@ -21,7 +22,12 @@ const add = (who, text, file, how = '') => {
 
 for (const file of FILES) {
   const src = readFileSync(new URL(`../../src/game/${file}.js`, import.meta.url), 'utf8'), ast = parseAst(src);
+  // The player answers as whoever the next chapter in the file is played as.
+  const parts = [...src.matchAll(/^  id: '\w+',(?: as: '([^']+)')?/gm)].map((m) => [m.index, m[1] ?? 'Hanumān']), hero = (n) => parts.find((q) => q[0] > n.start)?.[1] ?? 'Hanumān';
+  const picked = (up) => { const c = up.find((u) => u.type === 'CallExpression' && u.callee.name === 'pick'); return c && str(c.arguments[0]); };
   const names = {}, makers = {}, sets = {}, sayers = {};
+  // The newer chapters share theirs (acts.js).
+  if (/import \{[^}]*\bsay\b[^}]*\} from '\.\/acts\.js'/.test(src)) { sayers.say = 1; makers.N = { type: 'Literal', value: '' }; }
   // const H = 'Hanumān', const S = (text, how) => ['Sugrīva', text, how]
   const first = (n) => {
     if (n.type === 'VariableDeclarator' && n.init) {
@@ -45,6 +51,7 @@ for (const file of FILES) {
     if (n.type === 'ArrayExpression' && n.elements.length >= 2 && n.elements.length <= 3 && n.elements[0]) {
       const w = who(n.elements[0], up), T = texts(kept(n.elements[1]));
       const how = n.elements[2] ? str(n.elements[2]) : undefined;
+      if (how && /^[^a-z]/.test(how)) return; // a row of names or hints, not a line and how it is said
       if (w !== null && T.length && how !== null && (/^[A-ZĀĪŪṚŚṢ]/.test(w) || w === '' || w[0] === '@') && T.every((t) => t.length > 7 || /[.!?]/.test(t))) T.forEach((t) => add(young(w, up), t, file, how));
     }
     if (n.type === 'CallExpression') {
@@ -56,9 +63,9 @@ for (const file of FILES) {
     }
     if (n.type === 'ObjectExpression') {
       const p = Object.fromEntries(n.properties.filter((q) => q.key).map((q) => [q.key.name ?? q.key.value, q.value]));
-      if (p.text && (p.then || p.how || p.set || p.say)) { if (p.say?.value !== false) texts(p.text).forEach((t) => add(young('Hanumān', up), t, file, str(p.how) ?? '')); }
+      if (p.text && (p.then || p.how || p.set || p.say)) { if (p.say?.value !== false) texts(p.text).forEach((t) => add((p.who && who(p.who, up)) || young(picked(up) ?? hero(n), up), t, file, str(p.how) ?? '')); }
       // Chapter titles' lines, and what is told as a new company comes on.
-      if (p.line && (p.title || p.men)) for (const k of ['line', 'close']) texts(p[k]).forEach((t) => add('', t, file));
+      if (p.line && (p.title || p.men || p.pull)) for (const k of ['line', 'close', 'off']) texts(p[k]).forEach((t) => add('', t, file));
       else if (p.text && p.who) texts(p.text).forEach((t) => add(who(p.who, up) ?? '', t, file));
     }
   }, []);

@@ -114,6 +114,13 @@ export class Life {
 
   ground(x, z, y) { return Math.max(heightAt(x, z), this.game.world.collider.floorAt(x, z, y)); }
 
+  /** Open water, with no bridge, paving or step over it for a swan's neck to come up through. */
+  open(x, z, y) {
+    const C = this.game.world.collider;
+    for (const [a, b] of [[0, 0], [1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]]) if (heightAt(x + a, z + b) > y - 0.15 || C.floorAt(x + a, z + b, y + 4) > y - 0.15) return false;
+    return true;
+  }
+
   /** Can one of this kind stand here? */
   free(K, x, z, y) {
     if (heightAt(x, z) < 1.2) return false;
@@ -130,7 +137,7 @@ export class Life {
       for (let tries = 0; tries < 8; tries++) {
         const a = R() * 6.28, r = s.r * Math.sqrt(R()), x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
         const y = K.floats ? s.y : this.ground(x, z, heightAt(x, z) + 1.4);
-        if (!K.floats && !this.free(K, x, z, y)) continue;
+        if (K.floats ? !this.open(x, z, y) : !this.free(K, x, z, y)) continue;
         if (list.some((o) => Math.hypot(o.pos.x - x, o.pos.z - z) < K.body[0] * 1.7)) continue;
         const young = i > 1 && R() < 0.35 && (s.kind === 'cow' || s.kind === 'elephant' || s.kind === 'deer') ? 1 : 0;
         const bald = s.kind === 'deer' && i > 0 ? 1 : s.kind === 'elephant' && i === 1 ? 0.85 : young; // hinds bear no antlers
@@ -234,6 +241,7 @@ export class Life {
   }
 
   afloat(s, x, z) {
+    if (!this.open(x, z, s.y)) return false;
     if (s.place !== 'moat') return Math.hypot(x - s.x, z - s.z) < s.r + 0.6;
     const r = Math.hypot(x, z), r0 = Math.hypot(s.x, s.z);
     return Math.abs(r - r0) < s.r + 0.4;

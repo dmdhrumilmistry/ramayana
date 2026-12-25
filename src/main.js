@@ -3,14 +3,17 @@
 import * as THREE from 'three';
 import { Household } from './game/household.js';
 import { Indoors } from './world/indoors.js';
+import { Loose } from './world/loose.js';
 import { FarShade } from './render/farshade.js';
 import { Clouds } from './render/clouds.js';
 import { U, lighting, setHour, setClock } from './render/look.js';
 import { makeSky, makeSurround } from './render/sky.js';
 import { pores, makeMaterials } from './render/paint.js';
+import { portraits } from './render/canopy.js';
+import { TREE_TYPES } from './world/nature.js';
 import { lendShapes, lendTo } from './render/lean.js';
 import { Post } from './render/post.js';
-import { Cover } from './world/cover.js';
+import { Cover, Shrubs } from './world/cover.js';
 import { Meadow } from './world/meadow.js';
 import { makeWater, bakeHeightTexture, waveHeight, rippleSheet } from './render/water.js';
 import { buildTerrain, heightAt, landAt, normalAt } from './world/terrain.js';
@@ -27,11 +30,16 @@ import { AIR, Particles, makeFlecks } from './fx/particles.js';
 import { Audio } from './audio/audio.js';
 import { Hud } from './ui/hud.js';
 import { Cast } from './game/npcs.js';
-import { Combat, BLOWS } from './game/combat.js';
+import { Combat, BLOWS, spinOf } from './game/combat.js';
+import { Might } from './game/might.js';
+import { Scenes } from './game/scenes.js';
+import { Archery } from './game/archery.js';
+import { Trail } from './fx/trail.js';
+import { gauge } from './player/shape.js';
 import { Blood } from './fx/blood.js';
 import { Fire } from './game/fire.js';
 import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
-import { Story, CHAPTERS, OPEN, indexOf } from './game/story.js';
+import { Story, CHAPTERS, OPEN, CORE, peopleOf, indexOf } from './game/story.js';
 import { Deeds } from './game/deeds.js';
 import { Dialogue } from './game/dialogue.js';
 import { Contact } from './game/contact.js';
@@ -87,14 +95,20 @@ let Qs = QUALITY[qualityName];
 if (device) console.info('graphics: auto →', qualityName, device);
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
-// How far the story has been opened, as a place in CHAPTERS. The game once had
-// eight chapters and counted from Mahendra: those saves are read as they were.
-const unlocked = () => {
-  const v = localStorage.getItem('sundara.open');
-  if (v != null) return Number(v);
-  const old = Number(localStorage.getItem('sundara.unlocked') || 0);
-  return old > 0 ? old + OPEN : 0;
+// How far the story has been opened: kept as a chapter's name, since chapters
+// have been added between the others. Older saves counted along older lists.
+const WAS = ['sun', 'pampa', 'crown', 'mahendra', 'leap', 'island', 'night', 'sita', 'havoc', 'fire', 'home', 'bridge', 'gate', 'herbs', 'ayodhya'];
+const reached = () => {
+  const id = localStorage.getItem('sundara.reach');
+  if (id && indexOf(id) >= 0) return indexOf(id);
+  const v = localStorage.getItem('sundara.open'), old = Number(localStorage.getItem('sundara.unlocked') || 0);
+  const at = v != null ? Number(v) : old > 0 ? old + 3 : -1;
+  if (!(at >= 0)) return -1;
+  // All of it finished, as it then was: on to what has been added after.
+  if (localStorage.getItem('sundara.done') === '1' && localStorage.getItem('sundara.reach') == null) return Math.min(indexOf('ayodhya') + 1, CHAPTERS.length - 1);
+  return indexOf(WAS[Math.min(at, WAS.length - 1)]);
 };
+const unlocked = () => Math.max(0, reached());
 const mayPlay = (i) => i >= 0 && i < CHAPTERS.length && i <= Math.max(unlocked(), OPEN);
 const mayRoam = () => unlocked() > 0; // once any chapter has been finished
 
@@ -122,7 +136,9 @@ async function boot() {
   // Characters load while the world builds.
   lendTo(renderer, qualityName === 'low' ? 1024 : 4096);
   const base = import.meta.env.BASE_URL + 'characters/';
-  const kinds = ['hanuman', 'sita', 'ravana', 'guard', 'rakshasi', 'angada', 'jambavan'];
+  // Only those the coming chapter needs are waited for; the rest follow while it is played.
+  const asked = params.get('chapter') ?? localStorage.getItem('sundara.last'), next = CHAPTERS[asked == null ? unlocked() : Math.max(0, Number.isNaN(Number(asked)) ? indexOf(asked) : Number(asked) - 1)] ?? CHAPTERS[0];
+  const kinds = ['hanuman', ...peopleOf(next)];
   const models = {};
   const modelsReady = Promise.all(kinds.map((k) => loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; })));
 
@@ -149,11 +165,13 @@ async function boot() {
   await nextFrame();
   await worldReady;
   const mats = (g.mats = makeMaterials(assets));
+  mats.cards(portraits(renderer, assets, [...Object.keys(TREE_TYPES), 'bush']));
   const world = (g.world = buildWorld(mats));
   scene.add(world.group);
   g.P = world.places;
 
   if (Qs.cover) scene.add((g.cover = new Cover(mats, world.bare, Qs.cover)).group);
+  scene.add((g.shrubs = new Shrubs(mats, world.bare, { reach: Qs.cover?.reach ?? 0, far: Qs.trees > 100 ? 460 : 330 })).group);
 
   if (Qs.meadow) scene.add((g.meadow = new Meadow(world.bare, (x, z, y) => world.collider.floorAt(x, z, y), Qs.meadow)).mesh);
 
@@ -194,6 +212,7 @@ async function boot() {
   g.clouds = new Clouds(renderer, qualityName === 'low' ? 640 : 1024, qualityName === 'low' ? 22 : 40);
   g.lights = { hemi, sun };
   g.indoors = new Indoors(world.places, world.glows);
+  g.loose = new Loose(world.loose, world.hung, world, g.mats, scene);
 
   // Image-based light from the painted sky, for gold and water.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -270,6 +289,11 @@ async function boot() {
   g.household = new Household(g);
   g.combat = new Combat(g, new Blood(scene, g.fx, footing, (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z))));
   if (coarse) g.combat.blood.share = 0.5;
+  g.might = new Might(g);
+  g.film = new Scenes(g);
+  g.bow = new Archery(g);
+  g.trail = new Trail(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
+  g.sweep = localStorage.getItem('sundara.sweep') !== '0'; // motion blur
   await beastsReady;
   g.life = new Life(g, qualityName);
   g.contact = new Contact(g);
@@ -325,7 +349,7 @@ async function boot() {
   g.finished = () => localStorage.getItem('sundara.done') === '1';
   g.unlocked = unlocked;
   g.unlock = (i) => {
-    if (i > unlocked() || localStorage.getItem('sundara.open') == null) localStorage.setItem('sundara.open', String(Math.max(i, unlocked())));
+    localStorage.setItem('sundara.reach', CHAPTERS[Math.max(i, unlocked())].id);
     localStorage.setItem('sundara.last', CHAPTERS[g.story.index]?.id ?? '');
   };
   g.fail = (msg) => {
@@ -376,6 +400,7 @@ async function boot() {
   if (params.has('chapter')) { const c = params.get('chapter'); startChapter = c === 'roam' ? c : Number.isNaN(Number(c)) ? Math.max(0, indexOf(c)) : Number(c) - 1; }
   tryStart();
   requestAnimationFrame(frame);
+  (async () => { for (const k of CORE) await g.fetch([k]); })();
 }
 
 function resize() {
@@ -422,6 +447,7 @@ function adaptResolution(dt) {
 // Apply a tier to the running game. Terrain density is fixed at boot; the
 // rest changes live.
 g.setTier = setTier;
+Object.defineProperty(g, 'tier', { get: () => qualityName });
 let shadowBeat = 0;
 function setTier(name) {
   qualityName = name;
@@ -429,6 +455,7 @@ function setTier(name) {
   treeRange.near = Qs.trees;
   U.uMirror.value = Qs.mirror;
   g.cover?.setOptions(Qs.cover ?? { reach: 0, density: 0 });
+  if (g.shrubs?.near) g.shrubs.uReach.value = Qs.cover?.reach ?? 0;
   adapt.slow = adapt.fast = adapt.good = 0; adapt.hold = 6;
   const { renderer, post, lights } = g;
   renderer.setPixelRatio(Math.min(devicePixelRatio, Qs.ratio));
@@ -515,6 +542,7 @@ hud.onPause = (a, el) => {
     hud.showPause(true, pauseState());
   }
   if (a === 'blood') { const on = !g.combat.blood.on; WOUNDS_ON.on = on; g.combat.blood.set(on); for (const n of [g.hero, ...g.cast.list]) n.char?.bleed?.(1); hud.showPause(true, pauseState()); }
+  if (a === 'sweep') { g.sweep = !g.sweep; localStorage.setItem('sundara.sweep', g.sweep ? '1' : '0'); hud.showPause(true, pauseState()); }
   if (a === 'invert') {
     g.input.invertY = !g.input.invertY;
     localStorage.setItem('sundara.invertY', g.input.invertY ? '1' : '0');
@@ -533,7 +561,7 @@ hud.onPause = (a, el) => {
   if (a === 'hour') { setPaused(false); g.input.lockMouse(); g.story.now.wait?.(g, el.dataset.h); }
   if (a === 'title') location.reload();
 };
-const pauseState = () => ({ index: g.story.index, chapters: CHAPTERS, mayPlay, mayRoam: mayRoam(), blood: g.combat.blood.on, sound: g.audio.on, music: g.audio.musicOn, voice: g.audio.voice.on, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
+const pauseState = () => ({ index: g.story.index, chapters: CHAPTERS, mayPlay, mayRoam: mayRoam(), blood: g.combat.blood.on, sweep: g.sweep, sound: g.audio.on, music: g.audio.musicOn, voice: g.audio.voice.on, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
 function setPaused(v) {
   if (v === paused) return;
   paused = v;
@@ -581,8 +609,13 @@ function frame(now) {
 function tick(dt) {
   const I = g.input, m = g.m, cam = g.cam;
   // A heavy blow is felt: for a few frames everything all but stops.
+  const real = dt;
+  dt *= g.might.pace(real);
   if (g.combat.slow > 0) { g.combat.slow -= dt; dt *= 0.07; }
   g.dt = dt;
+  g.fighting = !g.dialogue.active && (m.mode === 'ground' || m.mode === 'air') && g.combat.foes().some((n) => n.pos.distanceTo(m.pos) < 26 * m.size);
+  I.fighting = g.fighting || g.bow.on; // the right button strikes
+  cam.battle = g.fighting && !g.bow.on && g.combat.foes().length > 2;
   hud.setPrompt('');
   // Size, face, restart.
   if (I.pressed.size) {
@@ -620,15 +653,18 @@ function tick(dt) {
     }
   }
 
+  const tapped = I.pressed.act;
+  g.bow.update(dt, I);
   // Physics at a fixed 60 Hz.
   acc += dt;
   g.ev = {};
   g.setEv = null;
   g.ringPassed = false;
   g.pressed = { ...I.pressed };
+  if (g.bow.on) g.pressed.act = tapped;
   const intent = { move: I.move, camYaw: cam.yaw, camPitch: cam.pitch, held: I.held, pressed: I.pressed, released: I.released };
   let first = true;
-  if (I.pressed.act || !m.blow) g.combat.aim(I.move, cam.yaw);
+  if (I.pressed.act || I.pressed.heavy || !m.blow) g.combat.aim(I.move, cam.yaw);
   while (acc >= STEP) {
     acc -= STEP;
     prev.copy(m.pos);
@@ -698,7 +734,10 @@ function tick(dt) {
     }
   }
   wake(dt);
+  g.bow.turn();
   g.combat.update(dt);
+  if (m.made) { g.might.began(m.made); m.made = null; }
+  g.might.update(dt, real);
   if (ev.strike) A.play('whip', 0.5, ev.strike > 0.9 ? 0.55 : 0.75);
   if (ev.dodge) A.play('whip', 0.25, 1.5);
   if (ev.slam) { A.play('thud', 1, 0.55); cam.shake = 0.9; I.rumble(1, 160); }
@@ -733,6 +772,7 @@ function tick(dt) {
   g.deeds.update(dt);
   g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active, lens: g.camera.position });
   g.household.update();
+  g.loose.update(dt, g);
   g.folk.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active, time: U.uTime.value });
   g.life.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active });
   g.contact.update(dt);
@@ -740,6 +780,7 @@ function tick(dt) {
   g.waters.update(dt, { speed: m.speed });
 
   // Camera.
+  g.film.update(dt);
   g.opening.update(dt, I);
   cam.update(dt, I.takeLook(), I.zoom, m);
   I.zoom = 0;
@@ -771,6 +812,8 @@ function wake(dt) {
 const UP = new THREE.Vector3(0, 1, 0), FORE = new THREE.Vector3(0, 0, 1), ACROSS = new THREE.Vector3(1, 0, 0), _ql = new THREE.Quaternion();
 const footing = (x, z, y) => Math.max(heightAt(x, z), g.world.collider.floorAt(x, z, y));
 const _eye = new THREE.Vector3();
+/** Standing on the air: he stops in his flight to speak, or to look. */
+const hovers = () => g.m.mode === 'fly' && (g.dialogue.active || g.film.on) && g.m.vel.lengthSq() < 30;
 /** Whom Hanumān looks at: the one he talks with, or someone close before him. */
 function heroGaze() {
   const m = g.m;
@@ -863,7 +906,10 @@ function poseHero(dt) {
   let root;
   if (c) {
     c.root.position.copy(m.pos);
-    c.root.rotation.set(0, h, 0);
+    // In some blows he goes round on his heel.
+    const round = m.blow && !m.slam ? spinOf(BLOWS[m.blow.kind], m.blow.t / m.blow.len) : 0;
+    c.root.rotation.set(0, h + round, 0);
+    if (round) { _f.set(Math.sin(h + round), 0, Math.cos(h + round)); _r.set(-Math.cos(h + round), 0, Math.sin(h + round)); }
     c.root.scale.setScalar(m.size);
     // On rock too steep to stand on, he lies along it: his feet where he is,
     // his head up the slope.
@@ -879,7 +925,7 @@ function poseHero(dt) {
     if (m.mode === 'fly') {
       // Stretched out along his path when the air bears him, upright when it
       // does not; rolled into the turn.
-      const sp = m.vel.length() || 1, laid = (hero.laid = damp(hero.laid ?? 0, m.lift ?? 1, 5, dt));
+      const sp = m.vel.length() || 1, borne = hovers() ? 0 : m.lift ?? 1, laid = (hero.laid = damp(hero.laid ?? 0, borne, 5, dt));
       const tilt = (Math.asin(clamp(-m.vel.y / sp, -1, 1)) * 0.75 + 1.18) * laid + (m.braking ? -0.18 : 0.12) * (1 - laid);
       c.root.quaternion.setFromAxisAngle(UP, h).multiply(_ql.setFromAxisAngle(FORE, -m.bank * laid)).multiply(_ql.setFromAxisAngle(ACROSS, tilt));
     } else hero.laid = 0;
@@ -888,11 +934,12 @@ function poseHero(dt) {
     const P = c.pose;
     const set = (k, v) => (P[k] = damp(P[k], v, 10, dt));
     set('swing', m.mode === 'swing' || m.mode === 'zip' ? 1 : 0);
-    set('fly', m.mode === 'fly' ? m.lift ?? 1 : 0);
+    set('fly', m.mode === 'fly' && !hovers() ? m.lift ?? 1 : 0);
     set('climb', m.mode === 'climb' ? 1 : m.scaling ? 1 : 0);
     c.reached = m.reached;
     c.climbed = m.tree ? m.swayed * 7 : null;
-    set('crouch', m.charge);
+    set('crouch', smoothstep(0.28, 1, m.charge)); // a mere tap needs no gathering
+    set('roar', g.might.feat && (g.might.feat.kind === 'roar' || g.might.feat.step === 0) ? 1 : 0);
     set('fall', m.mode === 'air' && m.vel.y < -12 ? 1 : 0);
     P.strike = m.blow ? 1 : damp(P.strike, 0, 12, dt);
     c.blow = m.blow ? { B: BLOWS[m.blow.kind], u: m.slam ? Math.min(0.36, m.blow.t / 1.2) : m.blow.t / m.blow.len, stop: m.blow.stop, pitch: m.foe ? clamp(Math.atan2(m.foe.y - m.pos.y - 1.4 * m.size, Math.max(0.8, Math.hypot(m.foe.x - m.pos.x, m.foe.z - m.pos.z))), -0.8, 0.6) : 0 } : null;
@@ -904,18 +951,19 @@ function poseHero(dt) {
     set('carry', c.mace && ((m.mode === 'ground' && !talk) || m.mode === 'air') && !fighting && !g.deeds.load && !g.deeds.riders.length ? 1 : 0);
     set('arms', fighting && hs0(m) < 5 * m.size ? 1 : 0);
     // What he is doing shows on his face.
-    c.act.flash = c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.scaling || m.mode === 'wallrun' ? 'effort' : null;
+    c.act.flash = g.deeds.strain > 0.05 ? 'effort' : m.fright ? 'fear' : m.joy ? 'joy' : g.might.feat && (g.might.feat.kind === 'roar' || g.might.feat.step === 0) ? 'roar' : c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.scaling || m.mode === 'wallrun' ? 'effort' : null;
     // Out of his depth: the crawl when he has somewhere to go, else he treads
     // water. Either way the mace is slung on his back and both arms work.
     const swim = m.mode === 'swim', prone = swim ? m.prone : 0;
-    set('tread', swim ? 1 - prone : 0);
+    set('tread', hovers() ? 0.4 : swim ? 1 - prone : 0);
     // So is it when he stands so close to a wall that it would pass through.
     if (c.mace && !swim) {
       const head = c.maceHead(_t), r = 0.16 * m.size;
       g.maceClear = g.world.collider.resolveSphere(head, r).length ? 0 : (g.maceClear ?? 1) + dt;
     }
-    set('hold', g.deeds.load ? 1 : 0);
-    c.stowed = swim || talk || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
+    P.hold = damp(P.hold, g.deeds.load ? smoothstep(0, 0.6, g.deeds.load.k) : 0, g.deeds.load && g.deeds.load.k < 1 ? 30 : 10, dt);
+    P.kneel = g.deeds.kneel;
+    c.stowed = swim || talk || g.might.feat?.kind === 'roar' || g.deeds.kneel > 0 || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
     hero.lift = damp(hero.lift ?? 0, 0, swim ? 0 : 9, dt);
     if (swim) {
       // Laid out, his back rides just under the surface: the clip moves the
@@ -931,7 +979,6 @@ function poseHero(dt) {
     switch (m.mode) {
       case 'ground':
         if (m.scaling) W[c.actions.hang ? 'hang' : 'air'] = 1;
-        else if (m.roll > 0 && c.actions.roll) W.roll = 1;
         else if (hs < 0.4) W[talk && c.act.speaking && c.actions.talk ? 'talk' : fighting && c.actions.fight ? 'fight' : idling(dt, talk) ? 'look' : 'idle'] = 1;
         else if (hs < 2.8 * m.size) W.walk = 1;
         else W.run = 1;
@@ -940,7 +987,7 @@ function poseHero(dt) {
       case 'swing': case 'zip': case 'climb': W[c.actions.hang ? 'hang' : 'air'] = 1; break;
       case 'wallrun': W.run = 1; break;
       case 'swim': W[c.actions.swim ? 'swim' : 'idle'] = m.prone; W.idle = (W.idle || 0) + 1 - m.prone; break;
-      case 'fly': W[c.actions.air ? 'air' : 'idle'] = 0.6; break;
+      case 'fly': if (hovers()) W.idle = 1; else W[c.actions.air ? 'air' : 'idle'] = 0.6; break;
     }
     // Steps as long as the ground they cover, so that no foot skates.
     if (c.actions.run) c.actions.run.timeScale = m.mode === 'wallrun' ? 1.6 : clamp(hs / (c.gait.run * m.size), 0.7, 1.9);
@@ -952,7 +999,7 @@ function poseHero(dt) {
       const h = c.ragdoll.pt.hips.p;
       g.cam.fallen = (g.cam.fallen ?? new THREE.Vector3()).copy(h);
     } else g.cam.fallen = null;
-    const planted = m.mode === 'ground' && !(m.roll > 0) && !m.scaling ? 1 : 0;
+    const planted = m.mode === 'ground' && !m.scaling ? 1 : 0;
     c.setWeights(W, dt, 10);
     const toAnchor = m.anchor ? _a.set(m.anchor.x - m.pos.x, m.anchor.y - m.pos.y - 1.4 * m.size, m.anchor.z - m.pos.z).normalize() : null;
     soak(c, dt);
@@ -960,7 +1007,8 @@ function poseHero(dt) {
     const up = hero.flat > 0.01 ? _lup.set(_f.x * Math.sin(lie), Math.cos(lie), _f.z * Math.sin(lie)) : rolled ? _lup.copy(UP) : null;
     if (rolled) { const b = m.bank * hero.laid, cb = Math.cos(b), sb = Math.sin(b); _lup.multiplyScalar(cb).addScaledVector(_r, -sb); _r.multiplyScalar(cb).addScaledVector(UP, sb); }
     else if (up) { _f.multiplyScalar(Math.cos(lie)); _f.y = -Math.sin(lie); }
-    c.update(dt, { others: beside(), fwd: _f, right: _r, up, cling, toAnchor, time: U.uTime.value, planted, lean: planted, ground: footing, gaze: heroGaze() });
+    c.update(dt, { others: beside(), fwd: _f, right: _r, up, cling, toAnchor, time: U.uTime.value, planted, lean: planted, ground: footing, gaze: heroGaze(), solid: (m.mode === 'ground' || m.mode === 'air') && !m.scaling && !m.tree ? g.world.collider : null });
+    if (c.mace) { const b = m.blow, G = gauge(c.mace, true), B = b && BLOWS[b.kind], u = b ? b.t / b.len : 0; g.trail.update(dt, b && !c.stowed && u > B.hit[0] - 0.03 && u < B.hit[1] + 0.12 ? (B.harm > 1.5 ? 1 : 0.6) : 0, c.mace, G.neck, G.tip); }
     const hips = c.bones.Hips;
     root = hips ? hips.getWorldPosition(_t) : _t.copy(m.pos).setY(m.pos.y + 0.95 * m.size);
     root.addScaledVector(_f, -0.12 * m.size).y -= 0.05 * m.size;
@@ -1010,7 +1058,7 @@ function render(dt) {
   g.clouds.update(camera.position);
   U.uPlayer.value.copy(fpos);
   // Squeezed right up to him, the lens looks past him, not into him.
-  if (g.hero?.char) { const near = playing && !g.cam.cinematic && g.cam.gap < 0.9 * g.m.size; g.hero.char.root.visible = !near; g.hero.tail.mesh.visible = !near && !g.hero.tailless; }
+  if (g.hero?.char) { const near = playing && !g.cam.cinematic && g.cam.gap < 0.9 * g.m.size; g.hero.char.root.visible = !near && !g.absent; g.hero.tail.mesh.visible = !near && !g.hero.tailless && !g.absent; }
   U.uSeeThrough.value = playing && !g.cam.cinematic ? 1 : 0;
   // Ocean follows the camera on its own grid.
   for (const o of scene.children) {
@@ -1049,7 +1097,7 @@ function render(dt) {
     camera.lookAt(P.x, P.y + 10, P.z - 200);
   }
   g.world.forest?.update(camera.position);
-  g.cover?.update(camera.position);
+  g.cover?.update(camera.position); g.shrubs.update(camera.position);
   g.meadow?.update(camera.position);
   g.world.detail.update(camera.position, Qs.detail, qualityName !== 'low');
   if (g.hero.char) g.hero.char.lod(camera.position.distanceTo(m.pos) / Math.max(1, m.size));
@@ -1057,16 +1105,20 @@ function render(dt) {
   const sm = g.renderer.shadowMap;
   sm.autoUpdate = qualityName !== 'low';
   if (!sm.autoUpdate) sm.needsUpdate = (shadowBeat ^= 1) === 1;
-  post.render(scene, camera);
+  post.shutter = playing && !g.cam.cinematic && qualityName !== 'low' && g.sweep;
+  pc.uHero.value.set(m.pos.x, m.pos.y + m.size, m.pos.z, 1.9 * m.size);
+  post.render(scene, camera, dt || 1 / 60);
 
   if (playing) {
     hud.update(dt, { charge: m.charge, flow: m.flow, seen: g.seen, health: g.combat.health / g.combat.max, fight: g.combat.foes().length > 0 && !g.dialogue.active, boss: g.combat.boss?.hp > 0 ? { name: g.combat.boss.name, k: g.combat.boss.hp / g.combat.boss.full } : null });
     hud.lives(dt, g.cast.list, camera, m.pos);
+    hud.foes(g.dialogue.active || g.cam.cinematic ? [] : g.combat.foes(), camera, m.pos, g.fighting ? g.combat.mark : null, 26 * m.size);
+    hud.fight(g.fighting, g.might, g.combat.foes().length > 0);
     hud.pointAt(g.target, camera, m.pos, g.targetLabel);
     mapT -= dt;
     if (mapT <= 0) {
       mapT = 1 / 12;
-      hud.drawMap(m.pos, g.cam.yaw, [g.target], g.fire.count ? g.fire.burning : null);
+      hud.drawMap(m.pos, g.cam.yaw, [g.target], g.fire.count ? g.fire.burning : null, g.combat.foes());
     }
   }
 }

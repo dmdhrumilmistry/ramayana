@@ -29,6 +29,21 @@ const ARMS = [
   ['LeftArm', 'LeftForeArm', 0.062, 0.050], ['RightArm', 'RightForeArm', 0.062, 0.050],
 ];
 
+const _n1 = new THREE.Vector3();
+/** How far p stands off the chest, whose nearest points (at, facing out) are given; its outward way is left in _n1. */
+function off(pad, near, at, out, p, lx, ly, lz, scale) {
+  if (!pad) return Infinity;
+  let f = 0, all = 0, nx = 0, ny = 0, nz = 0;
+  const e = 2e-4 * scale * scale;
+  for (let k = 0; k < near.length; k++) {
+    const q = at[near[k]], n = out[near[k]], dx = p.x - q.x + lx, dy = p.y - q.y + ly, dz = p.z - q.z + lz;
+    const d2 = dx * dx + dy * dy + dz * dz + e, w = 1 / (d2 * d2);
+    f += w * (dx * n.x + dy * n.y + dz * n.z); all += w; nx += n.x * w; ny += n.y * w; nz += n.z * w;
+  }
+  _n1.set(nx, ny, nz).normalize();
+  return f / all;
+}
+
 export class Soft {
   /**
    * data: the chains, as Blender wrote them. bones: name -> bone. model: the
@@ -58,14 +73,14 @@ export class Soft {
       return a;
     };
     for (const c of data) {
-      if (!bones[c.b[0]]) continue;
+      if (c.b.length && !bones[c.b[0]]) continue;
       const n = c.p.length;
       const ch = {
         ...c, n, at: c.p.map((p) => new THREE.Vector3(...p)), out: c.n.map((p) => new THREE.Vector3(...p)),
         links: c.b.map((b) => ({ bone: bones[b], rest: new THREE.Matrix4().multiplyMatrices(_toModel, bones[b].matrixWorld) })),
         w: c.w.map((row) => row.map(([b, w]) => [anchor(b), w]).filter((x) => x[0])),
         // Per node, in the world: place of rest, outward, turn; particle now and before.
-        T: [], O: [], Q: [], p: [], o: [], len: [], pull: [], loose: [], legs: !['hair', 'braid', 'beard', 'drop', 'beads'].includes(c.kind), phase: Math.random() * 6,
+        T: [], O: [], Q: [], p: [], o: [], len: [], pull: [], loose: [], legs: !['hair', 'braid', 'beard', 'drop', 'string', 'hang', 'pad'].includes(c.kind), phase: Math.random() * 6,
       };
       ch.e = ch.w.map((r) => r.map(([a]) => a.now.elements));
       // Weights are rounded in the file: they must add to exactly 1, or far from
@@ -86,6 +101,24 @@ export class Soft {
         ch.loose.push(c.loose * d);
       }
       this.chains.push(ch);
+    }
+    // Strings of beads, their pendants, and the chest they lie on.
+    const pad = (this.pad = this.chains.find((c) => c.kind === 'pad'));
+    this.strings = this.chains.filter((c) => c.kind === 'string');
+    for (const c of this.strings) {
+      c.L = c.T.map(() => new THREE.Vector3());
+      const beads = c.at.map((p, i) => ({ p, i }));
+      c.hang = this.chains.find((h) => h.on?.[0] === c.id);
+      if (c.hang) { c.hang.L = c.hang.T.map(() => new THREE.Vector3()); beads.push({ p: c.hang.at[1] }); }
+      // What of the chest is near each bead, and how far off it lies at rest.
+      c.near = beads.map(({ p }) => pad ? pad.at.map((q, k) => [q.distanceToSquared(p), k]).sort((a, b) => a[0] - b[0]).slice(0, 9).map((x) => x[1]) : []);
+      c.off = beads.map(({ p }, i) => Math.min(c.r, off(pad, c.near[i], pad?.at, pad?.out, p, 0, 0, 0, 1)));
+      // No bead can be further from where the string is held than there is thread.
+      c.far = [];
+      const first = c.pin.indexOf(0) - 1, last = c.pin.lastIndexOf(0) + 1;
+      c.first = first; c.last = last;
+      for (let i = first + 1, d = 0; i < last; i++) { d += c.len[i - 1]; c.far[i] = [d]; }
+      for (let i = last - 1, d = 0; i > first; i--) { d += c.len[i]; c.far[i].push(d); }
     }
     this.list = [...this.anchors.values()];
     // Neighbours in one garment keep their distance.
@@ -161,7 +194,7 @@ export class Soft {
 
   /** Put every particle on its place, at rest. */
   settle() {
-    for (const c of this.chains) for (let i = 0; i < c.n; i++) { c.p[i].copy(c.T[i]); c.o[i].copy(c.T[i]); }
+    for (const c of this.chains) for (let i = 0; i < c.n; i++) { c.p[i].copy(c.T[i]); c.o[i].copy(c.T[i]); c.L?.[i].copy(c.T[i]); }
     this.live = true;
   }
 
@@ -197,10 +230,12 @@ export class Soft {
     // Swift air makes cloth and hair ripple: a wave runs down from the root.
     const F = this.flow, speed = F.length() / Math.sqrt(scale), flap = Math.min(1, speed / 26) * (1 - 0.6 * this.wet);
     const lag = 1 - t, lx = (T0.x - before.x) * lag, ly = (T0.y - before.y) * lag, lz = (T0.z - before.z) * lag;
+    for (const c of this.strings) this.string(c, h, scale, lx, ly, lz, G);
     for (const c of this.chains) {
+      if (c.kind === 'string' || c.kind === 'hang' || c.kind === 'pad') continue;
       const air = (c.air / Math.sqrt(scale)) * (1 - 0.45 * this.wet);
       const dry = Math.exp(-(1.6 + air) * h) * (h / this.h), under = Math.exp(-(5.5 + 3 * c.air) * h) * (h / this.h);
-      const light = c.kind !== 'drop' && c.kind !== 'beads'; // gold sinks, cloth and hair hang in the water
+      const light = c.kind !== 'drop'; // gold sinks, cloth and hair hang in the water
       for (let i = 0; i < c.n; i++) {
         const p = c.p[i], o = c.o[i], T = c.T[i];
         const tx = T.x - lx, ty = T.y - ly, tz = T.z - lz;
@@ -243,6 +278,7 @@ export class Soft {
         if (e) { _a.multiplyScalar((e / d) * 0.5); p.add(_a); q.sub(_a); }
       }
       for (const c of this.chains) {
+        if (c.kind === 'string' || c.kind === 'hang' || c.kind === 'pad') continue;
         for (let i = 1; i < c.n; i++) {
           const p = c.p[i], T = c.T[i], O = c.O[i];
           const tx = T.x - lx, ty = T.y - ly, tz = T.z - lz;
@@ -273,6 +309,62 @@ export class Soft {
         }
       }
     }
+  }
+
+  /**
+   * A string of beads: a thread that cannot stretch, held at the nape and over
+   * the shoulders, with the weight of the beads on it. It lies on the chest
+   * and drags there, slides as he turns, and swings clear when he leans over.
+   */
+  string(c, h, scale, lx, ly, lz, G) {
+    const P = this.pad, H = c.hang, mid = H?.on[1], a = c.first, b = c.last, hh = h * h, r = h / this.h;
+    const most = 1.5 * Math.sqrt(scale) * h, own = Math.exp(-4 * h), air = Math.exp((-c.air * h) / Math.sqrt(scale)), sunk = Math.exp(-4 * h);
+    const fall = (p, o, T, L) => {
+      // Where the body carried this place since the last step.
+      const bx = T.x - lx - L.x, by = T.y - ly - L.y, bz = T.z - lz - L.z, w = p.y < this.water ? sunk : air;
+      let ex = (p.x - o.x) * r - bx, ey = (p.y - o.y) * r - by, ez = (p.z - o.z) * r - bz;
+      // Lying on cloth and skin it is carried along: it swings, but does not fly in his face.
+      const e = Math.hypot(ex, ey, ez), cap = most / Math.max(e, 1e-9), q = own * Math.min(1, cap); ex *= q; ey *= q; ez *= q;
+      const vx = (bx + ex) * w, vy = (by + ey) * w, vz = (bz + ez) * w;
+      o.copy(p);
+      p.x += vx; p.y += vy - hh * G; p.z += vz;
+    };
+    for (let i = 0; i < c.n; i++) {
+      if (i > a && i < b) fall(c.p[i], c.o[i], c.T[i], c.L[i]);
+      else { c.o[i].copy(c.p[i]); c.p[i].set(c.T[i].x - lx, c.T[i].y - ly, c.T[i].z - lz); }
+    }
+    if (H) fall(H.p[1], H.o[1], H.T[1], H.L[1]);
+    const tie = (p, q, len, wp, wq, least) => {
+      const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+      const want = d > len ? len : d < len * least ? len * least : d;
+      if (want === d) return;
+      const f = (d - want) / d / (wp + wq), x = dx * f, y = dy * f, z = dz * f;
+      p.x += x * wp; p.y += y * wp; p.z += z * wp; q.x -= x * wq; q.y -= y * wq; q.z -= z * wq;
+    };
+    // Out of the chest, and held back by it where it rubs.
+    const lie = (p, o, T, L, near, gap, last) => {
+      const e = gap * scale - off(P, near, P.T, P.O, p, lx, ly, lz, scale);
+      if (e <= 0) return;
+      const k = Math.min(e, 0.04 * scale);
+      p.x += _n1.x * k; p.y += _n1.y * k; p.z += _n1.z * k;
+      if (!last) return;
+      const vx = p.x - o.x - (T.x - lx - L.x), vy = p.y - o.y - (T.y - ly - L.y), vz = p.z - o.z - (T.z - lz - L.z), n = vx * _n1.x + vy * _n1.y + vz * _n1.z;
+      p.x -= (vx - n * _n1.x) * 0.22; p.y -= (vy - n * _n1.y) * 0.22; p.z -= (vz - n * _n1.z) * 0.22;
+    };
+    for (let it = 0; it < 6; it++) {
+      for (let k = a; k < b; k++) {
+        const i = it % 2 ? a + b - 1 - k : k; // from one end, then from the other
+        tie(c.p[i], c.p[i + 1], c.len[i] * scale, i > a ? 1 : 0, i + 1 < b ? 1 : 0, 0.93);
+      }
+      for (let i = a + 1; i < b; i++) { tie(c.p[a], c.p[i], c.far[i][0] * scale, 0, 1, 0); tie(c.p[b], c.p[i], c.far[i][1] * scale, 0, 1, 0); }
+      if (H) tie(c.p[mid], H.p[1], H.len[0] * scale, 0.25, 1, 1);
+      if (P && it % 2) {
+        for (let i = a + 1; i < b; i++) lie(c.p[i], c.o[i], c.T[i], c.L[i], c.near[i], c.off[i], it === 5);
+        if (H) lie(H.p[1], H.o[1], H.T[1], H.L[1], c.near[c.n], c.off[c.n], it === 5);
+      }
+    }
+    for (let i = 0; i < c.n; i++) c.L[i].set(c.T[i].x - lx, c.T[i].y - ly, c.T[i].z - lz);
+    if (H) { H.o[0].copy(H.p[0]); H.p[0].copy(c.p[mid]); H.L[1].set(H.T[1].x - lx, H.T[1].y - ly, H.T[1].z - lz); }
   }
 
   /** Hold a point outside these limbs (they are tapered rods). */
