@@ -466,9 +466,17 @@ export function giveRing(g) {
   const band = new THREE.Mesh(new THREE.TorusGeometry(0.0115, 0.0024, 10, 36), gold), stone = new THREE.Mesh(new THREE.OctahedronGeometry(0.0058, 1), new THREE.MeshStandardMaterial({ color: '#c01028', roughness: 0.08, emissive: '#500008' }));
   stone.position.y = 0.0145; o.add(band, stone);
   g.ring?.removeFromParent();
-  g.ring = g.hero.char.attach('RightHand', o, [0, 0.115, 0.03], [Math.PI / 2, 0, 0], g.m.size);
+  const c = g.hero.char, B = c.bones;
+  g.ring = c.attach('RightHand', o, [0, 0, 0], [0, 0, 0], 1.25 * g.m.size);
+  // Where the palm is, and which way it looks, by the roots of the fingers and the thumb.
+  const at = (k) => B.RightHand.worldToLocal(B[k].getWorldPosition(V(0, 0, 0)));
+  const i = at('RightHandIndex1'), p = at('RightHandPinky1'), m = at('RightHandMiddle1'), t = at('RightHandThumb3');
+  const n = i.clone().cross(p).normalize(); if (n.dot(t) < 0) n.negate();
+  const ws = B.RightHand.getWorldScale(V(0, 0, 0)).x || 1;
+  o.position.copy(m).multiplyScalar(0.74).addScaledVector(n, 0.031 * g.m.size / ws);
+  o.quaternion.setFromUnitVectors(V(0, 0, 1), n).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), 0.22));
 }
 export const ringLens = (g) => {
   const m = g.m, r = g.ring.getWorldPosition(V(0, 0, 0)), h = headAt({ char: g.hero.char }), d = r.clone().sub(h).setY(0).normalize();
-  return { pos: r.clone().addScaledVector(d, 0.24 * m.size).add(V(d.z * 0.14 * m.size, 0.20 * m.size, -d.x * 0.14 * m.size)), look: r, fov: 34, blur: 1 };
+  return { pos: r.clone().addScaledVector(d, 0.13 * m.size).add(V(d.z * 0.10 * m.size, 0.31 * m.size, -d.x * 0.10 * m.size)), look: r, fov: 34, blur: 1 };
 };

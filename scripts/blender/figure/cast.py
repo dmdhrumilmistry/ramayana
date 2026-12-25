@@ -754,7 +754,7 @@ def dress_sita(f, yellow='#d99a1c', maroon='#8c1a22', plain=False):
         nor.append([0, 1, 0.1])
     pts = np.array(pts, float)
     s = f.strip('Pallu', pts, 0.34, rows=150, cols=52, pleat=0.007, npleat=6, normals=np.array(nor),
-                widths=[0.22, 0.42, 0.56, 0.48, 0.30, 0.27, 0.42, 0.62, 0.76, 0.84], gap=0.006, frames=40, bend=0.12, base=yellow, gold=GOLDTHREAD, second=(maroon, 0.16),
+                widths=[0.22, 0.42, 0.56, 0.48, 0.30, 0.27, 0.42, 0.62, 0.76, 0.84], gap=0.0215, frames=40, blur=1.2, bend=0.12, base=yellow, gold=GOLDTHREAD, second=(maroon, 0.16),
                 bottom=[(0.006, 0.010, 'solid'), (0.026, 0.050, 'paisley'), (0.086, 0.030, 'temple'), (0.13, 0.008, 'solid')], sides=[(0.0, 0.004, 'solid'), (0.007, 0.018, 'vine'), (0.028, 0.003, 'solid')], dirt=0.25)
     s.px = (192, 960)
     s.soft = dict(kind='shawl', cols=2, links=4, spans=[(0.62, 1)])
