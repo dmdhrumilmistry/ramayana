@@ -16,6 +16,7 @@ Whatever a scene would have done is still done if it is passed over.
 | Two Strangers, the bridge | onto his shoulders | he grows, kneels, holds out his palms, lifts the brothers, stands | done |
 | Two Strangers, the bridge | down again | he kneels, lowers them, and grows small | done |
 | Kiṣkindhā | Vālī is shot | Rāma's eyes, along the shaft, behind the arrow, the blow slowed | done |
+| Kiṣkindhā | the rains | the storm over the city, the brothers waiting at the mouth of their cave, the rainbow over the washed land | done |
 | Mahendra | the leap | the hill breaks under him | done |
 | The leap | Maināka | the mountain comes up out of the sea | done |
 | The leap | Surasā | the mother of nāgas rises, speaks, opens her mouth, and blesses him | done |
@@ -28,6 +29,7 @@ Whatever a scene would have done is still done if it is passed over.
 | The fire | the tail is lit | wrapped, oiled, lit, and he smiles | done |
 | The bridge | the crags | he heaves each one up out of the sand | done |
 | The northern gate | arrows from an empty sky | the brothers fall | done |
+| Indrajit | the serpents | the arrows that turn to snakes, and Garuḍa coming down over the sea | done |
 | The herbs | the mountain | it comes up by its roots | done |
 | The last day | Brahmā's arrow | it burns on the string, flies, and Rāvaṇa falls | done |
 | The road home | the crowning | the hall, the lamps, the pearls | done |

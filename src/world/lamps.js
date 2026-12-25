@@ -45,6 +45,23 @@ const flameStuff = () => new THREE.ShaderMaterial({
     }`,
 });
 
+/** The light a low lamp throws on the floor round it, beating with its flame and gone with it. */
+const poolStuff = () => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, uNight: U.uNight },
+  vertexShader: /* glsl */ `
+    attribute float aFloor; uniform float uTime, uNight; varying vec2 vP; varying float vK;
+    void main(){
+      float s = length(instanceMatrix[0].xyz); vec4 at = modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.);
+      float seed = dot(at.xz, vec2(1.7, 2.9)), R = .5 + s * 5.;
+      vP = position.xz; vK = (.86 + .09 * sin(uTime * 11. + seed) + .06 * sin(uTime * 27. + seed * 3.)) * uNight * smoothstep(90., 60., distance(at.xyz, cameraPosition));
+      gl_Position = projectionMatrix * viewMatrix * vec4(at.x + position.x * R, aFloor + .025, at.z + position.z * R, 1.);
+      if (s < .001 || aFloor < -900. || vK < .01) gl_Position = vec4(2., 2., 2., 1.);
+    }`,
+  fragmentShader: /* glsl */ `
+    varying vec2 vP; varying float vK;
+    void main(){ float d = length(vP) * 5., k = 1. / (1. + d * d) - .0385; gl_FragColor = vec4(vec3(1., .50, .16) * max(0., k) * .55 * vK, 1.); }`,
+});
+
 /** A little bowl, pinched to a lip on one side where the wick lies. Its rim is at 0, its breadth 1. */
 function bowlShape() {
   const p = [[0, -0.42], [0.26, -0.42], [0.42, -0.24], [0.5, 0.0], [0.44, 0.0], [0.34, -0.16], [0, -0.20]];
@@ -55,7 +72,7 @@ function bowlShape() {
 }
 
 export function buildLamps(kit, collider, group) {
-  const flame = flameShape(), mat = flameStuff(), bowl = bowlShape(), rod = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).translate(0, 0.5, 0);
+  const flame = flameShape(), mat = flameStuff(), bowl = bowlShape(), poolMat = poolStuff(), disc = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), rod = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).translate(0, 0.5, 0);
   const clay = painted({ color: '#ffffff', roughness: 0.8 }, { surface: 'beast' });
   const cells = new Map(), all = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), a = new THREE.Vector3(), b = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();
@@ -69,6 +86,7 @@ export function buildLamps(kit, collider, group) {
     const floor = Math.max(heightAt(l.x, l.z), collider.floorAt(l.x, l.z, l.y + 0.25)), on = l.y - floor < 0.6;
     const wide = Math.min(0.34, Math.max(0.15, l.s * 0.95));
     const turn = (l.x * 12.9 + l.z * 7.7) % 6.28;
+    if (on) l.floor = floor;
     if (on) l.y = floor + wide * 0.44 + LOW * TALL * l.s;
     const rim = l.y - LOW * TALL * l.s + 0.01;
     c.bowls.push({ x: l.x - Math.cos(turn) * wide * 0.42, y: rim, z: l.z + Math.sin(turn) * wide * 0.42, wide, turn, brass: !on });
@@ -84,6 +102,12 @@ export function buildLamps(kit, collider, group) {
     c.lamps.forEach((l, i) => { lamps.setMatrixAt(i, m.makeScale(l.s, l.s * TALL, l.s).setPosition(l.x, l.y, l.z)); l.mesh = lamps; l.i = i; });
     lamps.computeBoundingSphere(); lamps.renderOrder = 2;
     all.push([lamps, 900]); group.add(lamps);
+    if (c.lamps.some((l) => l.floor != null)) {
+      const g = disc.clone(); g.setAttribute('aFloor', new THREE.InstancedBufferAttribute(new Float32Array(c.lamps.map((l) => l.floor ?? -999)), 1));
+      const o = new THREE.InstancedMesh(g, poolMat, c.lamps.length);
+      o.instanceMatrix = lamps.instanceMatrix; // the same flames: what goes out there goes dark here
+      o.boundingSphere = lamps.boundingSphere; o.renderOrder = 1; all.push([o, 90]); group.add(o);
+    }
     if (c.bowls.length) {
       const o = new THREE.InstancedMesh(bowl, clay, c.bowls.length);
       c.bowls.forEach((e, i) => { o.setMatrixAt(i, m.compose(a.set(e.x, e.y, e.z), q.setFromAxisAngle(up, e.turn), s.setScalar(e.wide))); o.setColorAt(i, tint.set(e.brass ? '#9a6a28' : ['#8c4a2c', '#9c5636', '#7c4028'][i % 3])); });
