@@ -415,7 +415,7 @@ export class Character {
     let chains = null;
     model.traverse((o) => { if (o.userData.soft) chains = JSON.parse(o.userData.soft); });
     // Normalise to a target height so every export lines up.
-    const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9, rama: 2.0, lakshmana: 1.96, sugriva: 1.94, vibhishana: 2.2, mandodari: 1.76, sage: 1.78, child: 1.95, citizen: 1.84, lady: 1.68, vanara: 1.7 }[kind] ?? 1.7);
+    const target = opts.height ?? ({ hanuman: 1.95, ravana: 2.3, guard: 2.25, angada: 1.85, jambavan: 1.9, rama: 2.0, lakshmana: 1.96, sugriva: 1.94, vibhishana: 2.2, mandodari: 1.76, surasa: 1.76, sage: 1.78, child: 1.95, citizen: 1.84, lady: 1.68, vanara: 1.7 }[kind] ?? 1.7);
     this.unit = target / this.baseHeight;
     this.soft = chains ? new Soft(chains, this.bones, model) : null; // measured before the figure is scaled
     model.scale.setScalar(this.unit);
@@ -474,7 +474,7 @@ export class Character {
     this.reel = new Reel();
     this.blow = null; // { B, u, pitch }: a blow on its way
     this.pain = new Pain(this);
-    this.pose = { ward: 0, arms: 0, swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0, tread: 0, hold: 0, draw: 0 };
+    this.pose = { ward: 0, arms: 0, swing: 0, fly: 0, climb: 0, wallrun: 0, crouch: 0, fall: 0, swim: 0, strike: 0, sit: 0, carry: 0, tread: 0, hold: 0, draw: 0, kneel: 0, knees: 0, roar: 0 };
     if (kind === 'hanuman') this.dressHanuman();
     if (kind === 'angada') {
       // A vānara: the same living tail as Hanumān's, in a golden coat.
@@ -691,6 +691,24 @@ export class Character {
       aimBone(B.RightArm, B.RightForeArm, D(0.3, -0.85, 0.28), carry);
       aimBone(B.RightForeArm, B.RightHand, D(-0.12, 0.8, 0.55), carry);
     }
+    if (P.kneel > 0.01) {
+      // Down on his right knee, the left foot flat before him.
+      const k = P.kneel, s = this.root.scale.x;
+      shift(B.Hips, _v0.set(0, -0.44 * s * k, 0));
+      aimBone(B.LeftUpLeg, B.LeftLeg, D(-0.16, -0.06, 1), k); aimBone(B.LeftLeg, B.LeftFoot, D(0, -1, -0.12), k);
+      aimBone(B.RightUpLeg, B.RightLeg, D(0.10, -1, 0.10), k); aimBone(B.RightLeg, B.RightFoot, D(0, -0.14, -1), k);
+      this.kneeOn(k, ['Right']);
+      for (const n of ['Spine', 'Spine1']) turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), -0.16 * k));
+      aimBone(B.LeftArm, B.LeftForeArm, D(-0.30, -0.80, 0.55), k * 0.8); aimBone(B.RightArm, B.RightForeArm, D(0.30, -0.80, 0.55), k * 0.8);
+    }
+    if (P.knees > 0.01) {
+      // On both knees, sitting back a little on the heels.
+      const k = P.knees;
+      shift(B.Hips, _v0.set(0, -0.50 * this.root.scale.x * k, 0));
+      for (const [n, x] of [['Left', -0.12], ['Right', 0.12]]) { aimBone(B[n + 'UpLeg'], B[n + 'Leg'], D(x, -0.92, 0.42), k); aimBone(B[n + 'Leg'], B[n + 'Foot'], D(0, -0.06, -1), k); }
+      this.kneeOn(k, ['Left', 'Right']);
+      for (const n of ['Spine', 'Spine1']) turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), 0.10 * k));
+    }
     if (P.hold > 0.01) {
       // Both arms up under a burden.
       aimBone(B.LeftArm, B.LeftForeArm, D(-0.42, 1, 0.10), P.hold); aimBone(B.RightArm, B.RightForeArm, D(0.42, 1, 0.10), P.hold);
@@ -784,6 +802,12 @@ export class Character {
   }
 
   /** Lay a weapon in the hand along a direction in the world. */
+  /** Kneeling: the knee is on the ground, no higher and no lower. */
+  kneeOn(k, legs) {
+    const s = this.root.scale.x, y = Math.min(...legs.map((n) => _v0.setFromMatrixPosition(this.bones[n + 'Leg'].matrixWorld).y));
+    shift(this.bones.Hips, _v0.set(0, (this.root.position.y + 0.075 * s - y) * k, 0));
+  }
+
   hold(prop, dir, w) {
     prop.home ??= { p: prop.position.clone(), s: prop.scale.x, q: prop.quaternion.clone() };
     prop.quaternion.copy(prop.home.q ?? _q1.identity());
@@ -919,7 +943,7 @@ export class Character {
       this.act.update(dt);
       this.applyPoses(ctx);
       if (this.lodLevel < 2 && !ctx.asleep) {
-        this.body.stand(dt, scale, ctx.planted ?? 0, ctx.ground, ctx.seated, Math.max(this.pose.crouch, this.pain.knees));
+        this.body.stand(dt, scale, (ctx.planted ?? 0) * (1 - Math.max(this.pose.kneel, this.pose.knees)), ctx.ground, ctx.seated, Math.max(this.pose.crouch, this.pain.knees));
         if (ctx.cling) this.body.cling(this.pose.climb, scale, ctx.cling);
         this.body.look(dt, ctx.gaze ?? null, near);
         this.act.head(dt);
@@ -955,7 +979,7 @@ export class Character {
   }
 }
 
-const _up = new THREE.Vector3(0, 1, 0), NONE = [], SHE = new Set(['sita', 'lady', 'mandodari', 'rakshasi']);
+const _up = new THREE.Vector3(0, 1, 0), NONE = [], SHE = new Set(['sita', 'lady', 'mandodari', 'rakshasi', 'surasa']);
 const _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 /** Whether wounds are shown (the pause menu's choice). */
 export const WOUNDS_ON = { on: localStorage.getItem('sundara.blood') !== 'off' };

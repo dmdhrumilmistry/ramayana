@@ -265,3 +265,6 @@ body:has(.bigmap.show, .done.show) .tbtn { visibility: hidden; }
 .layer.fight .tbtn.might.ready { opacity: 1; border-color: #9fe4ff; box-shadow: 0 0 14px #9fe4ff90; }
 .layer.fight .tbtn.might.full { border-color: var(--gold); box-shadow: 0 0 22px var(--gold); }
 @media (max-height: 480px) { .combo { top: 24%; } .combo .n { font-size: 40px; } .combo .w { font-size: 16px; } .moved { bottom: 74px; font-size: 18px; } .might b { width: 170px !important; height: 4px !important; } }
+
+.skip { position: absolute; right: 26px; bottom: 14px; font-size: 14px; letter-spacing: 0.08em; color: #fff2dc; opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+.skip.on { opacity: 0.6; transition-delay: 0.8s; }

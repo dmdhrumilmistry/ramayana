@@ -8,6 +8,7 @@ import { heightAt } from '../world/terrain.js';
 import { LANKA, SETU } from '../world/layout.js';
 import { assets } from '../world/assets.js';
 import { onGround, Waves } from './deeds.js';
+import { mount, dismount, heave, bowshot } from './scenes.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const N = (t) => ['', t];
@@ -96,17 +97,15 @@ const bridgeChapter = {
         break;
       case 1: {
         const next = g.crags.find((c) => c.state === 'here');
+        if (g.film.on) break;
         if (!next) { s.go(3); break; }
         if (s.enter()) { const k = g.crags.length - g.crags.filter((c) => c.state === 'here').length; g.goal(`Fetch a crag for the bridge (${k} of ${g.crags.length})`, 'Go up to it and press <kbd>F</kbd>.', next.p, 'Crag'); }
         const near = g.crags.find((c) => c.state === 'here' && Math.hypot(c.p.x - m.pos.x, c.p.z - m.pos.z) < c.size * 0.6 + 3.4);
-        if (near && m.mode === 'ground') {
+        if (near && m.mode === 'ground' && !g.film.on) {
           g.hud.setPrompt('<kbd>F</kbd> Lift the crag');
           if (g.pressed.act) {
             near.state = 'held'; s.held = near; g.held = near;
-            g.deeds.lift(near.o, near.low / 2.6 + 0.15);
-            g.audio.play('thud', 1, 0.6); g.audio.play('grunt', 0.6, 0.8); g.cam.shake = 0.5;
-            for (let i = 0; i < 24; i++) { const a = Math.random() * 6.28; g.fx.spawn('smoke', near.p.x + Math.cos(a) * near.size * 0.4, near.p.y, near.p.z + Math.sin(a) * near.size * 0.4, Math.cos(a) * 3, 1, Math.sin(a) * 3, 1.4, 1, 2); }
-            s.go(2);
+            heave(g, near.o, near.low / 2.6 + 0.15, { swift: g.crags.some((c) => c.state === 'laid') }, () => s.go(2));
           }
         }
         break;
@@ -152,11 +151,9 @@ const bridgeChapter = {
         break;
       case 4: {
         const far = B0.point(B0.length + 6, 0, s.far ??= V(0, 0, 0)); far.y = heightAt(far.x, far.z);
-        if (s.enter()) { g.sizes = [2.6]; m.sizeTarget = 2.6; }
-        if (s.t > 1.2 && !s.up) {
+        if (s.enter()) mount(g, rama, lak, () => { s.ready = true; });
+        if (s.ready && !s.up) {
           s.up = true;
-          g.deeds.ride(rama, 1); g.deeds.ride(lak, -1); g.deeds.puff();
-          g.audio.play('conch', 0.9);
           g.cam.faceTo(far, m.pos);
           g.goal('Carry Rāma and Lakṣmaṇa across to Laṅkā', 'Run over the bridge, or fly.', far, 'Laṅkā');
         }
@@ -165,9 +162,8 @@ const bridgeChapter = {
       }
       case 5:
         if (s.enter()) {
-          g.deeds.alight(); g.sizes = [1]; m.sizeTarget = 1;
           g.audio.play('trumpet', 0.5, 0.8);
-          s.wait = 1.6;
+          dismount(g, () => { s.wait = 0.4; });
         }
         if (s.wait > 0) {
           s.wait -= g.dt;
@@ -421,16 +417,13 @@ const herbsChapter = {
       }
       case 3:
         if (s.enter()) { g.sizes = [2.6]; m.sizeTarget = 2.6; g.goal('Take the whole peak', 'Stand at the top of the hill and press <kbd>F</kbd>.', o, 'Peak'); }
-        if (m.mode === 'ground' && Math.hypot(m.pos.x - o.x, m.pos.z - o.z) < 26 && s.t > 0.6) {
+        if (m.mode === 'ground' && Math.hypot(m.pos.x - o.x, m.pos.z - o.z) < 26 && s.t > 0.6 && !g.film.on) {
           g.hud.setPrompt('<kbd>F</kbd> Lift the mountain');
           if (g.pressed.act) {
             const c = crag(g, 21, true);
-            g.deeds.lift(c.o, c.low / 2.6 + 0.1);
             g.peak = c;
-            g.cam.shake = 1.4; g.audio.play('thud', 1, 0.4); g.audio.play('roar', 1, 0.7); g.audio.play('strike', 0.7, 0.4);
-            for (let i = 0; i < 120; i++) { const a = Math.random() * 6.28, r = 4 + Math.random() * 10; g.fx.spawn('smoke', m.pos.x + Math.cos(a) * r, m.pos.y + 0.3, m.pos.z + Math.sin(a) * r, Math.cos(a) * 6, 2 + Math.random() * 3, Math.sin(a) * 6, 2.5, 1.6, 2); }
-            g.checkpoint = 4; g.clockAt = g.clock;
-            s.go(4);
+            c.o.position.set(m.pos.x, m.pos.y + c.low * 0.2, m.pos.z); g.deeds.group.add(c.o); c.o.visible = false;
+            heave(g, c.o, c.low / 2.6 + 0.1, { great: true }, () => { g.checkpoint = 4; g.clockAt = g.clock; s.go(4); });
           }
         }
         break;
@@ -574,19 +567,17 @@ const ayodhyaChapter = {
           g.say('Then Rāma set to his string the arrow that Brahmā had made, with the wind in its feathers and the sun in its head.', '', 6);
           if (rama) { rama.drawn = 1; if (king) rama.yaw = Math.atan2(king.pos.x - rama.pos.x, king.pos.z - rama.pos.z); }
         }
-        const from = (rama?.pos ?? m.pos).clone().add(V(0, 1.55, 0)), to = (king?.pos ?? g.fieldAt(20, 0)).clone().add(V(0, 1.95, 0));
-        g.cam.cinematic = s.t < 4.2 ? { pos: from.clone().add(V(2.1, 0.5, 2.6)), look: from.clone().add(V(-0.3, 0, 0)), rate: 5, fov: 40 } : { pos: to.clone().add(V(4.4, 0.8, -6.5)), look: to, rate: 9, fov: 44 };
-        if (s.t < 4 && Math.random() < g.dt * 40) g.fx.spawn('ember', from.x + 0.1, from.y + (Math.random() - 0.5) * 0.4, from.z + 0.8, 0, 0.4, 0, 0.6, 0.025);
-        if (s.t > 4 && !s.sent) {
+        if (!s.sent) {
           s.sent = true;
-          g.audio.play('conch', 0.8, 1.2);
-          g.deeds.shoot(from, to, { speed: 30, big: 2, glow: true, then: (d, p) => {
-            g.flash = 0.9; g.cam.shake = 1; g.audio.play('strike', 1, 0.6); g.audio.play('cry', 0.9, 0.6);
+          const to = (king?.pos ?? g.fieldAt(20, 0)).clone().add(V(0, 1.95, 0)), struck = (d, p) => {
+            g.flash = 0.35; g.cam.shake = 1; g.audio.play('strike', 1, 0.6); g.audio.play('cry', 0.9, 0.6);
             if (king) { king.hp = 0; king.lies = 1e9; g.combat.blood.spray(p, d, 0.9, 1.4); king.char.wound(p, d, 0.16); king.fling(d.clone().multiplyScalar(5).setY(2), p); }
             s.hit = s.t;
-          } });
+          };
+          if (rama) bowshot(g, rama, to, struck, () => {}, { holy: true, big: 2, tall: 1.5 }); else struck(V(0, 0, 1), to);
         }
-        if (s.hit && s.t > s.hit + 3.4) {
+        if (s.hit && !g.film.on && king) { const b = king.char.ragdoll?.pt.chest.p ?? king.pos; m.locked = true; g.cam.cinematic = { pos: king.pos.clone().add(V(5.5, 2.2, -6)), look: b.clone(), rate: 2, fov: 42 }; }
+        if (s.hit && s.t > s.hit + 5 && !g.film.on) {
           g.cam.cinematic = null; m.locked = false; if (rama) rama.drawn = 0;
           g.checkpoint = 3; s.go(3);
         }

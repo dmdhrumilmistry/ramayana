@@ -215,12 +215,20 @@ function whirlMaterial() {
 }
 
 // ---------------------------------------------------------------- Surasa
+const TALL = 60; // how many times a woman's size she is
+
 export class Surasa {
   constructor(scene) {
     this.group = new THREE.Group();
     this.group.add(model('surasa'), model('surasa_eyes', new THREE.Color(3.2, 2.6, 1.6)));
     this.group.visible = false;
     scene.add(this.group);
+    // Her own form: a woman to the waist in the sea, seven hoods above her.
+    this.nagas = new THREE.Group();
+    this.nagas.add(model('nagas'), model('nagas_eyes', new THREE.Color(3.0, 2.4, 1.2)));
+    this.nagas.visible = false; this.nagas.scale.setScalar(TALL);
+    scene.add(this.nagas);
+    this.she = null; this.up = 0; // how far out of the sea she is, 0..1
     this.active = false;
     this.size = 0;
     this.want = 30;
@@ -229,10 +237,34 @@ export class Surasa {
     this.bounces = 0;
   }
 
+  /** She comes in her own form, facing north to where he comes from. */
+  come(g, yaw = Math.PI) {
+    this.yaw = yaw; this.leaving = null;
+    this.she ??= g.cast.add('surasa', { at: new THREE.Vector3(SURASA.x, 0, SURASA.z), yaw, scale: TALL, name: 'Surasā', peace: true });
+    if (!this.she) return;
+    this.she.behave = 'ride'; this.she.step = 'idle';
+    this.group.visible = this.active = false;
+    this.stand(0, 0);
+  }
+  stand(up, time) {
+    const n = this.she, k = this.up = up;
+    this.nagas.visible = k > 0.001 && !!n;
+    if (!n) return;
+    const y = -0.86 * TALL - (1 - k) * 1.75 * TALL + Math.sin(time * 0.7) * 0.6;
+    n.pos.set(SURASA.x, y, SURASA.z); n.yaw = this.yaw;
+    n.root.position.copy(n.pos); n.root.rotation.set(0, n.yaw, 0);
+    this.nagas.position.copy(n.pos); this.nagas.rotation.set(Math.sin(time * 0.9) * 0.012, n.yaw, Math.sin(time * 0.6) * 0.02);
+  }
+  /** Back under the water, in her own time. */
+  leave(g) { if (this.she) this.leaving = g; }
+  go(g) { if (this.she && g.cast.list.includes(this.she)) g.cast.remove(this.she); this.she = null; this.nagas.visible = false; this.up = 0; }
+
   start() { this.active = true; this.size = 0; this.want = 30; this.passed = false; this.bounces = 0; this.faced = false; this.group.visible = true; }
   stop() { this.active = false; this.group.visible = false; }
 
   update(dt, player, prev, time) {
+    if (this.leaving) { this.stand(Math.max(0, this.up - dt * 0.3), time); if (this.up <= 0) { this.go(this.leaving); this.leaving = null; } }
+    else if (this.she) this.stand(this.up, time);
     if (!this.active) return null;
     let ev = null;
     const d = player.pos.distanceTo(this.centre);

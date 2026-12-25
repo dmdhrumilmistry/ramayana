@@ -30,6 +30,7 @@ import { Hud } from './ui/hud.js';
 import { Cast } from './game/npcs.js';
 import { Combat, BLOWS, spinOf } from './game/combat.js';
 import { Might } from './game/might.js';
+import { Scenes } from './game/scenes.js';
 import { Trail } from './fx/trail.js';
 import { gauge } from './player/shape.js';
 import { Blood } from './fx/blood.js';
@@ -276,6 +277,7 @@ async function boot() {
   g.combat = new Combat(g, new Blood(scene, g.fx, footing, (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z))));
   if (coarse) g.combat.blood.share = 0.5;
   g.might = new Might(g);
+  g.film = new Scenes(g);
   g.trail = new Trail(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
   g.sweep = localStorage.getItem('sundara.sweep') !== '0'; // motion blur
   await beastsReady;
@@ -756,6 +758,7 @@ function tick(dt) {
   g.waters.update(dt, { speed: m.speed });
 
   // Camera.
+  g.film.update(dt);
   g.opening.update(dt, I);
   cam.update(dt, I.takeLook(), I.zoom, m);
   I.zoom = 0;
@@ -787,6 +790,8 @@ function wake(dt) {
 const UP = new THREE.Vector3(0, 1, 0), FORE = new THREE.Vector3(0, 0, 1), ACROSS = new THREE.Vector3(1, 0, 0), _ql = new THREE.Quaternion();
 const footing = (x, z, y) => Math.max(heightAt(x, z), g.world.collider.floorAt(x, z, y));
 const _eye = new THREE.Vector3();
+/** Standing on the air: he stops in his flight to speak, or to look. */
+const hovers = () => g.m.mode === 'fly' && (g.dialogue.active || g.film.on) && g.m.vel.lengthSq() < 30;
 /** Whom Hanumān looks at: the one he talks with, or someone close before him. */
 function heroGaze() {
   const m = g.m;
@@ -898,7 +903,7 @@ function poseHero(dt) {
     if (m.mode === 'fly') {
       // Stretched out along his path when the air bears him, upright when it
       // does not; rolled into the turn.
-      const sp = m.vel.length() || 1, laid = (hero.laid = damp(hero.laid ?? 0, m.lift ?? 1, 5, dt));
+      const sp = m.vel.length() || 1, borne = hovers() ? 0 : m.lift ?? 1, laid = (hero.laid = damp(hero.laid ?? 0, borne, 5, dt));
       const tilt = (Math.asin(clamp(-m.vel.y / sp, -1, 1)) * 0.75 + 1.18) * laid + (m.braking ? -0.18 : 0.12) * (1 - laid);
       c.root.quaternion.setFromAxisAngle(UP, h).multiply(_ql.setFromAxisAngle(FORE, -m.bank * laid)).multiply(_ql.setFromAxisAngle(ACROSS, tilt));
     } else hero.laid = 0;
@@ -907,7 +912,7 @@ function poseHero(dt) {
     const P = c.pose;
     const set = (k, v) => (P[k] = damp(P[k], v, 10, dt));
     set('swing', m.mode === 'swing' || m.mode === 'zip' ? 1 : 0);
-    set('fly', m.mode === 'fly' ? m.lift ?? 1 : 0);
+    set('fly', m.mode === 'fly' && !hovers() ? m.lift ?? 1 : 0);
     set('climb', m.mode === 'climb' ? 1 : m.scaling ? 1 : 0);
     c.reached = m.reached;
     c.climbed = m.tree ? m.swayed * 7 : null;
@@ -924,18 +929,19 @@ function poseHero(dt) {
     set('carry', c.mace && ((m.mode === 'ground' && !talk) || m.mode === 'air') && !fighting && !g.deeds.load && !g.deeds.riders.length ? 1 : 0);
     set('arms', fighting && hs0(m) < 5 * m.size ? 1 : 0);
     // What he is doing shows on his face.
-    c.act.flash = g.might.feat && (g.might.feat.kind === 'roar' || g.might.feat.step === 0) ? 'roar' : c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.scaling || m.mode === 'wallrun' ? 'effort' : null;
+    c.act.flash = g.deeds.strain > 0.05 ? 'effort' : m.joy ? 'joy' : g.might.feat && (g.might.feat.kind === 'roar' || g.might.feat.step === 0) ? 'roar' : c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.scaling || m.mode === 'wallrun' ? 'effort' : null;
     // Out of his depth: the crawl when he has somewhere to go, else he treads
     // water. Either way the mace is slung on his back and both arms work.
     const swim = m.mode === 'swim', prone = swim ? m.prone : 0;
-    set('tread', swim ? 1 - prone : 0);
+    set('tread', hovers() ? 0.4 : swim ? 1 - prone : 0);
     // So is it when he stands so close to a wall that it would pass through.
     if (c.mace && !swim) {
       const head = c.maceHead(_t), r = 0.16 * m.size;
       g.maceClear = g.world.collider.resolveSphere(head, r).length ? 0 : (g.maceClear ?? 1) + dt;
     }
-    set('hold', g.deeds.load ? 1 : 0);
-    c.stowed = swim || talk || g.might.feat?.kind === 'roar' || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
+    P.hold = damp(P.hold, g.deeds.load ? smoothstep(0, 0.6, g.deeds.load.k) : 0, g.deeds.load && g.deeds.load.k < 1 ? 30 : 10, dt);
+    P.kneel = g.deeds.kneel;
+    c.stowed = swim || talk || g.might.feat?.kind === 'roar' || g.deeds.kneel > 0 || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
     hero.lift = damp(hero.lift ?? 0, 0, swim ? 0 : 9, dt);
     if (swim) {
       // Laid out, his back rides just under the surface: the clip moves the
@@ -959,7 +965,7 @@ function poseHero(dt) {
       case 'swing': case 'zip': case 'climb': W[c.actions.hang ? 'hang' : 'air'] = 1; break;
       case 'wallrun': W.run = 1; break;
       case 'swim': W[c.actions.swim ? 'swim' : 'idle'] = m.prone; W.idle = (W.idle || 0) + 1 - m.prone; break;
-      case 'fly': W[c.actions.air ? 'air' : 'idle'] = 0.6; break;
+      case 'fly': if (hovers()) W.idle = 1; else W[c.actions.air ? 'air' : 'idle'] = 0.6; break;
     }
     // Steps as long as the ground they cover, so that no foot skates.
     if (c.actions.run) c.actions.run.timeScale = m.mode === 'wallrun' ? 1.6 : clamp(hs / (c.gait.run * m.size), 0.7, 1.9);

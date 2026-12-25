@@ -1365,6 +1365,29 @@ def dress_mandodari(f):
     jasmine(f, nape + [0, 0.006, 0.0], (0, 0.75, -0.65), r=0.026, n=18)
 
 
+
+def dress_surasa(f):
+    """The mother of the nāgas: sea-green silk, and a crown of emeralds."""
+    dress_sita(f, yellow='#0c5a50', maroon='#c98a1e', plain=True)
+    B = f.body
+    f.log('jewels')
+    srf = f.surfaces()
+    rg.crown(f, height=0.46, gems=(EMERALD, EMERALD), front=EMERALD, plates=5, plate_h=0.052)
+    rg.nath(f)
+    rg.earrings(f, 'jhumka')
+    rg.collar_plate(f, 0.040, width=0.018, gems=(EMERALD, RUBY), leaves=9, leaf_h=0.022, half=0.064)
+    rg.garland(f, 0.110, r=0.0034, half=0.070, pendant=EMERALD, color=PEARL, every=5, alt=GOLD, surf=srf, pend_h=0.028)
+    rg.bangles(f, 6)
+    rg.armlet(f, plate=False, width=0.016)
+    rg.anklets(f, t=0.93, r=0.0030)
+    f.log('hair')
+    sheets(f, '#0b0705', '#22140d', '#0b0705', '#22140d')
+    combed(f, count=900, fine=1200, front=0.0600, arch=True, layer=0.009)
+    nape = B.h(0, 0.172, -0.052)
+    plait(f, nape, length=0.62, r=0.024, turns=7)
+    brows(f, thick=0.0028, count=190, length=0.0078)
+    jasmine(f, nape + [0, 0.006, 0.0], (0, 0.75, -0.65), r=0.026, n=18)
+
 def dress_child(f):
     """The child his mother dressed that morning: a short red wrap, beads with a
     charm, bells at his ankles, and his curls tied up out of his eyes."""
@@ -1503,5 +1526,12 @@ ROLES = {
         shape=both(graceful(0.7, 0.9), lovely, VARMA), dress=dress_mandodari, skin_size=1024, hair_size=2048,
         look=dict(skin='#b9826a', contrast=0.55, reds=0.7, lips='#a02c3c', lips_w=0.55, warm='#bc5048', blush=0.9, kohl=0.7, shadow=0.3, iris='#6a3c1a', brow='#0c0705', lash='#080504', lash_w=0.8,
                   marks=[makeup(lid='#6a2c38', lip='#98303c', wing=0.6), brow_shade('#0c0705', 0.0026, 0.65), sita_marks], cap=('#0c0806', long_cap(0.0600, parted=True, arch=True)), rough=0.48),
+    ),
+    # Surasā, mother of the nāgas: green as deep water, with a serpent's golden eyes.
+    'surasa': dict(
+        expression={'browDownLeft': 0.12, 'browDownRight': 0.12, 'mouthSmile': 0.24},
+        shape=both(graceful(0.9, 0.95), lovely, VARMA), dress=dress_surasa, skin_size=1024, hair_size=2048,
+        look=dict(skin='#5f8f80', contrast=0.6, reds=0.25, lips='#4a2a4e', lips_w=0.6, warm='#5a7f8a', blush=0.5, kohl=1.0, shadow=0.45, iris='#f0b820', brow='#06100e', lash='#040808', lash_w=1.0,
+                  marks=[makeup(lid='#0c3a40', lip='#4a2048', wing=1.0), brow_shade('#06100e', 0.0026, 0.65)], cap=('#060c0c', long_cap(0.0600, parted=True, arch=True)), rough=0.42),
     ),
 }

@@ -47,7 +47,8 @@ export function shoot(g, A, B, { n, how = '', long = false, side = 1, alone = fa
   };
   const strong = /angry|resolve|stern|scorn/.test(how), tender = /sad|plead|fear|joy|wonder|heart/.test(how);
   let order = n === 0 || how === "teller" ? ['two', 'mid', 'over'] : strong ? ['low', 'close', 'mid', 'over'] : tender ? ['close', 'mid', 'over'] : long ? [n % 2 ? 'mid' : 'close', 'over'] : [['over', 'close', 'mid', 'over', 'two'][n % 5], 'mid', 'close'];
-  if (!alike) order = ['over', ...order];
+  // Giants and small folk: over the small one's shoulder at the great one; the small one close.
+  if (!alike) order = a > b ? (n % 3 === 1 ? ['low', 'over'] : ['over', 'low']) : ['close', 'mid'];
   if (alone) order = [['mid', 'close', 'low', 'mid'][n % 4], 'mid', 'close'];
   let best = null, bo = -1;
   for (const k of [...order, ...(alone ? [] : ['over']), 'mid', 'close']) {

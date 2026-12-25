@@ -8,7 +8,9 @@ import { assets } from '../world/assets.js';
 import { heightAt } from '../world/terrain.js';
 import { angleDelta, clamp } from '../core/math.js';
 import { BLOWS } from './combat.js';
+import { handTo } from '../player/pain.js';
 
+const smooth = (k) => k * k * (3 - 2 * k);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion(), _z = new THREE.Vector3(0, 0, 1);
 
 export class Deeds {
@@ -18,6 +20,7 @@ export class Deeds {
     this.load = null;
     this.arrows = [];
     this.fires = [];
+    this.kneel = 0; this.palms = 0; this.strain = 0; // how far he is down on one knee, holds out his palms, bends to a load
     this.props = [];
     this.group = new THREE.Group();
     g.scene.add(this.group);
@@ -25,6 +28,7 @@ export class Deeds {
 
   clear() {
     for (const r of this.riders) r.n.behave = 'idle';
+    this.kneel = this.palms = this.strain = 0;
     this.riders.length = 0;
     this.load = null;
     this.arrows.length = 0;
@@ -36,7 +40,24 @@ export class Deeds {
 
   // ------------------------------------------------------ on his shoulders
   /** side: -1 his left shoulder, 1 his right. */
-  ride(n, side) { if (!n) return; n.behave = 'ride'; n.clip = 'sit'; n.goal = null; this.riders.push({ n, side }); }
+  ride(n, side) { if (!n) return; n.behave = 'ride'; n.clip = 'sit'; n.goal = null; this.riders.push({ n, side, k: 1 }); n.step = null; }
+
+  /** On his way up: from where he stands, onto the palm, to the shoulder. */
+  mountUp(n, side, from) { n.behave = 'ride'; n.goal = null; n.clip = null; n.step = 'idle'; this.riders.push({ n, side, k: 0, from: from.clone() }); }
+  climb(k1, k2) { for (const r of this.riders) { r.k = clamp(r.side > 0 ? k1 : k2, 0, 1); } }
+  settle() { for (const r of this.riders) { r.k = 1; r.n.step = null; r.n.clip = 'sit'; } }
+  /** And off again, on the ground. */
+  set(at) { for (const r of this.riders) { const n = r.n; n.step = null; n.behave = 'idle'; n.clip = n.restClip = null; n.place(at?.[r.side < 0 ? 0 : 1] ?? r.from, this.g.m.heading + Math.PI); } this.riders.length = 0; }
+
+  /** Where the feet of one on his way up are, k of it done (from: on the ground). */
+  way({ k, side, from }) {
+    const g = this.g, m = g.m, s = m.size, sn = Math.sin(m.heading), c = Math.cos(m.heading);
+    const at = (f, r, u) => new THREE.Vector3(m.pos.x + (sn * f - c * r * side) * s, m.pos.y + u * s, m.pos.z + (c * f + sn * r * side) * s);
+    const low = at(0.72, 0.42, 0.24), up = at(0.36, 0.50, 0.93), on = at(0.10, 0.30, 1.0);
+    if (k < 0.22) { const u = k / 0.22, p = from.clone().lerp(low, smooth(u)); p.y = from.y + (low.y - from.y) * smooth(clamp(u * 1.7 - 0.7, 0, 1)) + Math.sin(Math.PI * clamp(u * 1.7 - 0.7, 0, 1)) * 0.22; return p; }
+    if (k < 0.78) return low.lerp(up, smooth((k - 0.22) / 0.56));
+    return up.lerp(on, smooth((k - 0.78) / 0.22));
+  }
   alight(at = null) {
     const m = this.g.m;
     for (const { n, side } of this.riders) {
@@ -49,7 +70,7 @@ export class Deeds {
 
   // ------------------------------------------------------ borne overhead
   /** r: how far its middle stands above his hands, at his own size of 1. */
-  lift(object, r) { this.load = { object, r }; this.group.add(object); object.updateMatrixWorld(); }
+  lift(object, r, k = 1, from = null) { this.load = { object, r, k, from }; this.group.add(object); object.updateMatrixWorld(); }
   drop() { const l = this.load; this.load = null; if (l) this.group.remove(l.object); return l; }
 
   /** After he has been posed: whatever rides on him follows him exactly. */
@@ -58,7 +79,8 @@ export class Deeds {
     if (!B) return;
     if (this.riders.length) {
       g.hero.char.root.updateMatrixWorld(true);
-      for (const { n, side } of this.riders) {
+      for (const r of this.riders) {
+        const { n, side } = r;
         const s = B[side < 0 ? 'LeftArm' : 'RightArm'].getWorldPosition(_a), neck = B.Neck.getWorldPosition(_b);
         s.lerp(neck, 0.12).y += 0.11 * m.size;
         n.yaw = m.heading;
@@ -67,14 +89,33 @@ export class Deeds {
         n.root.updateMatrixWorld(true);
         const h = n.char.bones.Hips.getWorldPosition(_b);
         n.root.position.add(s.sub(h));
+        if (r.k < 1) {
+          const f = this.way(r), q = smooth(clamp((r.k - 0.80) / 0.2, 0, 1));
+          r.foot = f;
+          n.root.position.lerp(f, 1 - q);
+          n.root.rotation.y = m.heading + Math.PI * (1 - smooth(clamp((r.k - 0.45) / 0.4, 0, 1))) * side;
+          n.step = r.k > 0.86 ? 'sit' : r.k > 0 && r.k < 0.2 ? 'walk' : 'idle';
+          n.pos.copy(n.root.position);
+        }
         n.root.updateMatrixWorld(true);
       }
+    }
+    if (this.palms > 0.01) {
+      // His palms go where they step.
+      const sn = Math.sin(m.heading), c = Math.cos(m.heading), D = (x, y, z) => new THREE.Vector3(-c * x + sn * z, y, sn * x + c * z).normalize();
+      for (const side of [-1, 1]) {
+        const r = this.riders.find((q) => q.side === side), k = r ? r.k : 0, f = this.way({ k: clamp(k, 0.22, 0.78), side, from: m.pos });
+        f.y -= 0.03 * m.size;
+        handTo(B, side < 0 ? 'Left' : 'Right', f, D, this.palms * (k > 0.8 ? 1 - smooth((k - 0.8) / 0.2) : 1));
+      }
+      g.hero.char.root.updateMatrixWorld(true);
     }
     if (this.load) {
       const o = this.load.object, l = B.LeftHand.getWorldPosition(_a), r = B.RightHand.getWorldPosition(_b);
       o.position.copy(l).add(r).multiplyScalar(0.5);
       o.position.y += this.load.r * m.size;
-      o.rotation.y = m.heading;
+      o.rotation.set(0, m.heading, 0);
+      if (this.load.k < 1 && this.load.from) o.position.lerpVectors(this.load.from, o.position.clone(), this.load.k);
     }
   }
 
@@ -96,7 +137,9 @@ export class Deeds {
     o.quaternion.setFromUnitVectors(_z, v.divideScalar(L));
     this.group.add(o);
     this.arrows.push({ o, v: v.multiplyScalar(speed), left: L / speed, then, glow });
+    const made = this.arrows[this.arrows.length - 1];
     this.g.audio.play('whip', 0.7, 1.7);
+    return made;
   }
 
   // ------------------------------------------------------ fire, and things set down

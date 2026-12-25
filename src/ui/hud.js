@@ -181,6 +181,9 @@ export class Hud {
 
   showNotice(html) { this.notice.innerHTML = html; this.notice.classList.toggle('show', !!html); }
 
+  /** A filmed moment can be passed over. */
+  skipping(on) { this.skip ??= this.layer.appendChild(h('div', 'skip')); this.skip.innerHTML = this.touchOn ? 'Mace ▸ skip' : 'Space ▸ skip'; this.skip.classList.toggle('on', on); }
+
   /** Red at the edge of sight when he is hit. */
   hurt(k) { this.pain = Math.min(1, (this.pain ?? 0) + k); }
 

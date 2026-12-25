@@ -51,6 +51,7 @@ export class Npc {
     this.seat = opts.seat ?? null; // { at, floor }: a throne
     this.foe = null; // whom he spars with
     this.drawn = 0;
+    this.knees = 0; // 1: down on both knees
     this.bed = opts.bed ?? null;
     if (this.bed && this.char.arm) this.char.arm.visible = false; // laid aside
     if (this.bed) { this.behave = 'sleep'; this.pos.copy(this.bed.at); } else if (opts.at) this.place(opts.at, opts.yaw ?? 0);
@@ -230,6 +231,7 @@ export class Npc {
     if (speed > 2.6 && !driven) W.run = 1;
     else if (speed > 0.2) W.walk = 1;
     else if ((this.behave === 'chase' || this.behave === 'spar') && c.actions.fight) W.fight = 1;
+    else if (this.behave === 'ride' && this.step) W[c.actions[this.step] ? this.step : 'idle'] = 1;
     else if ((this.seat || this.behave === 'ride') && c.actions.sit) W.sit = 1;
     else if (this.clip && c.actions[this.clip]) W[this.clip] = 1;
     else W[this.fidget(dt, ctx) ?? 'idle'] = 1;
@@ -241,8 +243,9 @@ export class Npc {
     c.pose.arms = damp(c.pose.arms, mind && mind.state !== 'close' ? 1 : 0, 8, dt);
     c.setWeights(W, this.seat && !this.off ? 9 : dt, 6);
     c.pose.draw = damp(c.pose.draw, this.drawn, 7, dt);
+    c.pose.knees = damp(c.pose.knees, this.knees, 3.5, dt);
     c.pose.sit = damp(c.pose.sit, this.clip === 'sit' && !c.actions.sit && speed < 0.2 ? 1 : 0, 4, dt);
-    if (this.behave !== 'ride') { this.root.position.copy(this.pos); this.root.rotation.set(0, this.yaw, 0); if (this.seat && this.off) this.root.position.add(this.off); }
+    if (this.behave !== 'ride') { this.root.position.copy(this.pos); if (this.hung) this.root.position.y += this.hung; this.root.rotation.set(0, this.yaw, 0); if (this.seat && this.off) this.root.position.add(this.off); }
     let sink = 0;
     const lies = this.lies ?? 16;
     if (this.behave === 'down' && this.down > lies) {
@@ -250,7 +253,7 @@ export class Npc {
       sink = (this.down - lies) * 0.35;
       if (this.down > lies + 3) this.alive = false;
     }
-    const sitting = this.clip === 'sit' || this.clip === 'cry' || !!this.seat || this.behave === 'ride';
+    const sitting = this.clip === 'sit' || this.clip === 'cry' || !!this.seat || (this.behave === 'ride' && !(this.step && this.step !== 'sit'));
     _w.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     c.update(dt, { others: this.beside(ctx), fwd: _w, right: _v.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), toAnchor: null, time: this.t, sink, planted: fallen || this.behave === 'ride' || this.seat ? 0 : 1, seated: sitting, lean: fallen || sitting ? 0 : 0.8, ground: this.ground, gaze: this.gazeAt(ctx) });
     if (this.seat && c.actions.sit?.getEffectiveWeight() > 0.9) {
@@ -331,10 +334,10 @@ export class Cast {
       const n = this.list[i];
       // Far figures skip animation work, and drop detail as they recede.
       const d = n.pos.distanceTo(cam);
-      const far = d > 220;
-      n.root.visible = !far;
+      const far = d > 220 * Math.max(1, n.scale / 3);
+      n.root.visible = !far && !n.veiled;
       if (n.char.tail) n.char.tail.mesh.visible = !far;
-      n.char.lod(d);
+      n.char.lod(n.scale > 4 ? d / (n.scale * 0.6) : d);
       if (far && !['patrol', 'walkTo', 'chase', 'flung'].includes(n.behave)) continue;
       if (n.behave === 'ride') n.root.visible = true;
       n.update(dt, ctx);

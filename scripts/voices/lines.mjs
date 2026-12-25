@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parseAst } from 'vite';
 import { lineId, spoken, voiceOf } from '../../src/audio/casting.js';
 
-const FILES = ['scripts', 'before', 'after', 'story', 'smalltalk', 'roam', 'folk', 'household', 'npcs', 'deeds', 'combat'];
+const FILES = ['scripts', 'before', 'after', 'story', 'smalltalk', 'roam', 'folk', 'household', 'npcs', 'deeds', 'combat', 'scenes'];
 const out = new Map(), odd = [];
 const str = (n) => n?.type === 'Literal' && typeof n.value === 'string' ? n.value : n?.type === 'TemplateLiteral' && !n.expressions.length ? n.quasis[0].value.cooked : null;
 // A text may be one of two, by some condition.

@@ -259,6 +259,8 @@ Object.assign(CAST, {
   sugriva: { ...CAST.hanuman, age: 0.52, height: 0.74, weight: 0.56 },
   vibhishana: { ...CAST.ravana, age: 0.6, muscle: 0.65, weight: 0.52, height: 0.78, attractiveness: 0.8 },
   mandodari: { ...CAST.sita, age: 0.54, height: 0.56, weight: 0.44 },
+  // The mother of the nāgas, in her own form.
+  surasa: { rig: 'mandodari' },
   // Hanumān as his mother knew him: his own rig, made a small child's in child.py.
   child: { rig: 'hanuman' },
 });
