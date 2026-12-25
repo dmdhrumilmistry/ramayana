@@ -8,6 +8,7 @@ import { heightAt } from '../world/terrain.js';
 import { LANKA, SETU } from '../world/layout.js';
 import { assets } from '../world/assets.js';
 import { onGround, Waves } from './deeds.js';
+import { wreath, stow } from './acts.js';
 import { mount, dismount, heave, bowshot } from './scenes.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -492,10 +493,10 @@ const bharata = [
   ['Bharata', 'Light the lamps! Every lamp there is! Sweep the road, and hang the gates with flowers. He is coming home.', 'joy fist'],
 ];
 const crowning = [
-  N('That night there was no dark street in Ayodhyā. Vasiṣṭha poured the water of the four seas over Rāma’s head, and Bharata held the white umbrella, and would not let anybody else have it.'),
   R('I have given presents to everyone but one. I do not know what to give him.', 'warm open'),
   ['Sītā', 'I do.', 'joy nod'],
-  N('She unclasped the pearls that Rāma had put about Her neck, and looked at Hanumān, and he came and bowed, and She put them on him. They lay on his chest like moonlight on a mountain.'),
+];
+const boon = [
   R('Now ask me for something yourself.', 'tender open'),
   { choose: [
     { text: 'As long as people tell your story, let me live to hear it.', how: 'tender namaste', set: { boon: 'story' } },
@@ -503,6 +504,44 @@ const crowning = [
   ] },
   R('So be it. As long as the hills stand and the rivers run, they will tell it. And wherever they do, there you shall be.', 'tender heart'),
 ];
+
+const flowers = (g, p, dt) => { if (Math.random() < dt * 60) g.fx.spawn('petal', p.x + (Math.random() - 0.5) * 9, p.y + 5.5, p.z + (Math.random() - 0.5) * 10, 0, -1.3, 0, 6, 0.2); };
+const smooth = (k) => { const x = Math.min(1, Math.max(0, k)); return x * x * (3 - 2 * x); };
+
+/** The water of the four seas, poured over his head. */
+function anoint(g, s, done) {
+  const r = s.rama, h = () => r.char.bones.Head.getWorldPosition(V(0, 0, 0)), H = h(), p = g.m.pos.clone();
+  const old = g.cast.add('sage', { at: V(H.x - 1.12, r.pos.y, H.z + 0.42), yaw: 1.9, name: 'Vasiṣṭha' });
+  stow(old, V(H.x - 0.80, s.floor + 0.62, H.z + 0.5), 1.95);
+  const jar = g.deeds.put('jar', V(H.x - 0.4, H.y + 0.42, H.z + 0.06), { s: 0.24 });
+  const pour = (k) => {
+    const t = 1.9 * smooth(k), at = V(H.x - 0.36, H.y + 0.40, H.z + 0.05); jar.position.copy(at); jar.rotation.set(0, 0, -t);
+    if (old) old.char.hands = { L: at.clone().add(V(-0.02, 0.05, -0.13)), R: at.clone().add(V(-0.02, 0.05, 0.13)), w: 1, up: 0.2, curl: 0.4 };
+  };
+  g.film.play([
+    { t: 5, say: ['', 'That night there was no dark street in Ayodhyā.'], start: () => { g.audio.play('conch', 0.8, 1); }, each: (_, k, dt) => { pour(0); flowers(g, p, dt); }, cam: (k) => ({ pos: V(p.x + 3.4 - 2.4 * smooth(k), p.y + 6.2 - 3.6 * smooth(k), p.z + 12 - 8.5 * smooth(k)), look: V(p.x, p.y + 1.6, p.z - 5), fov: 50, solid: false }) },
+    { t: 6.4, say: ['', 'Vasiṣṭha poured the water of the four seas over Rāma’s head, and Bharata held the white umbrella, and would not let anybody else have it.'], start: () => { g.audio.play('bell', 0.6, 0.8); }, each: (_, k, dt) => {
+      pour(k * 2.2); flowers(g, p, dt);
+      if (k > 0.22 && k < 0.9) { if (Math.random() < 0.3) g.audio.play('splash', 0.12, 1.6); for (let i = 0; i < 3; i++) g.fx.spawn('splash', H.x - 0.14 + Math.random() * 0.12, H.y + 0.38, H.z + 0.05 + (Math.random() - 0.5) * 0.08, 0.35, -0.6, (Math.random() - 0.5) * 0.3, 0.5, 0.05, 1); }
+    }, cam: (k) => ({ pos: V(H.x + 0.9 - 0.3 * k, H.y + 0.12, H.z + 1.75 - 0.25 * k), look: V(H.x - 0.12, H.y + 0.1, H.z), fov: 38, blur: 0.5 }) },
+  ], () => { g.deeds.group.remove(jar); if (old) { old.char.hands = null; old.walkTo(V(H.x - 3, r.pos.y, H.z + 2.4), 1.1); } done(); }, { who: [r, s.sita, old].filter(Boolean) });
+}
+
+/** Sītā's own pearls. */
+function pearls(g, s, done) {
+  const w = s.sita, m = g.m, C = g.hero.char, h0 = w.char.bones.Head.getWorldPosition(V(0, 0, 0)), neck = () => C.bones.Neck.getWorldPosition(V(0, 0, 0));
+  const o = (g.pearls = wreath(g, 40, { hues: ['#8f887c', '#857d70', '#948c80', '#a07a30'], bead: 0.5, rough: 0.45 })); o.visible = false;
+  m.place(V(h0.x, w.pos.y, h0.z + 1.3), Math.PI);
+  const worn = () => { const n = neck(); o.position.set(n.x, n.y - 0.115, n.z); o.rotation.set(0, m.heading, 0); };
+  g.film.play([
+    { t: 3.4, say: ['', 'She unclasped the pearls that Rāma had put about Her neck, and looked at Hanumān.'], each: (_, k) => { g.deeds.kneel = smooth(k * 1.6); g.deeds.palms = 1; const at = V(h0.x, h0.y - 0.22, h0.z + 0.42); o.visible = k > 0.2; o.position.copy(at); o.rotation.set(0, 0, 0); const q = smooth(k * 3 - 0.3); w.char.hands = { L: at.clone().add(V(0.12, -0.04, 0)), R: at.clone().add(V(-0.12, -0.04, 0)), w: q, up: 0.8, curl: 0.8 }; }, cam: (k) => ({ pos: V(h0.x - 1.1 + 0.2 * k, h0.y + 0.15, h0.z + 2.0), look: V(h0.x, h0.y - 0.16, h0.z + 0.2), fov: 38, blur: 0.5 }) },
+    { t: 4.6, say: ['', 'He came and bowed, and She put them on him. They lay on his chest like moonlight on a mountain.'], start: () => { g.audio.play('bell', 0.5, 1.6); }, each: (_, k) => {
+      g.deeds.kneel = 1; g.deeds.palms = 1; const n = neck(), from = V(h0.x, h0.y - 0.22, h0.z + 0.42), over = V(n.x, n.y + 0.30, n.z - 0.06), on = V(n.x, n.y - 0.115, n.z), u = smooth(k * 2.4), v = smooth(k * 4 - 1.7), off = smooth(k * 5 - 3);
+      o.position.lerpVectors(from, over, u); if (v > 0) o.position.lerpVectors(over, on, v); o.rotation.set(0, Math.PI, 0); o.drape(v);
+      const p = o.position; w.char.hands = { L: V(p.x + 0.13, p.y - 0.05, p.z - 0.02), R: V(p.x - 0.13, p.y - 0.05, p.z - 0.02), w: 1 - off, up: 0.8, curl: 0.8 };
+    }, cam: (k) => { const n = neck(); return { pos: V(n.x + 1.25 - 0.2 * k, n.y + 0.28, n.z - 0.95), look: V(n.x, n.y + 0.06, n.z - 0.1), fov: 42, blur: 0.5 }; } },
+  ], () => { w.char.hands = null; g.deeds.kneel = g.deeds.palms = 0; m.place(m.pos.clone().add(V(0, 0, 1.6)), Math.PI); g.deeds.tasks.push(() => { worn(); return false; }); done(); }, { who: [w] });
+}
 
 const ayodhyaChapter = {
   id: 'ayodhya', music: 'home', needs: ['rama', 'lakshmana', 'sita', 'sugriva', 'vibhishana', 'citizen', 'vanara', 'sage'], setu: 9,
@@ -549,6 +588,7 @@ const ayodhyaChapter = {
           g.clock = 20.6;
           g.audio.music('home');
           const [sa, sb] = g.P.ayodhyaSeats, c = sa.at.clone().add(sb.at).multiplyScalar(0.5), hall = (x, z) => V(c.x + x, sa.floor + 0.05, c.z + z);
+          s.floor = sa.floor;
           s.rama = g.cast.add('rama', { at: hall(-1.15, 0), yaw: 0, name: 'Rāma', seat: sa });
           s.sita = g.cast.add('sita', { at: hall(1.15, 0), yaw: 0, name: 'Sītā', seat: sb });
           g.cast.add('lakshmana', { at: hall(-4.2, 0.6), yaw: 0.7, name: 'Lakṣmaṇa' });
@@ -561,12 +601,20 @@ const ayodhyaChapter = {
           m.place(hall(0, 5.2), Math.PI);
           g.cam.yaw = 0; g.cam.cut = true;
         }
-        if (s.t > 2.6 && !s.talked) { s.talked = true; m.locked = false; g.hud.fadeTo(false); g.talk(crowning, { 'Rāma': s.rama, 'Sītā': s.sita }, () => s.go(6)); }
+        if (s.t > 2.6 && !s.talked) { s.talked = true; m.locked = false; g.hud.fadeTo(false); anoint(g, s, () => g.talk(crowning, { 'Rāma': s.rama, 'Sītā': s.sita }, () => pearls(g, s, () => g.talk(boon, { 'Rāma': s.rama, 'Sītā': s.sita }, () => s.go(6))))); }
         break;
       }
       case 6:
         if (s.enter()) { g.goal('Rāma is king', 'Jaya Śrī Rāma.'); g.fx.burst('petal', g.m.pos.clone().add(V(0, 5, 0)), 300, 8, 6, 0.3, 1); g.audio.play('conch', 0.9); }
-        if (s.t > 4) g.next();
+        if (s.t > 0.6 && !s.last) {
+          // Out over all of them, among the lamps and the falling flowers.
+          s.last = true; const p = g.m.pos.clone();
+          g.film.play([
+            { t: 3.2, start: () => { g.hero.char.act.gesture('namaste', 9); }, each: (_, k, dt) => flowers(g, p, dt), cam: (k) => ({ pos: V(p.x + 0.9, p.y + 1.55, p.z - 1.9 + 0.2 * k), look: V(p.x, p.y + 1.5, p.z), fov: 34, blur: 0.6 }) },
+            { t: 5.6, each: (_, k, dt) => flowers(g, p, dt), cam: (k) => { const e = k * k * (3 - 2 * k); return { pos: V(p.x + 1.4 * (1 - e), p.y + 1.9 + 4.4 * e, p.z + 3 + 9 * e), look: V(p.x, p.y + 1.5 + 0.8 * e, p.z - 4), fov: 50, solid: false }; } },
+          ], () => { s.out = true; }, {});
+        }
+        if (s.out) { s.out = false; g.next(); }
         break;
     }
   },

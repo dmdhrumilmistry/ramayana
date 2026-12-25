@@ -63,7 +63,9 @@ export function palaceInside(k) {
   // Floors: a dark border and a pale field in each room, laid as one slab.
   k.solid(0, FLOOR / 2 - 0.5, 0, HALF * 2 - 0.4, FLOOR + 1, HALF * 2 - 0.4, 'palace');
   k.floor(0, FLOOR, 0, HALF * 2 - 0.3, HALF * 2 - 0.3, 'pave', PAL.none, 4.6);
-  k.sheet(-H, CEIL, -H, H * 2, 0, 0, 0, 0, H * 2, 20, 20, (i, j) => ((i % 4 === 2 && j % 4 === 2) ? 'dome' : (i + j) % 2 ? 'panel' : 'wood'), WARM, 0.75, 0.75);
+  k.sheet(-H, CEIL, -H, H * 2, 0, 0, 0, 0, H * 2, 20, 20, (i, j) => ((i % 4 === 2 && j % 4 === 2) ? 'dome' : 'panel'), WARM, 0.75, 0.75);
+  // Coffers: beams of dark wood across it both ways.
+  for (let i = 1; i < 20; i++) { const u = -H + (i * H) / 10; k.box('wood', PAL.none, u, CEIL - 0.16, 0, 0.34, 0.32, H * 2, { solid: false, bay: 2, under: true }); k.box('wood', PAL.none, 0, CEIL - 0.11, u, H * 2, 0.22, 0.34, { solid: false, bay: 2, under: true }); }
 
   // The walls between the rooms.
   const paint = (a, b, c) => (i, n, j) => (j === 0 ? (i % 2 ? a : b) : j === 1 ? (i % 2 ? b : c) : 'panel');

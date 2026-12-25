@@ -38,7 +38,7 @@ export class Deeds {
     this.fires.length = 0;
     this.props.length = 0;
     this.stuck.length = 0;
-    this.tasks.length = 0;
+    this.tasks.length = 0; this.lasting = null;
     for (const b of [...this.beasts]) b.gone();
     this.group.clear();
     this.unmask();
@@ -164,6 +164,7 @@ export class Deeds {
   update(dt) {
     const g = this.g;
     for (const b of this.beasts) b.update(dt);
+    this.lasting?.(dt); // what goes on for the whole chapter
     this.tasks = this.tasks.filter((f) => !f(dt)); // each until it says it is done
     for (let i = this.arrows.length - 1; i >= 0; i--) {
       const a = this.arrows[i], step = Math.min(dt, a.left);

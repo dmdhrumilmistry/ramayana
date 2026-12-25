@@ -440,6 +440,7 @@ function adaptResolution(dt) {
 // Apply a tier to the running game. Terrain density is fixed at boot; the
 // rest changes live.
 g.setTier = setTier;
+Object.defineProperty(g, 'tier', { get: () => qualityName });
 let shadowBeat = 0;
 function setTier(name) {
   qualityName = name;

@@ -134,7 +134,7 @@ export class Archery {
   update(dt, I) {
     const g = this.g, m = g.m, c = g.hero.char;
     if (!this.on || !c) return;
-    const act = I.pressed.act, busy = g.dialogue.active || g.film.on || m.locked || g.combat.dead > 0 || g.failing;
+    const act = I.pressed.act, busy = g.dialogue.active || g.film.on || (m.locked && !this.aboard) || g.combat.dead > 0 || g.failing;
     this.tapped = act; // for whatever in the story waits for a press
     I.pressed.heavy && (this.fanned = true);
     I.held.swing = false; I.pressed.swing = false;

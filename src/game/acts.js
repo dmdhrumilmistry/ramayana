@@ -174,12 +174,12 @@ export class Heft {
 }
 
 /** A garland of flowers, a loop as wide as a neck: hung from its top at the origin, in the plane of z = 0. */
-export function wreath(g, n = 46) {
-  const geo = new THREE.IcosahedronGeometry(0.030, 1).scale(1, 1, 0.8), I = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.75 }), n * 2);
-  const c = ['#f08a1c', '#f6b52a', '#c8242a', '#fbf4e6'].map((x) => new THREE.Color(x)), M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = V(1, 1, 1);
+export function wreath(g, n = 46, { hues = ['#f08a1c', '#f6b52a', '#c8242a', '#fbf4e6'], bead = 1, rough = 0.75 } = {}) {
+  const geo = new THREE.IcosahedronGeometry(0.030, 1).scale(1, 1, 0.8), I = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: rough, ...(bead < 1 ? { emissive: '#8c7c64', envMapIntensity: 0.25 } : {}) }), n * 2);
+  const c = hues.map((x) => new THREE.Color(x)), M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = V(1, 1, 1);
   for (let i = 0; i < n * 2; i++) {
     const a = ((i >> 1) / n) * Math.PI * 2, o = (i % 2 ? 1 : -1) * 0.013, x = Math.sin(a) * (0.125 + 0.03 * Math.cos(a)), y = -0.27 + Math.cos(a) * 0.27;
-    I.setMatrixAt(i, M.compose(V(x * (1 + o * 3), y, o + 0.05 * Math.cos(a) * -1), q, s.setScalar(0.85 + 0.3 * Math.random())));
+    I.setMatrixAt(i, M.compose(V(x * (1 + o * 3), y, o + 0.05 * Math.cos(a) * -1), q, s.setScalar(bead * (0.85 + 0.3 * Math.random()))));
     I.setColorAt(i, c[(i >> 1) % 9 === 0 ? 3 : (i >> 1) % 3]);
   }
   I.castShadow = true; I.frustumCulled = false;
@@ -215,4 +215,34 @@ export function weak(g, n, bone, { r = 0.3, hits = 2, name = '', then = null } =
     return false;
   });
   return k;
+}
+
+/** Many of one thing lying about: at(i) gives { p, r, s }. */
+export function strew(g, part, n, at, from = 'parts') {
+  const I = new THREE.InstancedMesh(assets[from].get(part), from === 'parts' ? assets.mats.sheet : g.mats.rock, n), M = new THREE.Matrix4(), q = new THREE.Quaternion(), S = V(1, 1, 1);
+  for (let i = 0; i < n; i++) { const o = at(i); I.setMatrixAt(i, M.compose(o.p, q.setFromEuler(o.r), S.setScalar(o.s))); }
+  I.castShadow = I.receiveShadow = true; I.computeBoundingSphere(); g.deeds.group.add(I);
+  return I;
+}
+
+/**
+ * The field before the gate after days of war: fires and their smoke, shafts
+ * and spears standing in the ground, thrown rocks, wrecks, and the army
+ * behind. F(g, d, side): the ground d metres out from the gate.
+ */
+export function siege(g, F, { army = true } = {}) {
+  let k = 7; const R = () => { const x = Math.sin(k++ * 127.1) * 43758.5453; return x - Math.floor(x); };
+  const spot = (d0 = 12, d1 = 104, w = 62) => F(g, d0 + R() * (d1 - d0), (R() - 0.5) * 2 * w), E = (x, y, z) => new THREE.Euler(x, y, z, 'YXZ');
+  strew(g, 'arrow', 90, () => { const p = spot(); p.y += 0.22; return { p, r: E(1.05 + R() * 0.45, R() * 6.28, 0), s: 1 }; });
+  strew(g, 'spear', 16, (i) => { const p = spot(); p.y += i % 3 ? 0.45 : 0.06; return { p, r: i % 3 ? E(0.15 + R() * 0.4, R() * 6.28, 0) : E(Math.PI / 2, R() * 6.28, 0), s: 1.1 }; });
+  strew(g, 'pennant', 9, () => { const p = spot(20, 110, 70); p.y -= 0.3; return { p, r: E((R() - 0.5) * 0.4, R() * 6.28, (R() - 0.5) * 0.3), s: 1 + R() * 0.4 }; });
+  for (let i = 0; i < 3; i++) strew(g, 'rock' + i, 9, () => { const p = spot(); return { p, r: E(R(), R() * 6.28, R()), s: 0.25 + R() * 0.55 }; }, 'nature');
+  for (const [d, e, y, r] of [[30, -34, 0.6, 1.15], [58, 40, 2.2, -0.9]]) { const o = g.deeds.put('chariot', F(g, d, e), { s: 1.3, yaw: y }); o.rotation.set(0.15, y, r); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o, true), c = b.getCenter(V(0, 0, 0)); o.position.y += Math.min(onGround(g, c.x, c.z).y, onGround(g, b.min.x, c.z).y, onGround(g, b.max.x, c.z).y) - 0.22 - b.min.y; }
+  const smoke = [[24, -48], [44, 54], [92, -58], [16, 22]].map(([d, e]) => { const p = F(g, d, e); g.deeds.burn(p.clone().add(V(0, 0.15, 0)), 1.5); return p; });
+  let t = 0;
+  g.deeds.lasting = (dt) => { t += dt; if (t < 0.16) return; t = 0; const p = smoke[Math.floor(Math.random() * smoke.length)]; g.fx.spawn('smoke', p.x + (Math.random() - 0.5) * 1.6, p.y + 1.6, p.z + (Math.random() - 0.5) * 1.6, 1.1 + Math.random() * 0.5, 2.3 + Math.random(), 0.5, 9, 2.6 + Math.random() * 1.6, -0.02); };
+  if (!army) return;
+  const n = { low: 6, medium: 9, high: 13 }[g.tier ?? 'medium'] ?? 9;
+  g.ranks = [];
+  for (let i = 0; i < n; i++) { const e = (i % 2 ? 1 : -1) * (7 + (i >> 1) * 4.6 + R() * 2); g.ranks.push(g.cast.add('vanara', { at: F(g, 84 + R() * 12, e), yaw: (R() - 0.5) * 0.7, clip: i % 3 ? null : 'look', peace: true, scale: 1.05 + R() * 0.2, dye: ['#caa06a', '#8a5a3a', '#e0c080', '#5a4030', '#b0603a'][i % 5] })); }
 }

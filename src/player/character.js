@@ -572,7 +572,9 @@ export class Character {
   }
 
   /** Anyone may take up a bow, laying aside what he holds. */
-  takeBow() { if (this.bow) return; if (this.arm) { this.arm.visible = false; this.arm = null; } this.dressPrince(); }
+  takeBow() { if (this.bow) return; this.bare(); this.arm = null; this.dressPrince(); }
+  /** With nothing in his hands. */
+  bare(k = true) { for (const o of [this.arm, this.lantern]) if (o) o.visible = !k; }
 
   /** Bow arm out, string hand at the cheek. */
   drawBow(k, D) {
@@ -741,6 +743,7 @@ export class Character {
       const k = Math.min(1, this.stamp);
       aimBone(B.RightUpLeg, B.RightLeg, D(0.12, -1 + 0.95 * k, 0.95 * k), Math.min(1, k * 4)); aimBone(B.RightLeg, B.RightFoot, D(0.04, -1, 0.05), Math.min(1, k * 4));
     }
+    if (this.stoop > 0.01) for (const [n, a] of [['Hips', -0.55], ['Spine', -0.35], ['Spine1', -0.35], ['Spine2', -0.22], ['Head', 0.5]]) turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), a * this.stoop)); // bent right over
     if (P.knees > 0.01) {
       // On both knees, sitting back a little on the heels.
       const k = P.knees;

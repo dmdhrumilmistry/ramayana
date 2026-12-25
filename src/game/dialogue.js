@@ -192,6 +192,17 @@ export class Dialogue {
     g.cam.cinematic = { pos: best, look, rate: 2.2, fov: 36, push: 0.03, blur: 0.9 };
   }
 
+  /** Nobody stands where the lens is: it slips past his side, or in before his face. */
+  clear(shot) {
+    const p = shot.pos, dx = shot.look.x - p.x, dz = shot.look.z - p.z, l = Math.hypot(dx, dz) || 1;
+    for (const f of this.g.cast.list) {
+      const s = f.scale ?? 1, r = 0.62 * s, x = f.pos.x - p.x, z = f.pos.z - p.z, d = Math.hypot(x, z);
+      if (d > r || p.y > f.pos.y + 2.1 * s || p.y < f.pos.y) continue;
+      const side = (x * dz - z * dx) / l > 0 ? -1 : 1, away = r - d + 0.02;
+      p.x += (dz / l) * side * away; p.z -= (dx / l) * side * away;
+    }
+  }
+
   /** Put the camera on whoever is speaking, over the listener's shoulder. */
   frame(who) {
     const g = this.g;
@@ -252,6 +263,7 @@ export class Dialogue {
       now.sub(F.was).multiplyScalar(k);
       if (now.lengthSq() > 1e-8) { F.was.add(now); shot.look.add(now); shot.pos.add(now); }
     }
+    if (shot && !this.track) this.clear(shot);
     if (!this.stack) return;
     if (this.line) {
       const before = Math.floor(this.shown);

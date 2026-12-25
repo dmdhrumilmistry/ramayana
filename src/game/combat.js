@@ -468,7 +468,7 @@ export class Combat {
     this.calm = 0;
     const at = c ? struck(c, B === BLOWS.hammer ? 'hammer' : B.stab ? 'thrust' : 'swipe', m.heading, dir, m.size, _p) : null;
     if (c) { c.pain.hit(at.part, at.side, dir, 0.45 + harm / 22); }
-    if (!by.gentle || B.stab) { this.blood.spray(_p, dir, 0.16, Math.sqrt(m.size)); c?.wound?.(_p, dir, 0.06); }
+    if ((!by.gentle || B.stab) && !this.g.bow.blunt) { this.blood.spray(_p, dir, 0.16, Math.sqrt(m.size)); c?.wound?.(_p, dir, 0.06); }
     c?.reel.hit(dir, 0.7);
     m.vel.x += dir.x * B.push; m.vel.z += dir.z * B.push;
     m.stun = B.harm > 13 ? 0.42 : 0.24;

@@ -12,7 +12,7 @@ import { onGround, Waves } from './deeds.js';
 import { Beast } from './beast.js';
 import { bowshot, giveRing } from './scenes.js';
 import { perched, flyOff } from './princes.js';
-import { V, N, say, pick, be, along, stow, shatter, hurl, shaft, Duel, Heft, weak, target, wreath } from './acts.js';
+import { V, N, say, pick, be, along, stow, siege, shatter, hurl, shaft, Duel, Heft, weak, target, wreath } from './acts.js';
 
 const R = say('Rāma'), L = say('Lakṣmaṇa'), H = say('Hanumān'), A = say('Aṅgada'), J = say('Jāmbavān'), B = say('Vibhīṣaṇa'), RV = say('Rāvaṇa'), S = say('Sītā');
 const ease = (k) => smoothstep(0, 1, k), mix = (a, b, k) => a + (b - a) * k;
@@ -239,9 +239,9 @@ const angadaChapter = {
         const T = HANDS[s.n];
         if (s.state === 'call') {
           if (!T) { m.locked = false; g.hud.gauge(null); s.go(2); break; }
-          const at = foot(g).add(V(0.0, 0, 1.15)); at.y = m.pos.y;
+          const at = foot(g).add(V(0.0, 0, 0.92)); at.y = m.pos.y;
           s.man = g.cast.add('guard', { at: g.at(6.5, 3.4), yaw: Math.PI, scale: T.scale, name: T.name, peace: true, dye: ['#5a2a1a', '#28406a', '#6a1a3a'][s.n] });
-          if (s.man?.char.arm) s.man.char.arm.visible = false;
+          s.man?.char.bare();
           s.man?.walkTo(at, 2.6); s.at = at; s.state = 'come'; s.w = 0; s.k = 0.62; s.held = 0; s.t0 = s.t; g.say(T.line, '', 4);
           if (!s.man) { s.n++; s.state = 'call'; }
         }
@@ -249,7 +249,7 @@ const angadaChapter = {
         if (s.state === 'come' || s.state === 'pull') {
           const lift = s.state === 'pull' ? clamp((0.35 - s.k) * 0.4, 0, 0.12) : 0;
           C.stamp = lift * 2;
-          if (s.man) { s.man.knees = s.state === 'pull' ? 0.8 : 0; if (s.state === 'pull') { const f = foot(g); s.man.char.hands = { L: f.clone().add(V(0.10, 0.14, 0)), R: f.clone().add(V(-0.10, 0.14, 0)), w: Math.min(1, (s.t - s.t0) * 3), up: -0.4 }; } }
+          if (s.man) { s.man.knees = s.state === 'pull' ? 1 : 0; s.man.char.stoop = s.state === 'pull' ? Math.min(1, (s.t - s.t0) * 2.5) * (1.0 + 0.10 * Math.sin(s.t * 5)) : 0; if (s.state === 'pull') { const f = foot(g); s.man.char.hands = { L: f.clone().add(V(0.10, 0.14, 0)), R: f.clone().add(V(-0.10, 0.14, 0)), w: Math.min(1, (s.t - s.t0) * 3), up: -0.4 }; } }
         }
         if (s.state === 'pull') {
           const t = s.t - s.t0, jerk = T.pull * (0.46 + 0.36 * Math.sin(t * 1.7 + s.n) + 0.30 * Math.max(0, Math.sin(t * 3.9 + s.n * 2)) ** 3);
@@ -260,10 +260,10 @@ const angadaChapter = {
           if (Math.random() < g.dt * 1.4) { g.audio.play('grunt', 0.6, 0.6 + Math.random() * 0.3); g.cam.shake = 0.25; }
           g.hud.gauge({ k: s.k, lo, hi, text: `${T.name} pulls. Hold <b>F</b> to press down · ${Math.max(0, 6 - s.held).toFixed(0)}` });
           const f = foot(g); g.cam.cinematic = { pos: f.clone().add(V(2.6, 1.0, 0.7)), look: f.clone().add(V(-0.1, 0.62, 0.5)), rate: 3, fov: 46 };
-          if (s.k <= 0.02) { g.hud.gauge(null); g.cam.cinematic = null; m.locked = false; s.man.char.hands = null; s.man.knees = 0; g.fail('The foot moved.'); break; }
+          if (s.k <= 0.02) { g.hud.gauge(null); g.cam.cinematic = null; m.locked = false; s.man.char.hands = null; s.man.knees = s.man.char.stoop = 0; g.fail('The foot moved.'); break; }
           if (s.k >= 0.99) { s.k = 0.7; g.audio.play('strike', 0.5, 1.4); g.hud.setStrip('The marble cracked under him. Gently: it is only a floor.'); s.held = Math.max(0, s.held - 1); }
           if (s.held > 6) {
-            g.hud.gauge(null); s.state = 'off'; s.t0 = s.t; s.man.char.hands = null; s.man.knees = 0; s.man.gentle = true; s.man.lies = 1.6;
+            g.hud.gauge(null); s.state = 'off'; s.t0 = s.t; s.man.char.hands = null; s.man.knees = s.man.char.stoop = 0; s.man.gentle = true; s.man.lies = 1.6;
             s.man.fling(V((Math.random() - 0.5) * 2, 3.4, 5), s.man.pos.clone().add(V(0, 1.2, 0))); g.audio.play('thud', 0.9, 0.7); g.say(T.off, '', 3.5); g.cam.shake = 0.6;
           }
         }
@@ -274,11 +274,11 @@ const angadaChapter = {
         if (s.enter()) {
           g.checkpoint = 2; C.stamp = 0; m.locked = true; g.goal('', '');
           if (king) {
-            const at = foot(g).add(V(0, 0, 1.5)); at.y = m.pos.y; const from = king.pos.clone();
+            const at = foot(g).add(V(0, 0, 1.2)); at.y = m.pos.y; const from = king.pos.clone();
             g.film.play([
               { t: 3.2, start: () => { king.walkTo(at, 1.7); }, cam: (k) => ({ pos: g.at(12.6, 1.9).add(V(0, 1.5, 0)), look: head(king), fov: 44, blur: 0.4 }) },
-              { t: 2.4, start: () => { king.behave = 'idle'; king.place(at, Math.PI); }, each: (_, k) => { king.knees = ease(k) * 0.7; const f = foot(g); king.char.hands = { L: f.clone().add(V(0.12, 0.22, 0.1)), R: f.clone().add(V(-0.12, 0.22, 0.1)), w: ease(k), up: -0.4 }; }, cam: (k) => ({ pos: foot(g).add(V(2.1, 0.7, 1.0)), look: foot(g).add(V(0, 0.7 - 0.2 * k, 0.8)), fov: 42 }) },
-            ], () => { king.char.hands = null; king.knees = 0; void from; m.locked = false; g.talk(risen, cast, () => s.go(3)); }, { who: [king] });
+              { t: 2.4, start: () => { king.behave = 'idle'; king.place(at, Math.PI); king.char.bare(); }, each: (_, k) => { king.knees = 1; king.char.stoop = ease(clamp(k * 1.6 - 0.4, 0, 1)) * 1.0; const f = foot(g); king.char.hands = { L: f.clone().add(V(0.12, 0.22, 0.1)), R: f.clone().add(V(-0.12, 0.22, 0.1)), w: ease(k), up: -0.4 }; }, cam: (k) => ({ pos: foot(g).add(V(2.1, 0.7, 1.0)), look: foot(g).add(V(0, 0.7 - 0.2 * k, 0.8)), fov: 42 }) },
+            ], () => { king.char.hands = null; king.knees = king.char.stoop = 0; king.char.bare(false); void from; m.locked = false; g.talk(risen, cast, () => s.go(3)); }, { who: [king] });
           } else s.go(3);
         }
         break;
@@ -301,7 +301,7 @@ const angadaChapter = {
             { t: 2.6, start: () => { g.audio.play('leap', 1, 0.8); }, each: (_, k) => { const p = up(ease(k)); m.pos.copy(p); m.vel.set(0, 12, 0); m.setMode('air'); if (p.y > o.y + 10 && !s.roof) { s.roof = true; g.cam.shake = 1.2; g.audio.play('strike', 1, 0.6); shatter(g, p.clone().add(V(0, 1.5, 0)), '#d9a441', 26, 0.45); } }, cam: (k) => ({ pos: o.clone().add(V(3.4, 0.6, 4.6)), look: me(g), fov: 56 }) },
           ], () => { g.hud.fadeTo(true); s.gone = s.t; }, {});
         }
-        if (s.gone && s.t > s.gone + 0.9) { m.locked = false; g.hud.fadeTo(false); g.next(); s.gone = null; }
+        if (s.gone && s.t > s.gone + 0.9) { m.locked = false; m.place(F(g, 70, 0), 0); g.cam.yaw = Math.PI; g.cam.cut = true; g.hud.fadeTo(false); g.next(); s.gone = null; }
         break;
     }
   },
@@ -343,14 +343,14 @@ const kumbhaChapter = {
   close: 'When they told Rāvaṇa he sat for a long time and said nothing. He had not known until then that he could be lonely.',
   clock: [9, 4800],
   start(g) {
-    be(g, 'rama', 'Rāma');
+    be(g, 'rama', 'Rāma'); siege(g, F);
     g.m.place(F(g, 70, 0), 0); g.cam.yaw = Math.PI;
     g.brother = g.cast.add('lakshmana', { at: F(g, 72, 3), yaw: 0, name: 'Lakṣmaṇa' });
     g.friend = g.cast.add('vibhishana', { at: F(g, 69, -3), yaw: 0.2, name: 'Vibhīṣaṇa' });
     g.rout = [];
     for (let i = 0; i < 7; i++) g.rout.push(g.cast.add('vanara', { at: F(g, 34 + (i % 3) * 5, (i - 3) * 6), yaw: 0, scale: 1.2, dye: ['#caa06a', '#8a5a3a', '#e0c080', '#5a4030'][i % 4] }));
-    g.giant = g.cast.add('guard', { at: F(g, 6, 0), yaw: Math.PI, scale: 6.4, name: 'Kumbhakarṇa', hp: 60, peace: true, big: true, dye: '#4a2010' });
-    if (g.giant) { g.giant.full = 60; if (g.giant.char.arm) g.giant.char.arm.visible = false; }
+    g.giant = g.cast.add('guard', { at: F(g, 6, 0), yaw: Math.PI, scale: 8.6, name: 'Kumbhakarṇa', hp: 60, peace: true, big: true, dye: '#4a2010' });
+    if (g.giant) { g.giant.full = 60; g.giant.char.bare(); }
   },
   update(g, s) {
     const m = g.m, n = g.giant, cast = { 'Kumbhakarṇa': n, 'Vibhīṣaṇa': g.friend, 'Lakṣmaṇa': g.brother };
@@ -361,8 +361,8 @@ const kumbhaChapter = {
           g.goal('Something is coming over the wall', '');
           const o = n.pos.clone(), tread = () => { g.cam.shake = 0.9; g.audio.play('thud', 1, 0.35); };
           g.film.play([
-            { t: 3.0, start: tread, each: (_, k, dt) => { n.pos.z = o.z + mix(16, 8, k); if (Math.random() < dt * 1.3) tread(); }, cam: (k) => ({ pos: F(g, 40, 4).add(V(0, 1.1, 0)), look: V(n.pos.x, n.pos.y + mix(3, 10.5, ease(k)), n.pos.z), fov: 50 }) },
-            { t: 2.8, start: () => { g.audio.play('roar', 1, 0.4); n.char.act.flash = 'roar'; for (const v of g.rout) v?.walkTo(F(g, 88 + Math.random() * 12, v.pos.x * 1.2), 8); }, each: (_, k) => { n.pos.z = mix(o.z + 8, o.z, k); }, cam: (k) => { const h = head(n); return { pos: h.clone().add(V(-5.5, 0.8, -8.5 + k)), look: h, fov: 42 }; } },
+            { t: 3.0, start: tread, each: (_, k, dt) => { n.pos.z = o.z + mix(16, 8, k); if (Math.random() < dt * 1.3) tread(); }, cam: (k) => ({ pos: F(g, 40, 4).add(V(0, 1.1, 0)), look: V(n.pos.x, n.pos.y + mix(3, 14, ease(k)), n.pos.z), fov: 50 }) },
+            { t: 2.8, start: () => { g.audio.play('roar', 1, 0.4); n.char.act.flash = 'roar'; for (const v of g.rout) v?.walkTo(F(g, 88 + Math.random() * 12, v.pos.x * 1.2), 8); }, each: (_, k) => { n.pos.z = mix(o.z + 8, o.z, k); }, cam: (k) => { const h = head(n); return { pos: h.clone().add(V(-7.4, 0.8, -11.5 + k)), look: h, fov: 42 }; } },
           ], () => { n.pos.copy(o); g.talk([...woken, ...sees], cast, () => { g.checkpoint = 1; s.go(1); }); }, { who: [n] });
         }
         break;
@@ -403,7 +403,7 @@ const kumbhaChapter = {
           const T = head(n), from = me(g), dir = T.clone().sub(from).normalize(); let a = null, hit = false;
           g.film.play([
             { t: 1.8, start: () => { a = g.deeds.shoot(from, T, { speed: from.distanceTo(T) / 1.4, big: 3, glow: true, stick: false, then: (d) => { hit = true; g.flash = 0.8; g.cam.shake = 1.8; g.audio.play('strike', 1, 0.45); g.audio.play('cry', 1, 0.35); n.hp = 0; n.lies = 1e9; n.knees = 0; g.combat.blood.spray(T, d, 1, 3); n.fling(d.clone().multiplyScalar(6).setY(2.5), T); } }); g.audio.play('whip', 1, 0.6); }, until: () => hit, each: () => { g.hero.char.loosed = true; }, cam: () => { const p = a?.o.position ?? from; return { pos: p.clone().addScaledVector(dir, -2.6).add(V(0.9, 0.5, 0)), look: p.clone().addScaledVector(dir, 4), fov: 58, solid: false }; } },
-            { t: 5, start: () => { g.might.hold(1.8, 0.25); }, each: (_, k) => { g.hero.char.pose.draw = g.bow.k = 0; if (k > 0.42 && !s.boom) { s.boom = true; g.cam.shake = 2.2; g.audio.play('thud', 1, 0.25); g.audio.play('strike', 1, 0.35); for (let i = 0; i < 120; i++) { const q = Math.random() * 6.28, v = 6 + Math.random() * 12; g.fx.spawn('smoke', n.pos.x, n.pos.y + 0.6, n.pos.z, Math.cos(q) * v, 1 + Math.random() * 3, Math.sin(q) * v, 2.6, 2.4, 1.4); } } }, cam: (k) => ({ pos: m.pos.clone().addScaledVector(dir.clone().setY(0).normalize(), -5).add(V(3.4, 1.3, 0)), look: V(n.pos.x, n.pos.y + mix(7, 1.5, ease(k)), n.pos.z), fov: 52 }) },
+            { t: 5, start: () => { g.might.hold(1.8, 0.25); }, each: (_, k) => { g.hero.char.pose.draw = g.bow.k = 0; if (k > 0.42 && !s.boom) { s.boom = true; g.cam.shake = 2.2; g.audio.play('thud', 1, 0.25); g.audio.play('strike', 1, 0.35); for (let i = 0; i < 120; i++) { const q = Math.random() * 6.28, v = 6 + Math.random() * 12; g.fx.spawn('smoke', n.pos.x, n.pos.y + 0.6, n.pos.z, Math.cos(q) * v, 1 + Math.random() * 3, Math.sin(q) * v, 2.6, 2.4, 1.4); } } }, cam: (k) => ({ pos: m.pos.clone().addScaledVector(dir.clone().setY(0).normalize(), -5).add(V(3.4, 1.3, 0)), look: V(n.pos.x, n.pos.y + mix(9, 1.8, ease(k)), n.pos.z), fov: 56 }) },
           ], () => { g.cam.cinematic = null; m.locked = false; g.bow.off = false; g.combat.boss = null; s.go(3); }, { who: [n] });
         }
         break;
@@ -429,25 +429,25 @@ const kumbhaChapter = {
         n.char.stamp = 0; const c = s.at; g.deeds.group.remove(s.ring); g.cam.shake = 1.6; g.audio.play('strike', 1, 0.35); g.audio.play('thud', 1, 0.3);
         for (let i = 0; i < 70; i++) { const a = Math.random() * 6.28, v = 8 + Math.random() * 9; g.fx.spawn('smoke', c.x, c.y + 0.3, c.z, Math.cos(a) * v, 1 + Math.random() * 2, Math.sin(a) * v, 1.5, 1.4, 1.6); }
         const e = Math.hypot(m.pos.x - c.x, m.pos.z - c.z);
-        if (e < 11 && m.pos.y < c.y + 1.4 && m.mode !== 'air') { g.combat.hurt(17, V((m.pos.x - c.x) / (e || 1), 0, (m.pos.z - c.z) / (e || 1)), { harm: 17, push: 10 }, { mind: {} }); m.skid = 0.4; }
+        if (e < 12.5 && m.pos.y < c.y + 1.4 && m.mode !== 'air') { g.combat.hurt(17, V((m.pos.x - c.x) / (e || 1), 0, (m.pos.z - c.z) / (e || 1)), { harm: 17, push: 10 }, { mind: {} }); m.skid = 0.4; }
         s.throw = Math.max(s.throw, 1.4);
       }
       return 0;
     }
-    if (d < 15) {
-      s.stomp = 1.35; s.at = onGround(g, n.pos.x + (dx / d) * 5, n.pos.z + (dz / d) * 5);
-      s.ring = new THREE.Mesh(new THREE.RingGeometry(10.6, 11, 60).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff5a2a', transparent: true, opacity: 0.7, depthWrite: false })); s.ring.position.copy(s.at).y += 0.5; g.deeds.group.add(s.ring);
+    if (d < 17) {
+      s.stomp = 1.35; s.at = onGround(g, n.pos.x + (dx / d) * 6.5, n.pos.z + (dz / d) * 6.5);
+      s.ring = new THREE.Mesh(new THREE.RingGeometry(12.0, 12.5, 60).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff5a2a', transparent: true, opacity: 0.7, depthWrite: false })); s.ring.position.copy(s.at).y += 0.5; g.deeds.group.add(s.ring);
       g.audio.play('grunt', 1, 0.4); return 0;
     }
     if (s.throw < 0 && s.stage === 0 && d > 18) {
       s.throw = 3.2; const k = Math.random() < 0.5 ? 1 : 3;
-      for (let i = 0; i < k; i++) hurl(g, V(n.pos.x + (i - 1) * 2, n.pos.y + 12, n.pos.z), G(g, m.pos, (Math.random() - 0.5) * 4 + m.vel.x + (i ? (i - 1.5) * 11 : 0), (Math.random() - 0.5) * 4 + m.vel.z), { size: k > 1 ? 2.2 : 3.6, harm: k > 1 ? 11 : 17 });
+      for (let i = 0; i < k; i++) hurl(g, V(n.pos.x + (i - 1) * 2, n.pos.y + 15, n.pos.z), G(g, m.pos, (Math.random() - 0.5) * 4 + m.vel.x + (i ? (i - 1.5) * 11 : 0), (Math.random() - 0.5) * 4 + m.vel.z), { size: k > 1 ? 2.2 : 3.6, harm: k > 1 ? 11 : 17 });
       g.audio.play('grunt', 1, 0.45);
     } else if (s.throw < 0) { s.throw = 4.5; s.rush = 2.2; g.audio.play('roar', 1, 0.45); }
     s.rush = Math.max(0, (s.rush ?? 0) - dt);
     // Back over his own dead he does not go; nor into the sea.
-    const v = s.rush > 0 ? 7.5 : 2.6;
-    s.foot = (s.foot ?? 0) + dt * v / 6.4; if (s.foot > 1) { s.foot = 0; g.cam.shake = Math.max(g.cam.shake, clamp(0.9 - d / 60, 0.1, 0.6)); g.audio.play('thud', clamp(1.1 - d / 70, 0.2, 1), 0.35); }
+    const v = s.rush > 0 ? 8 : 3.2;
+    s.foot = (s.foot ?? 0) + dt * v / 8.4; if (s.foot > 1) { s.foot = 0; g.cam.shake = Math.max(g.cam.shake, clamp(0.9 - d / 60, 0.1, 0.6)); g.audio.play('thud', clamp(1.1 - d / 70, 0.2, 1), 0.35); }
     return steer(V(m.pos.x, 0, m.pos.z), v) ? v : 0;
   },
   checkpoint(g, n) {
@@ -498,7 +498,7 @@ const indrajitChapter = {
   close: 'Rāvaṇa had other sons. He could not remember, that evening, what any of them were called.',
   clock: [17.4, 4800],
   start(g) {
-    be(g, 'lakshmana', 'Lakṣmaṇa');
+    be(g, 'lakshmana', 'Lakṣmaṇa'); siege(g, F);
     g.m.place(F(g, 70, 1.2), 0); g.cam.yaw = Math.PI;
     g.brother = g.cast.add('rama', { at: F(g, 70, -1.4), yaw: 0, name: 'Rāma' });
     g.friend = g.cast.add('vibhishana', { at: F(g, 74, 5), yaw: 0, name: 'Vibhīṣaṇa' });
@@ -530,7 +530,7 @@ const indrajitChapter = {
       case 2:
         if (s.enter()) {
           g.goal('Break the guard of the altar', '', K, 'The altar'); g.hud.setStrip(BOW); g.audio.music('havoc'); g.combat.felled = 0;
-          if (!g.priest || !g.cast.list.includes(g.priest)) { g.priest = g.cast.add('guard', { at: G(g, K, 0, 3.6), yaw: Math.PI, scale: 1.3, name: 'Indrajit', hp: 26, peace: true, dye: '#6a1a3a', big: true }); if (g.priest?.char.arm) g.priest.char.arm.visible = false; }
+          if (!g.priest || !g.cast.list.includes(g.priest)) { g.priest = g.cast.add('guard', { at: G(g, K, 0, 3.6), yaw: Math.PI, scale: 1.3, name: 'Indrajit', hp: 26, peace: true, dye: '#6a1a3a', big: true }); g.priest?.char.bare(); }
           s.waves = new Waves(g, GROVE_GUARD, () => { const a = Math.atan2(m.pos.x - K.x, m.pos.z - K.z) + (Math.random() - 0.5) * 1.6; return G(g, K, Math.sin(a) * 9, Math.cos(a) * 9); });
         }
         if (g.priest) { g.priest.yaw = Math.atan2(K.x - g.priest.pos.x, K.z - g.priest.pos.z); }
@@ -587,7 +587,7 @@ const indrajitChapter = {
     g.priest = null; g.combat.boss = null;
     if (n === 1) { g.m.place(F(g, 70, 1.2), 0); return 1; }
     const K = g.nik, p = G(g, K, 0, -24); g.m.place(p, 0); g.friend?.place(G(g, p, 2, -1), 0);
-    if (n >= 3) { g.priest = g.cast.add('guard', { at: G(g, K, 0, -4), yaw: Math.PI, scale: 1.3, name: 'Indrajit', hp: 26, big: true, dye: '#6a1a3a' }); if (g.priest?.char.arm) g.priest.char.arm.visible = false; return 4; }
+    if (n >= 3) { g.priest = g.cast.add('guard', { at: G(g, K, 0, -4), yaw: Math.PI, scale: 1.3, name: 'Indrajit', hp: 26, big: true, dye: '#6a1a3a' }); g.priest?.char.bare(); return 4; }
     return 2;
   },
   end(g) { g.m.locked = false; g.bow.off = false; g.combat.boss = null; },
@@ -610,19 +610,40 @@ function nikumbhila(g) {
 
 /** Serpents about whoever stands there: coils that close, and let go. */
 function coils(g, who) {
-  const mat = new THREE.MeshStandardMaterial({ color: '#2c4a2a', roughness: 0.32, metalness: 0.15, emissive: '#1a3a10', emissiveIntensity: 0.5 }), made = [];
-  for (const at of who) for (let q = 0; q < 2; q++) { const o = new THREE.Group(); g.deeds.group.add(o); made.push({ at, o, q, last: -1 }); }
+  // Scales: a small lozenge pattern, dark along the back.
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64; const x = c.getContext('2d');
+  x.fillStyle = '#4b5233'; x.fillRect(0, 0, 64, 64);
+  for (let j = 0; j < 9; j++) for (let i = -1; i < 9; i++) { const u = i * 8 + (j % 2) * 4, v = j * 8; x.fillStyle = v > 14 && v < 40 ? ((i + j) % 5 < 2 ? '#1b1d12' : '#33371f') : v > 48 ? '#a29668' : '#565c38'; x.beginPath(); x.moveTo(u + 4, v - 0.5); x.lineTo(u + 7.6, v + 4); x.lineTo(u + 4, v + 8.5); x.lineTo(u + 0.4, v + 4); x.fill(); }
+  const map = new THREE.CanvasTexture(c); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.colorSpace = THREE.SRGBColorSpace; map.repeat.set(34, 1);
+  const mat = new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 1.2, roughness: 0.34, metalness: 0.05 }), made = [];
+  for (const at of who) for (let q = 0; q < 3; q++) { const o = new THREE.Group(); g.deeds.group.add(o); made.push({ at, o, q, last: -1 }); }
+  // How far from his middle the body's skin is, u of the way up.
+  const girth = (h) => 0.17 + 0.075 * smoothstep(0.7, 1.02, h) - 0.02 * smoothstep(1.12, 1.4, h) + 0.05 * smoothstep(0.5, 0.05, h);
+  const drop = (o) => o.traverse((m) => { m.geometry?.dispose(); });
   const build = (c, k) => {
     if (Math.abs(k - c.last) < 0.03 && k < 1) return;
-    c.last = k; for (const x of c.o.children) x.geometry.dispose(); c.o.clear();
+    if (k === c.last) return;
+    c.last = k; drop(c.o); c.o.clear();
     if (k < 0.02) return;
-    const P = [], n = 90, turns = 5.5 * k;
-    for (let i = 0; i <= n; i++) { const u = i / n, a = u * turns * 6.28 + c.q * 3.1, r = 0.30 + 0.05 * Math.sin(u * 21) + (1 - k) * 0.35 - 0.06 * u; P.push(V(Math.cos(a) * r, 0.12 + u * 1.25 * k + c.q * 0.08, Math.sin(a) * r)); }
-    const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P), 150, 0.042, 7), mat); m.castShadow = true;
-    const e = P[n], d = e.clone().sub(P[n - 3]).normalize(), h = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 9).scale(0.8, 0.5, 1.5), mat); h.position.copy(e).addScaledVector(d, 0.08); h.lookAt(h.position.clone().add(d)); h.castShadow = true;
-    c.o.add(m, h);
+    const P = [], n = 110, turns = [3.2, 2.6, 3.6][c.q] * k, up = c.q === 1 ? -1 : 1, lo = [0.08, 0.5, 0.75][c.q], hi = [0.95, 1.38, 1.46][c.q];
+    for (let i = 0; i <= n; i++) {
+      const u = i / n, a = up * u * turns * 6.28 + c.q * 2.3, h = lo + (hi - lo) * u * (0.25 + 0.75 * k) + 0.075 * Math.sin(a * 1.0 + c.q * 2) + 0.03 * Math.sin(u * 17 + c.q), loose = 1 - k;
+      const r = girth(h) + 0.035 + (i % 2 ? 0 : 0.002) + loose * 0.3, tip = u > 0.93 ? (u - 0.93) * 2.2 : 0;
+      P.push(V(Math.cos(a) * (r + tip) * 1.14, h + tip * 0.6, Math.sin(a) * (r + tip) * 0.92));
+    }
+    const curve = new THREE.CatmullRomCurve3(P), geo = new THREE.TubeGeometry(curve, 190, 0.036, 9), pos = geo.attributes.position, mid = V(0, 0, 0), e = V(0, 0, 0);
+    // Thin at the tail, thick in the middle, narrow at the neck.
+    for (let i = 0; i <= 190; i++) { const u = i / 190; curve.getPointAt(u, mid); const w = 0.25 + 0.95 * smoothstep(0, 0.3, u) - 0.35 * smoothstep(0.86, 0.98, u); for (let j = 0; j <= 9; j++) { const q = i * 10 + j; e.fromBufferAttribute(pos, q).sub(mid).multiplyScalar(w).add(mid); pos.setXYZ(q, e.x, e.y, e.z); } }
+    const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true;
+    const t = curve.getPointAt(1), d = curve.getTangentAt(1), hd = new THREE.Group();
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.05, 14, 10).scale(0.85, 0.52, 1.5), mat); skull.castShadow = true;
+    const eye = new THREE.MeshStandardMaterial({ color: '#ffb020', emissive: '#c05a00', emissiveIntensity: 0.8, roughness: 0.2 });
+    for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), eye); b.position.set(s * 0.034, 0.013, 0.036); hd.add(b); }
+    hd.add(skull); hd.position.copy(t).addScaledVector(d, 0.05); hd.lookAt(hd.position.clone().add(d)); 
+    c.o.add(m, hd);
   };
-  return { wrap(k, slip) { for (const c of made) { c.o.position.copy(c.at()); if (slip) c.o.position.y -= (1 - k) * 0.6; build(c, k); } }, off() { for (const c of made) { for (const x of c.o.children) x.geometry.dispose(); g.deeds.group.remove(c.o); } mat.dispose(); } };
+
+  return { wrap(k, slip) { for (const c of made) { c.o.position.copy(c.at()); if (slip) c.o.position.y -= (1 - k) * 0.6; build(c, k); } }, off() { for (const c of made) { drop(c.o); g.deeds.group.remove(c.o); } map.dispose(); mat.dispose(); } };
 }
 
 // ------------------------------------------------------------ the last day
@@ -702,7 +723,7 @@ const lastChapter = {
   close: 'Vibhīṣaṇa was king of Laṅkā; and in the morning they would all go home.',
   clock: [11, 4800],
   start(g) {
-    be(g, 'rama', 'Rāma'); g.combat.max = g.combat.health = 80;
+    be(g, 'rama', 'Rāma'); siege(g, F); g.combat.max = g.combat.health = 80;
     g.mid = F(g, 46, 0); g.m.place(F(g, 66, 0), 0); g.cam.yaw = Math.PI;
     g.brother = g.cast.add('lakshmana', { at: F(g, 69, 3), yaw: 0, name: 'Lakṣmaṇa' });
     g.friend = g.cast.add('vibhishana', { at: F(g, 70, -3), yaw: 0, name: 'Vibhīṣaṇa' });
@@ -759,7 +780,7 @@ const lastChapter = {
         if (s.enter()) {
           g.goal('Rāma and Rāvaṇa', '<kbd>A</kbd> <kbd>D</kbd> steer out of the way of his arrows. Shoot when you bear on him.'); g.hud.setStrip(BOW);
           if (!g.mine) { g.mine = new Car(g); g.driver = g.cast.add('citizen', { at: m.pos, name: 'Mātali', dye: '#e8c87a', peace: true }); }
-          g.pa = (g.ra ?? 0) + Math.PI; s.lane = s.lv = 0; n.peace = false; n.hp = n.full = 14; n.pilot = () => 0; g.combat.boss = n; s.heads = g.heads ?? 0; m.setMode('ground'); m.locked = true;
+          g.pa = (g.ra ?? 0) + Math.PI; s.lane = s.lv = 0; n.peace = false; n.hp = n.full = 16; n.pilot = () => 0; g.combat.boss = n; s.heads = g.heads ?? 0; m.setMode('ground'); m.locked = true;
           g.audio.play('conch', 1, 1); g.combat.health = g.combat.max;
         }
         const C = g.mine; drive(0.27 + 0.05 * s.heads); shoot(2.0 - 0.3 * s.heads, 3 + s.heads, 6);
@@ -768,7 +789,7 @@ const lastChapter = {
         g.pa += dt * (0.27 + clamp(angleDelta(g.pa, g.ra + Math.PI) * 0.4, -0.12, 0.2));
         const p = this.ring(g, g.pa, s.lane), q = this.ring(g, g.pa + 0.05, s.lane + s.lv * 0.1), was = C.pos.clone();
         C.drive(p, Math.atan2(q.x - p.x, q.z - p.z), dt);
-        m.pos.copy(C.at(0.25, FLOOR, -0.25)); m.vel.copy(C.pos).sub(was).multiplyScalar(1 / Math.max(dt, 1e-3)).setY(0); m.mode = 'ground'; m.locked = true;
+        m.pos.copy(C.at(0.25, FLOOR, -0.25)); m.vel.copy(C.pos).sub(was).multiplyScalar(1 / Math.max(dt, 1e-3)).setY(0); m.mode = 'ground'; m.locked = true; g.bow.aboard = true;
         if (!g.bow.k || g.bow.k < 0.1) m.heading = Math.atan2(n.pos.x - m.pos.x, n.pos.z - m.pos.z);
         stow(g.driver, C.at(-0.42, FLOOR, 0.35), C.yaw);
         g.target = n.pos; g.targetLabel = 'Rāvaṇa';
@@ -780,14 +801,14 @@ const lastChapter = {
           for (let i = 0; i < 50; i++) { const a = Math.random() * 6.28; g.fx.spawn('ember', h.x, h.y, h.z, Math.cos(a) * 3, Math.random() * 4, Math.sin(a) * 3, 1, 0.12); }
           g.audio.play('roar', 1, 0.7); n.char.act.flash = 'roar';
           if (s.heads >= 3) { n.peace = true; g.combat.boss = null; g.checkpoint = 4; s.go(4); break; }
-          n.hp = n.full = 12; g.combat.health = Math.min(g.combat.max, g.combat.health + 30);
+          n.hp = n.full = 15; g.combat.health = Math.min(g.combat.max, g.combat.health + 30);
           g.say(s.heads === 1 ? 'The head rolled in the dust, crown and all. And another stood in its place, laughing.' : 'Again it fell; and again. There was no end to them.', '', 5);
         }
         break;
       }
       case 4:
         if (s.enter()) {
-          g.target = null; g.goal('', ''); m.locked = true; g.bow.off = true; n.drawn = 0;
+          g.target = null; g.goal('', ''); m.locked = true; g.bow.off = true; n.drawn = 0; g.bow.aboard = false;
           const a = F(g, 62, 0), b = F(g, 34, 0); g.mine?.put(a, 0.0); g.car.put(b, Math.PI);
           this.board(g, b, Math.PI); m.pos.copy(g.mine ? g.mine.at(0.25, FLOOR, -0.25) : a); m.heading = 0;
           if (g.mine) stow(g.driver, g.mine.at(-0.42, FLOOR, 0.35), 0);
@@ -836,7 +857,7 @@ const lastChapter = {
           s.set = true; m.locked = false; be(g, 'rama', 'Rāma'); g.bow.off = true; for (const x of [...g.cast.list]) g.cast.remove(x);
           const o = (g.pyreAt = F(g, 62, 0)); g.clock = 17.2; m.place(G(g, o, 0, -4.6), 0); g.cam.yaw = Math.PI;
           g.sita = g.cast.add('sita', { at: G(g, o, 0.2, -1.9), yaw: Math.PI, name: 'Sītā' });
-          g.brother = g.cast.add('lakshmana', { at: G(g, o, 2.9, -3.4), yaw: -1.6, name: 'Lakṣmaṇa' }); g.friend = g.cast.add('vibhishana', { at: G(g, o, -3.3, -3.6), yaw: 1.3, name: 'Vibhīṣaṇa' });
+          g.brother = g.cast.add('lakshmana', { at: G(g, o, 3.6, -5.6), yaw: -0.9, name: 'Lakṣmaṇa' }); g.friend = g.cast.add('vibhishana', { at: G(g, o, -3.9, -5.9), yaw: 0.8, name: 'Vibhīṣaṇa' });
           for (let i = 0; i < 8; i++) { const a = -0.9 + i * 0.26 + (i > 3 ? 0.2 : 0); g.cast.add('vanara', { at: G(g, o, Math.sin(a) * 9, Math.cos(a) * 9), yaw: a + Math.PI, scale: 1.1, dye: ['#caa06a', '#8a5a3a', '#e0c080', '#5a4030'][i % 4] }); }
         }
         if (s.t > 1.8 && !s.talked) { s.talked = true; g.hud.fadeTo(false); g.talk(fireTalk, { 'Sītā': g.sita, 'Lakṣmaṇa': g.brother, 'Vibhīṣaṇa': g.friend }, () => s.go(8)); }
@@ -849,8 +870,8 @@ const lastChapter = {
           const light = () => { if (fires.length) return; for (let i = 0; i < 7; i++) { const a = i * 0.9; fires.push(g.deeds.burn(o.clone().add(V(Math.cos(a) * (i ? 1.1 : 0), 0.2, Math.sin(a) * (i ? 1.1 : 0))), 1.5)); } g.audio.play('roar', 0.3, 0.4); };
           g.film.play([
             { t: 3.2, start: () => { light(); w.yaw = 0; w.char.hands = null; w.char.act.gesture('namaste', 4); }, each: (_, k) => { for (const f of fires) if (f) f.size = 1.5 * ease(k); }, cam: (k) => ({ pos: w.pos.clone().add(V(1.5, 1.6, 1.9 - 0.3 * k)), look: head(w), fov: 40, blur: 0.5 }) },
-            { t: 3.6, start: () => { w.clip = null; w.walkTo(o.clone(), 0.9); }, cam: (k) => ({ pos: o.clone().add(V(-4.4, 1.5, -4.6)), look: o.clone().add(V(0, 1.3, -0.5)), fov: 46 }) },
-            { t: 3.4, start: () => { w.behave = 'idle'; w.pos.set(o.x, w.pos.y, o.z); w.yaw = Math.PI; }, each: (_, k, dt) => { if (Math.random() < dt * 60) g.fx.spawn('spark', o.x + (Math.random() - 0.5) * 2.4, o.y + Math.random() * 3, o.z + (Math.random() - 0.5) * 2.4, 0, 2, 0, 1.4, 0.14); }, cam: (k) => ({ pos: m.pos.clone().add(V(0.9, 1.6, -1.1)), look: m.pos.clone().add(V(0, 1.6, 0.2)), fov: 38, blur: 0.6 }) },
+            { t: 3.6, start: () => { w.clip = null; s.w0 = w.pos.clone(); }, each: (_, k) => { const p = s.w0.clone().lerp(o, k), d = Math.hypot(p.x - o.x, p.z - o.z); p.y = mix(s.w0.y, o.y + 0.5, smoothstep(1.5, 0.7, d)); stow(w, p, Math.atan2(o.x - s.w0.x, o.z - s.w0.z), 'walk'); }, cam: (k) => ({ pos: o.clone().add(V(-4.4, 1.5, -4.6)), look: o.clone().add(V(0, 1.3, -0.5)), fov: 46 }) },
+            { t: 3.4, start: () => { stow(w, V(o.x, o.y + 0.5, o.z), Math.PI); }, each: (_, k, dt) => { if (Math.random() < dt * 60) g.fx.spawn('spark', o.x + (Math.random() - 0.5) * 2.4, o.y + Math.random() * 3, o.z + (Math.random() - 0.5) * 2.4, 0, 2, 0, 1.4, 0.14); }, cam: (k) => ({ pos: m.pos.clone().add(V(0.9, 1.6, -1.1)), look: m.pos.clone().add(V(0, 1.6, 0.2)), fov: 38, blur: 0.6 }) },
             { t: 4.6, start: () => { g.flash = 0.5; g.audio.play('bell', 0.9, 0.7); }, each: (_, k, dt) => { for (const f of fires) if (f) f.size = 1.5 * (1 - ease(clamp(k * 1.4, 0, 1))); if (k > 0.3 && !s.walk) { s.walk = true; w.walkTo(G(g, m.pos, 0.1, 1.6), 1.1); } if (Math.random() < dt * 50) g.fx.spawn('petal', o.x + (Math.random() - 0.5) * 9, o.y + 6, o.z + (Math.random() - 0.5) * 9, 0, -1.4, 0, 5, 0.2); }, cam: (k) => ({ pos: m.pos.clone().add(V(2.4, 1.7, -2.6)), look: w.pos.clone().add(V(0, 1.4, 0)), fov: 44 }) },
           ], () => { for (const f of fires) if (f) f.size = 0; w.behave = 'idle'; w.yaw = Math.PI; s.done = s.t; }, { who: [w] });
         }
@@ -861,11 +882,12 @@ const lastChapter = {
   },
   checkpoint(g, n) {
     g.m.locked = false; g.hud.gauge(null); g.bow.off = false; g.deeds.tasks.length = 0; g.cam.cinematic = null;
+    g.bow.aboard = false;
     if (n === 1 && g.king) { g.king.hp = 24; g.m.place(F(g, 66, 0), 0); return 1; }
     if (n === 2 || n === 3) { if (g.king) { g.king.hp = 14; g.king.peace = false; } g.combat.max = 80; return 3; }
     return false;
   },
-  end(g) { g.m.locked = false; g.hud.gauge(null); g.bow.off = false; g.combat.boss = null; g.cam.cinematic = null; g.hud.fadeTo(false); g.heads = 0; g.mine = null; g.ra = undefined; },
+  end(g) { g.m.locked = false; g.hud.gauge(null); g.bow.off = false; g.combat.boss = null; g.cam.cinematic = null; g.hud.fadeTo(false); g.heads = 0; g.mine = null; g.ra = undefined; g.bow.aboard = false; },
 };
 
 // ------------------------------------------------------------ Lava and Kuśa
@@ -1002,7 +1024,7 @@ const twinsChapter = {
         if (s.enter()) {
           const a = g.ape; m.locked = true; if (!a) { s.done = true; break; }
           const f = V(Math.sin(a.yaw), 0, Math.cos(a.yaw)), r = V(f.z, 0, -f.x), w = a.pos.clone().addScaledVector(f, 0.42), vine = new THREE.Group(); g.deeds.group.add(vine); m.place(a.pos.clone().addScaledVector(f, 0.95).setY(m.pos.y), a.yaw + Math.PI);
-          a.knees = 1;
+          a.knees = 1; a.char.stowed = true;
           for (let i = 0; i < 4; i++) { const q = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.012, 7, 26).scale(1.5, 1, 1).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#5a7a2e', roughness: 0.8 })); q.position.y = i * 0.022; q.castShadow = true; q.rotation.y = a.yaw; vine.add(q); }
           g.film.play([
             { t: 4.6, each: (_, k) => { const y = a.pos.y + 0.80; w.y = y; a.char.hands = { L: w.clone().addScaledVector(r, 0.07), R: w.clone().addScaledVector(r, -0.07), w: ease(clamp(k * 4, 0, 1)), up: 0.9, curl: 0.3 }; vine.position.copy(w).addScaledVector(f, -0.12); vine.children.forEach((q, i) => { q.visible = k > 0.3 + i * 0.15; }); const u = k * 14; g.hero.char.hands = { L: w.clone().add(V(Math.cos(u) * 0.12, 0.05 + Math.sin(u) * 0.05, Math.sin(u) * 0.12)), R: w.clone().add(V(-Math.cos(u) * 0.12, 0.04, -Math.sin(u) * 0.12)), w: 1, up: 0.2, curl: 0.8 }; }, cam: (k) => ({ pos: w.clone().addScaledVector(r, 2.0).addScaledVector(f, 0.35).add(V(0, 0.55, 0)), look: w.clone().add(V(0, 0.22, 0)), fov: 42, blur: 0.4 }) },
@@ -1015,10 +1037,10 @@ const twinsChapter = {
           m.place(G(g, P, 6, 12), 0); g.cam.yaw = Math.PI; twin?.place(G(g, P, 4.2, 12), 0);
           if (g.poet) { g.poet.veiled = false; g.poet.place(G(g, P, 8, 11.4), -0.2); }
           g.king = g.cast.add('rama', { at: G(g, P, 5, 27), yaw: Math.PI, name: 'Rāma', dye: null }); g.king?.walkTo(G(g, P, 5.2, 15.4), 2);
-          if (g.ape) { g.ape.char.hands = null; g.ape.knees = 0; g.ape.place(G(g, P, 1.4, 14), 1.4); } if (g.vine) g.deeds.group.remove(g.vine);
+          if (g.ape) { g.ape.char.hands = null; g.ape.knees = 0; g.ape.char.stowed = false; g.ape.place(G(g, P, 1.4, 14), 1.4); } if (g.vine) g.deeds.group.remove(g.vine);
           g.goal('The king has come himself', '');
         }
-        if (!s.talked && s.t > 5) { s.talked = true; g.talk(father, { 'Rāma': g.king, 'Vālmīki': g.poet, 'Kuśa': twin, 'Hanumān': g.ape }, () => { g.checkpoint = 9; s.go(9); }); }
+        if (!s.talked && s.t > 5) { s.talked = true; g.talk(father, { 'Rāma': g.king, 'Vālmīki': g.poet, 'Kuśa': twin }, () => { g.checkpoint = 9; s.go(9); }); }
         break;
       case 9:
         if (s.enter()) { g.hud.fadeTo(true); m.locked = true; }
