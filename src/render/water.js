@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { U } from './look.js';
 import { WATER } from './post.js';
-import { NOISE_GLSL } from './sky.js';
+import { DROPS_GLSL, NOISE_GLSL } from './sky.js';
 import { clamp, smoothstep } from '../core/math.js';
 import { heightAt } from '../world/terrain.js';
 import { WORLD } from '../world/layout.js';
@@ -163,12 +163,13 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
     fragmentShader: /* glsl */ `
       uniform float uTime, uNight, uFogDensity, uFire, uHole;
       uniform vec3 uSunDir, uMoonDir, uSkyTop, uSkyHorizon, uSkyGlow, uSunColor, uFogColor, uWhirl;
-      uniform vec4 uWake, uWakeDir;
+      uniform vec4 uWake, uWakeDir, uRain;
       uniform sampler2D tRipple, uBehind;
       uniform mat4 uProj; uniform float uMirror;
       varying vec3 vW; varying vec3 vN; varying float vCrest; varying float vDepth; varying float vAmp; varying vec2 vP;
       ${NOISE_GLSL}
       ${WAVES}
+      ${DROPS_GLSL}
       float far(vec2 uv){ ivec2 s = textureSize(uBehind, 0); return texelFetch(uBehind, clamp(ivec2(uv * vec2(s)), ivec2(0), s - 1), 0).a; }
       // The same between its pixels (it is half the size of the screen), but
       // never across an edge.
@@ -230,7 +231,9 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         #ifdef STILL
           const float S = .13, K = .15;
         #else
-          const float S = .052, K = .85;
+          const float S = .052;
+          // Inland it is a lake: calmer, and green with what lives in it.
+          float inland = smoothstep(-3420., -3620., vW.z), K = mix(.85, .30, inland);
         #endif
         vec3 r1 = texture2D(tRipple, vW.xz * S + uTime * vec2(.013, .021)).xyz;
         vec3 r2 = texture2D(tRipple, vW.zx * S * 2.7 + uTime * vec2(-.031, .024)).xyz;
@@ -238,6 +241,13 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         // A third, broad and turned, so that no tile is ever seen to repeat.
         vec2 broad = texture2D(tRipple, mat2(.8, .6, -.6, .8) * vW.xz * S * .21 + uTime * vec2(.006, -.004)).xy - .5;
         vec2 slope = ((r1.xy - .5) + (r2.yx - .5) * .7 + broad * .8) * K * calm;
+
+        // Rain beats the small waves flat and pits the face of the water.
+        if (uRain.y > .01) {
+          slope *= 1. - .35 * uRain.y;
+          if (dist < 34.) slope += dropRings(vW.xz * .8, uTime, uRain.y) * .42 * smoothstep(34., 8., dist);
+          slope += (vnoise(vW.xz * 5. + uTime * 7.) - .5) * .10 * uRain.y * smoothstep(10., 40., dist);
+        }
 
         // Rings spreading from whoever is in the water, and the wake behind.
         float froth = 0.;
@@ -275,13 +285,13 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         vec3 N = normalize(Nw + vec3(-slope.x, 0., -slope.y));
 
         vec3 L = normalize(mix(uSunDir, uMoonDir, uNight));
-        vec3 light = mix(vec3(1.), vec3(.10, .13, .22), uNight);
+        vec3 light = mix(vec3(1.), vec3(.10, .13, .22), uNight) * (1. - .62 * uRain.w);
         #ifdef STILL
           vec3 deep = vec3(.014, .040, .030) * light, shallow = vec3(.050, .105, .070) * light;
           const vec3 TAKE = vec3(.62, .30, .42);
         #else
-          vec3 deep = vec3(.004, .028, .045) * light, shallow = vec3(.018, .150, .160) * light;
-          const vec3 TAKE = vec3(.36, .075, .060);
+          vec3 deep = mix(vec3(.004, .028, .045), vec3(.012, .036, .030), inland) * light, shallow = mix(vec3(.018, .150, .160), vec3(.045, .092, .062), inland) * light;
+          vec3 TAKE = mix(vec3(.36, .075, .060), vec3(.46, .20, .30), inland);
         #endif
 
         if (!gl_FrontFacing) {
@@ -324,7 +334,13 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
         float c1 = texture2D(tRipple, bed3.xz * .11 + uTime * vec2(.017, .023)).z, c2 = texture2D(tRipple, bed3.zx * .13 - uTime * vec2(.021, .015)).z;
         float thread = pow(1. - abs(c1 - c2) * 2.6, 8.);
         seen *= 1. + (thread * 1.5 - .35) * smoothstep(.15, .9, depth) * exp(-depth * .22) * (1. - uNight) * smoothstep(60., 20., dist);
-        vec3 left = exp(-min(gap * 1.15, 60.) * TAKE);
+        // Light goes down into water steeper than it came: where the bed falls away
+        // the straight line of sight misses it, the bent one does not.
+        float path = gap;
+        #ifndef STILL
+          path = min(gap, (max(vDepth, 0.) + .15) / sqrt(1. - (1. - V.y * V.y) * .565) * 1.1);
+        #endif
+        vec3 left = exp(-min(path * 1.15, 60.) * TAKE);
         #ifdef STILL
           float column = depth;
         #else
@@ -414,6 +430,13 @@ export function makeWater({ level = 0, size = 3600, seg = 220, amp = 1, heightTe
   mesh.layers.set(WATER);
   mesh.userData.follow = !still && (size / seg) * (hole ? 1 : NEAR * 2);
   return mesh;
+}
+
+/** How far up the sand the sea runs just now: the height it reaches. (paint.js has the same sum.) */
+export function swash(x, z, t) {
+  if (z < -3450) return -9;
+  const a = Math.sin(x * 0.021 + z * 0.013) * 2.6 + Math.sin(z * 0.047 - x * 0.031) * 1.4, s = 0.5 + 0.5 * Math.sin(t * 0.72 + a);
+  return -0.05 + 0.44 * Math.sqrt(U.uGale.value) * s * s * (0.75 + 0.25 * Math.sin(t * 0.19 + a * 2.3));
 }
 
 /** How high the sea stands at (x, z), matching the shader. */

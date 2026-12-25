@@ -323,7 +323,7 @@ export class Hud {
         <button data-a="title">Title screen</button>
       </div>
       <div class="go"><button data-a="prev">◂ Previous chapter</button><button data-a="roam">Open world</button><button data-a="next">Next chapter ▸</button></div>
-      <div class="hours">Wait until <button data-a="hour" data-h="dawn">dawn</button><button data-a="hour" data-h="noon">noon</button><button data-a="hour" data-h="dusk">dusk</button><button data-a="hour" data-h="night">night</button></div>
+      <div class="hours">Wait until <button data-a="hour" data-h="dawn">dawn</button><button data-a="hour" data-h="noon">noon</button><button data-a="hour" data-h="dusk">dusk</button><button data-a="hour" data-h="night">night</button> <button data-a="sky">Weather: changing</button></div>
       <ol class="list"></ol>
       <h4>Controls</h4>
       <table>
@@ -390,6 +390,7 @@ export class Hud {
       this.pause.querySelector('[data-a=music]').textContent = `Music: ${state.music ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=blood]').textContent = `Blood: ${state.blood ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=sweep]').textContent = `Motion blur: ${state.sweep ? 'on' : 'off'}`;
+      if (state.sky) this.pause.querySelector('[data-a=sky]').textContent = `Weather: ${state.sky}`;
       this.pause.querySelector('[data-a=quality]').textContent = `Quality: ${state.quality}`;
       if (state.sens != null) this.pause.querySelector('[data-a=sens]').textContent = `Look speed: ${state.sens}×`;
       if (state.invertY != null) this.pause.querySelector('[data-a=invert]').textContent = `Look: ${state.invertY ? 'inverted' : 'normal'}`;

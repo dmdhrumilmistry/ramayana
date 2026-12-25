@@ -46,7 +46,7 @@ export function buildRealms(k) {
   const at = {};
   k.region = 'far';
   const ground = (x, z) => heightAt(x, z);
-  const lamp = (x, y, z, s = 0.26) => { k.push(x, y, z); k.part('lamppost', 0, 0, 0, 1, 1, 1, { detail: true }); k.lamp(0, 3.3, 0, s); k.solidCyl(0, 0, 0, 0.14, 3.2); k.pop(); };
+  const lamp = (x, y, z, s = 0.26) => { k.push(x, y, z); k.part('lamppost', 0, 0, 0, 1, 1, 1, { detail: true }); k.lamp(0, 3.3, 0, s, true); k.solidCyl(0, 0, 0, 0.14, 3.2); k.pop(); };
 
   // ---- Lake Pampā: three leaf huts and a fire on its western bank ----
   const shore = Math.PI * 0.86, sx = PAMPA.x + Math.cos(shore) * 176, sz = PAMPA.z + Math.sin(shore) * 176;
@@ -193,7 +193,7 @@ export function buildRealms(k) {
     at.caveRock = caveRock(k);
     k.pop();
     k.push(C.x, y, C.z - 9);
-    for (let i = 0; i < 7; i++) { const a = 0.5 + i * 0.9, r = 11.2; k.part('lamppost', Math.cos(a) * r, 0, Math.sin(a) * r * 0.86, 0.72, 0.72, 0.72); k.lamp(Math.cos(a) * r, 2.4, Math.sin(a) * r * 0.86, 0.22); }
+    for (let i = 0; i < 7; i++) { const a = 0.5 + i * 0.9, r = 11.2; k.part('lamppost', Math.cos(a) * r, 0, Math.sin(a) * r * 0.86, 0.72, 0.72, 0.72); k.lamp(Math.cos(a) * r, 2.4, Math.sin(a) * r * 0.86, 0.22, true); }
     for (const [x, z, s] of [[-7, -5, 1.4], [6.5, -6, 1.7], [8, 3.4, 1.2], [-8.4, 3, 1.1]]) k.stand('jar', x, 0, z, s);
     at.halls.push({ dark: true, at: k.world(0, 6, 9), half: V(20, 9, 23), glows: [...[0, 1, 2, 3, 4, 5, 6].map((i) => { const a = 0.5 + i * 0.9, p = k.world(Math.cos(a) * 11.2, 2.4, Math.sin(a) * 9.6); return { x: p.x, y: p.y, z: p.z, power: 15, ph: i * 4.1 }; }), (() => { const p = k.world(0, 5.2, 0); return { x: p.x, y: p.y, z: p.z, power: 34, ph: 2 }; })()] });
     k.pop();

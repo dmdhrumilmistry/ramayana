@@ -364,9 +364,10 @@ export class Kit {
     return r;
   }
 
-  lamp(x, y, z, size = 0.5) {
+  /** held: it burns in something that is already there. */
+  lamp(x, y, z, size = 0.5, held = false) {
     const p = this.world(x, y, z);
-    const l = { x: p.x, y: p.y, z: p.z, s: size };
+    const l = { x: p.x, y: p.y, z: p.z, s: size, held };
     this.lamps.push(l);
     return l;
   }

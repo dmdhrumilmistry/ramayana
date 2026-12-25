@@ -189,7 +189,7 @@ export function mansion(k, lot) {
   // Lamps by the door.
   for (const s of [-1, 1]) {
     k.part('lamppost', s * w * 0.25, 2, d / 2 + 0.9, 0.62, 0.62, 0.62, { detail: true });
-    k.lamp(s * w * 0.25, 4.05, d / 2 + 0.9, 0.24);
+    k.lamp(s * w * 0.25, 4.05, d / 2 + 0.9, 0.24, true);
   }
   const roof = k.roof(0, top, 0, sw, sd, lot.name || 'mansion');
   roof.peak = k.world(0, peak, 0).y;
@@ -217,7 +217,12 @@ export function torana(k, x, y, z, yaw, span) {
   }
   k.box('gems', PAL.none, 0, ph + 0.5, 0, span + 3, 1, 1.2, { topTile: 'gold', bay: 4.6, under: true });
   k.box('lotus', PAL.none, 0, ph + 2.3, 0, span + 1, 0.8, 0.8, { topTile: 'gold', bay: 3.4, under: true });
-  for (const s of [-0.36, -0.12, 0.12, 0.36]) k.part('gem', s * span, ph + 1.45, 0.05, 0.7, 0.7, 0.7, { tint: PAL.ruby });
+  // Small dies carry the upper beam, each with a ruby let into its faces; between them stand the lamps.
+  for (let i = 0; i < 6; i++) {
+    const e = span * (-0.357 + i * 0.1428);
+    k.box('gems', PAL.none, e, ph + 1.45, 0, 0.46, 0.94, 0.5, { topTile: 'gold', bay: 1.4 });
+    for (const s of [-1, 1]) k.part('gem', e, ph + 1.45, s * 0.24, 0.26, 0.26, 0.26, { tint: PAL.ruby });
+  }
   k.part('arch', 0, ph - span * 0.27, 0, span * 0.93, span * 0.5, 9);
   finials(k, -span / 2, span / 2, ph + 2.7, 0, 5, 1);
   k.anchor(0, ph + 3, 0, 'arch');

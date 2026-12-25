@@ -17,6 +17,22 @@ float fbm2(vec2 p){ float s = 0., a = .5; for(int i=0;i<5;i++){ s += a*vnoise(p)
 float fbm3(vec3 p){ float s = 0., a = .5; for(int i=0;i<4;i++){ s += a*vnoise3(p); p = p*2.01 + 11.7; a *= .5; } return s; }
 `;
 
+/** Rings where drops strike standing water: the slope of them. */
+export const DROPS_GLSL = /* glsl */ `
+vec2 dropRings(vec2 p, float t, float hard){
+  vec2 s = vec2(0.);
+  for (int k = 0; k < 2; k++) {
+    vec2 q = p * (k == 0 ? 3.1 : 4.7) + float(k) * 7.3, i = floor(q);
+    float h = hash12(i + float(k) * 31.), a = t * (1.1 + h * .5) + h * 9., n = floor(a); a -= n;
+    if (hash12(i + n * 1.31) > hard) continue;
+    vec2 d = q - i - .5 - (vec2(hash12(i + n * 1.7), hash12(i.yx + n * 3.1 + 9.)) - .5) * .36;
+    float r = length(d), o = r - a * .32;
+    s += d / max(r, .01) * sin(o * 60.) * smoothstep(.09, .0, abs(o)) * (1. - a);
+  }
+  return s;
+}
+`;
+
 /**
  * The world below the sky, as polished gold sees it: sunlit ground underfoot
  * and an uneven skyline of roofs and trees. Only for the reflection map; a
@@ -69,9 +85,9 @@ export function makeSky() {
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uSunDir, uMoonDir, uSkyTop, uSkyHorizon, uSkyGlow, uSunColor;
-      uniform float uNight, uStars, uTime, uFire;
+      uniform float uNight, uStars, uTime, uFire, uBow;
       uniform sampler2D uCloudSky, uCloudSheet;
-      uniform vec4 uCloudWind;
+      uniform vec4 uCloudWind, uRain;
       varying vec3 vDir;
       ${NOISE_GLSL}
       void main(){
@@ -141,12 +157,34 @@ export function makeSky() {
             float grow = (1. - a) / max(.02, 1. - k.a);
             k.rg *= clamp(grow, 0., 1.8) * (1. + fine * .35 * near); k.a = a;
           }
+          // When it closes over altogether there are no more heaps to see but one
+          // low ceiling, lighter where it is thin, with rags of darker cloud under it.
+          float shut = smoothstep(.55, 1., uRain.w);
+          if (shut > 0.) {
+            vec2 at = d.xz / (d.y + .10) + uCloudWind.xy * 22.;
+            float lod = max(0., log2(1.6 / (d.y + .10)) * .6);
+            float big = textureLod(uCloudSheet, at * .035, lod).r * .62 + textureLod(uCloudSheet, at.yx * .083 + .3, lod).g * .38;
+            float rag = textureLod(uCloudSheet, at * vec2(.13, .19) + uCloudWind.xy * 30., lod + 1.5).r * .7 + textureLod(uCloudSheet, at * .41 + .6, lod + 2.).b * .3;
+            float lum = mix(.74, 1.12, smoothstep(.25, .75, big)) * (1. - .24 * smoothstep(.48, .78, rag) * smoothstep(.02, .2, h));
+            vec3 lid = mix(uSkyHorizon, uSkyTop, .25 + .5 * smoothstep(.0, .7, h)) * mix(1., lum, smoothstep(.0, .16, h));
+            // Where the sun stands behind it, it is a little paler.
+            lid *= 1. + .35 * pow(sd, 6.) * (1. - uNight);
+            col = mix(col, lid, shut); k = mix(k, vec4(0., 0., 0., 1.), shut);
+          }
           float kd = mix(sd, md, uNight);
           // Light comes on through a cloud: most when the sun stands behind it.
           float ph = .72 + .30 * kd * kd + .9 * pow(kd, 9.) + 1.8 * pow(kd, 60.) * (1. - uNight);
           vec3 key = mix(uSunColor * mix(vec3(1.), vec3(1.06, 1.02, .98), 1. - uNight), vec3(.20, .23, .34), uNight);
           vec3 amb = mix(uSkyHorizon, uSkyTop, .42) * mix(.80, .9, uNight) + .05 * (1. - uNight);
           col = col * k.a + key * k.r * ph * .74 + amb * k.g * .74;
+        }
+
+        // The bow: forty-two degrees round the point opposite the sun, and a
+        // fainter one outside it with its colours turned about.
+        if (uBow > .01) {
+          float a = degrees(acos(clamp(dot(d, -uSunDir), -1., 1.)));
+          vec3 one = exp(-pow((a - vec3(42.4, 41.5, 40.5)) / vec3(.62, .60, .62), vec3(2.))), two = exp(-pow((a - vec3(50.4, 51.8, 53.2)) / vec3(1.0), vec3(2.)));
+          col += (one * .34 + two * .07 + .035 * smoothstep(42.5, 38., a)) * uBow * smoothstep(-.02, .06, h) * (1. - .35 * h) * vec3(1., .92, 1.05);
         }
 
         // A burning city reddens the low sky.

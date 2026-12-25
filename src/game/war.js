@@ -343,6 +343,7 @@ const kumbhaChapter = {
   title: 'The Sleeper',
   line: 'It took a thousand men to wake him, and he had not had breakfast.',
   close: 'When they told Rāvaṇa he sat for a long time and said nothing. He had not known until then that he could be lonely.',
+  sky: 'cloudy',
   clock: [9, 4800],
   start(g) {
     be(g, 'rama', 'Rāma'); siege(g, F);
@@ -499,6 +500,7 @@ const indrajitChapter = {
   title: 'The Archer Nobody Saw',
   line: 'He had once tied up the king of the gods, and led him home on a rope.',
   close: 'Rāvaṇa had other sons. He could not remember, that evening, what any of them were called.',
+  sky: 'thunder',
   clock: [17.4, 4800],
   start(g) {
     be(g, 'lakshmana', 'Lakṣmaṇa'); siege(g, F);

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { CARD_VERT_HEAD, CARD_VERT, CARD_FRAG_HEAD, CARD_COLOR } from './canopy.js';
 import { U } from './look.js';
-import { NOISE_GLSL } from './sky.js';
+import { DROPS_GLSL, NOISE_GLSL } from './sky.js';
 import { CLOUD, CLOUD_GLSL } from './clouds.js';
 
 export const PATTERN = {
@@ -24,7 +24,7 @@ const VERT_HEAD = /* glsl */ `
 varying vec3 vWPos;
 varying vec3 vWNorm;
 uniform float uTime;
-uniform float uSway;
+uniform float uSway, uGale;
 #ifdef HAS_METAL
 attribute float metal;
 varying float vMetal;
@@ -79,7 +79,8 @@ varying float vMetal;
 #ifdef HAS_ROOM
 varying float vRoom;
 #endif
-uniform vec3 uFogColor, uSkyHorizon, uSkyGlow, uSunDir, uShadowTint, uPlayer, uKeyDir;
+uniform vec4 uRain; uniform float uWhite, uGale; uniform sampler2D uTopMap; uniform vec2 uTopAt;
+uniform vec3 uFogColor, uSkyHorizon, uSkyTop, uSkyGlow, uSunDir, uShadowTint, uPlayer, uKeyDir;
 uniform float uSeeThrough;
 #if defined(STRANDS) || defined(WEAVE)
 uniform vec3 uHairSun;
@@ -95,6 +96,20 @@ float cloudShade(vec3 p){
   vec2 q = p.xz + uKeyDir.xz / max(uKeyDir.y, .12) * (${((CLOUD.lo * 0.7 + CLOUD.hi * 0.3)).toFixed(1)} - p.y);
   return 1. - .62 * smoothstep(.02, .24, cloudBody(q, 0.)) * smoothstep(.10, .30, uKeyDir.y);
 }
+
+/** Is there nothing over this place? */
+float openSky(vec3 p){
+  if (uIndoors > .5 && uIndoors < 1.5 && all(lessThan(abs(p - uHouse[0]), uHouse[1]))) return 0.;
+  vec2 d = abs(p.xz - uTopAt);
+  if (max(d.x, d.y) > 31.) return 1.;
+  // Softly from one metre of the map to the next, or the edge of the dry would be cut in squares.
+  vec2 q = p.xz - .5, i = floor(q), f = smoothstep(.15, .85, q - i); float y = p.y + .7;
+  vec4 t = vec4(texelFetch(uTopMap, ivec2(mod(i, 64.)), 0).r, texelFetch(uTopMap, ivec2(mod(i + vec2(1., 0.), 64.)), 0).r,
+    texelFetch(uTopMap, ivec2(mod(i + vec2(0., 1.), 64.)), 0).r, texelFetch(uTopMap, ivec2(mod(i + 1., 64.)), 0).r);
+  t = 1. - step(y, t);
+  return mix(mix(t.x, t.y, f.x), mix(t.z, t.w, f.x), f.y);
+}
+${DROPS_GLSL}
 
 vec3 triBlend(vec3 n){ vec3 b = pow(abs(n), vec3(4.)); return b / (b.x + b.y + b.z); }
 
@@ -404,8 +419,35 @@ const GROUND_COLOR = /* glsl */ `
       #endif
     }
     // Ground the sea has just left is dark and shines.
-    float wet = smoothstep(1.3, .1, p.y);
-    c *= mix(1., .52, wet); gRough = mix(gRough, .38, wet * step(-.5, p.y));
+    float edge_ = p.y + (vnoise(p.xz * .45) - .5) * .20, wet = smoothstep(.86, .56, edge_) * .8 + .2 * smoothstep(1.6, .5, p.y);
+    c *= mix(1., .50, wet); gRough = mix(gRough, .34, wet * step(-.5, p.y));
+    if (p.y < 1.5 && p.y > -.4 && p.z > -3450.) {
+      float close = smoothstep(70., 15., d);
+      // The line of what the last tide left: weed, twigs, bits of shell.
+      float line = smoothstep(.13, .0, abs(p.y - .92 - (vnoise(p.xz * .13) - .5) * .34)) * w.w * close;
+      if (line > .01) {
+        float weed = smoothstep(.60, .74, vnoise(p.xz * vec2(7., 11.)) * .6 + vnoise(p.zx * vec2(19., 27.)) * .4);
+        c = mix(c, vec3(.055, .045, .028), weed * line * .85);
+      }
+      vec2 sq = floor(p.xz * 4.5); float sh = hash12(sq);
+      if (sh > .93 && close > .1) {
+        vec2 sd = (fract(p.xz * 4.5) - .5 - (vec2(hash12(sq + 3.1), hash12(sq + 7.7)) - .5) * .6) * mat2(cos(sh * 900.), sin(sh * 900.), -sin(sh * 900.), cos(sh * 900.));
+        float shell = smoothstep(.115, .085, length(sd * vec2(1., 1.5 + sh)) * (1.5 - hash12(sq + 5.) * .6));
+        c = mix(c, mix(vec3(.62, .55, .47), vec3(.55, .38, .32), hash12(sq + 11.)) * (.75 + .35 * sin(sd.x * 130.)), shell * w.w * close * smoothstep(1.4, 1., p.y));
+      }
+      // The last of each wave runs up the sand, thin as glass, and slides back.
+      float a = sin(p.x * .021 + p.z * .013) * 2.6 + sin(p.z * .047 - p.x * .031) * 1.4, s = .5 + .5 * sin(uTime * .72 + a);
+      float reach = -.05 + .44 * sqrt(uGale) * s * s * (.75 + .25 * sin(uTime * .19 + a * 2.3)) + (vnoise(p.xz * .8 + uTime * .05) - .5) * .09;
+      float in_ = reach - p.y, film = smoothstep(.0, .03, in_) * smoothstep(-.16, -.02, p.y);
+      if (in_ > -.02) {
+        float lace = vnoise(p.xz * 5.5 + uTime * vec2(.3, -.2)) * .55 + vnoise(p.zx * 13. - uTime * .25) * .45;
+        float foam = smoothstep(.10, .015, in_) * smoothstep(-.02, .01, in_) * smoothstep(.22, .55, lace) * smoothstep(-.16, -.02, p.y) + .55 * film * smoothstep(.52, .72, lace) * smoothstep(.34, .05, in_);
+        gNormal = normalize(mix(gNormal, vec3((lace - .5) * .10, 1., (vnoise(p.xz * 4.) - .5) * .10), film));
+        c = mix(c * mix(1., .86, film), vec3(.74, .76, .75), clamp(foam, 0., .92)); gRough = mix(gRough, .07, film * (1. - foam));
+        vec3 V_ = normalize(cameraPosition - p); float f_ = .02 + .98 * pow(1. - clamp(dot(gNormal, V_), 0., 1.), 5.);
+        vPatternGlow += mix(uSkyHorizon, uSkyTop, .35) * f_ * film * (1. - foam) * .8;
+      }
+    }
     // Sunlight broken up by the waves over it.
     if (p.y < -.05 && p.y > -14.) {
       vec2 u = p.xz * .42;
@@ -536,6 +578,56 @@ const FRAG_LIGHT_END = /* glsl */ `
   float rim = pow(clamp(1. - dot(normalize(vWNorm), V), 0., 1.), 3.);
   reflectedLight.indirectDiffuse += diffuseColor.rgb * matte * uSkyGlow * rim * .35 * (1. - uNight * .6);
   }
+}
+`;
+
+// Rain on whatever stands in it: darker, for water fills the pores; smoother;
+// and where it can stand it stands, with the sky in it.
+const FRAG_WET = /* glsl */ `
+if (uRain.x > .004) {
+  vec3 wn = inverseTransformDirection(normal, viewMatrix), wg = normalize(vWNorm);
+  float flatly = abs(wg.y), open = openSky(vWPos + wg * mix(1.5, .3, smoothstep(.3, .8, flatly)));
+  float upw = smoothstep(.15, .85, flatly), far = length(vWPos - cameraPosition);
+  // Down a wall it runs in streaks, from the top.
+  float run = upw > .98 ? 0. : vnoise(vec2((vWPos.x + vWPos.z) * 2.6, vWPos.y * .22)) * .7 + .3 * vnoise(vec2((vWPos.x - vWPos.z) * 9., vWPos.y * .5));
+  float wet = open * smoothstep(0., 1., uRain.x * 1.5 - (1. - upw) * (1. - run) * 1.1);
+  #ifdef STANDARD
+  float drinks = (1. - metalnessFactor) * smoothstep(.2, .6, roughnessFactor);
+  roughnessFactor = mix(roughnessFactor, .24, wet * .72);
+  #else
+  float drinks = 1.;
+  #endif
+  diffuseColor.rgb *= mix(vec3(1.), vec3(.56, .57, .60), wet * drinks * (1. - vThin * .6));
+  float pool = 0.;
+  vec3 shine = wn;
+  if (flatly > .955 && vThin < .01 && uRain.z > .01 && far < 130.) {
+    float hollow = vnoise(vWPos.xz * .31) * .62 + vnoise(vWPos.xz * 1.17 + 4.) * .28 + vnoise(vWPos.xz * 5.3) * .10;
+    pool = smoothstep(0., .07, hollow - 1.02 + uRain.z * .52) * smoothstep(.955, .985, flatly) * open;
+    vec2 r = uRain.y > .02 && far < 16. ? dropRings(vWPos.xz, uTime, uRain.y) * smoothstep(16., 6., far) : vec2(0.);
+    shine = normalize(mix(wn, vec3(-r.x * .20, 1., -r.y * .20), max(pool, 0.)));
+    normal = normalize((viewMatrix * vec4(shine, 0.)).xyz);
+    diffuseColor.rgb *= mix(1., .62, pool);
+    #ifdef STANDARD
+    roughnessFactor = mix(roughnessFactor, .05, pool);
+    #endif
+  }
+  vec3 Vw = normalize(cameraPosition - vWPos), Rw = reflect(-Vw, shine);
+  float f = .02 + .98 * pow(1. - clamp(dot(shine, Vw), 0., 1.), 5.);
+  vec3 sky = mix(uSkyHorizon, uSkyTop, pow(clamp(Rw.y, 0., 1.), .6)) * smoothstep(-.15, .2, Rw.y);
+  // Past the edge of a pool a wet floor still shines, but broken up by its own grain.
+  float film = wet * upw * (1. - pool) * (vThin > .01 ? .15 : .75);
+  diffuseColor.rgb *= 1. - pool * f;
+  vPatternGlow += sky * (f * pool + min(f, .5) * film);
+}
+// Snow lies on whatever looks up, first in the hollows and on the ledges.
+if (uWhite > .01) {
+  vec3 wg = normalize(vWNorm);
+  float up = vThin > .01 ? .55 + .45 * abs(wg.y) : wg.y, n = vnoise(vWPos.xz * .7) * .5 + vnoise(vWPos.xz * 3.7) * .3 + vnoise(vWPos.xz * 17.) * .2;
+  float lies = smoothstep(.45, .75, up + (n - .5) * .3) * smoothstep(0., .25, uWhite * 1.35 - n) * openSky(vWPos + vec3(0., .3, 0.));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .84, .90), lies * .95);
+  #ifdef STANDARD
+  roughnessFactor = mix(roughnessFactor, .75, lies); metalnessFactor *= 1. - lies;
+  #endif
 }
 `;
 
@@ -714,8 +806,8 @@ export function paint(mat, opts = {}) {
             wo = (modelMatrix * instanceMatrix * vec4(0.,0.,0.,1.)).xyz;
           #endif
           float k = max(transformed.y, 0.) * uSway;
-          transformed.x += sin(uTime * 1.3 + wo.x * .05 + wo.z * .07) * k * .04;
-          transformed.z += cos(uTime * 1.1 + wo.z * .05) * k * .03;
+          transformed.x += (sin(uTime * 1.3 + wo.x * .05 + wo.z * .07) + (uGale - 1.) * (.9 + .5 * sin(uTime * 2.9 + wo.x * .3 + position.x))) * k * .04;
+          transformed.z += (cos(uTime * 1.1 + wo.z * .05) - (uGale - 1.) * (1.2 + .5 * sin(uTime * 2.6 + wo.z * .3 + position.z))) * k * .03;
         }`,
       );
     }
@@ -747,7 +839,7 @@ export function paint(mat, opts = {}) {
       )
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n totalEmissiveRadiance += vPatternGlow;\n diffuseColor.rgb = clamp(diffuseColor.rgb, 0., 1.);',
+        '#include <emissivemap_fragment>\n' + (opts.figure ? '' : FRAG_WET) + ' totalEmissiveRadiance += vPatternGlow;\n diffuseColor.rgb = clamp(diffuseColor.rgb, 0., 1.);',
       )
       .replace('#include <lights_fragment_begin>', NEAR_SHADE)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHT_END + FRAG_INDOORS)
@@ -879,7 +971,6 @@ export function makeMaterials(assets) {
     pebble: paint(new THREE.MeshLambertMaterial({ map: L.color, vertexColors: true }), { surface: 'nature', reach }),
     cover: paint(new THREE.MeshLambertMaterial({ map: L.color, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }), { surface: 'nature', sway: 3, reach, through: true }),
     beast: painted({ vertexColors: true, roughness: 0.42, envMapIntensity: 2 }, { surface: 'beast', metalAttr: true }),
-    lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.9), toneMapped: false }),
   };
   mats.cover.userData.reach = reach;
   // The far trees' cards need their portraits taken first (canopy.js).

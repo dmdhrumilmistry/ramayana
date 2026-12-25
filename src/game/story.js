@@ -846,6 +846,7 @@ export class Story {
     g.stealth = false;
     g.clock = c.clock?.[0] ?? null; // an hour of the real day, for the chapters that keep one
     g.dayLength = c.clock?.[1];
+    g.weather.set(c.sky ?? 'clear', !fromPrev);
     // Laṅkā burns in one chapter only, and still smokes in the next.
     if (c.id !== 'home') g.fire.reset();
     g.fire.setLit(c.id === 'fire' || g.fire.count > 0);

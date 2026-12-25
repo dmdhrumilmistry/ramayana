@@ -52,6 +52,33 @@ const swell = (t, u) => Math.min(1, u * 7) * Math.min(1, (1 - u) * 3.5);
 /** name → maker, the first needed first. */
 export const SOUNDS = {
   noise: stereo(4, (L, R, n) => { for (let i = 0; i < n; i++) { L[i] = rnd(); R[i] = rnd(); } }),
+  // Rain: a wide hiss, and over it the single drops that fall near by, each a
+  // short ringing blip; the ends are laid over one another so that it loops.
+  rain: stereo(6, (L, R, n) => {
+    for (const C of [L, R]) {
+      let a = 0, b = 0, slow = 0;
+      for (let i = 0; i < n; i++) { const x = rnd(); a += (x - a) * 0.52; b += (x - b) * 0.045; slow += (rnd() - slow) * 0.0002; C[i] = (a - b) * (0.16 + slow * 1.2); }
+      for (let k = 0; k < 1500; k++) {
+        const at = Math.floor(Math.abs(rnd()) * (n - 1400)), f = 900 + Math.abs(rnd()) ** 2 * 5200, g = 0.012 + 0.10 * Math.abs(rnd()) ** 5, q = 260 + Math.abs(rnd()) * 700;
+        for (let i = 0; i < 1300; i++) C[at + i] += Math.sin((w * f * i) / SR) * g * Math.exp(-i / q) * Math.min(1, i / 12);
+      }
+      const x = 8000; for (let i = 0; i < x; i++) { const k = i / x; C[i] = C[i] * k + C[n - x + i] * (1 - k); C[n - x + i] *= 1; }
+    }
+  }),
+  // Thunder: the crack, then the roll of it coming in from along the whole bolt.
+  thunder: stereo(7, (L, R, n) => {
+    [L, R].forEach((C, side) => {
+      let a = 0, b = 0, c = 0;
+      const rolls = Array.from({ length: 11 }, (_, k) => [0.12 + k * 0.42 + Math.abs(rnd()) * 0.5, 0.25 + Math.abs(rnd()) * 0.75, 2.2 + Math.abs(rnd()) * 4]);
+      for (let i = 0; i < n; i++) {
+        const t = i / SR, x = rnd();
+        a += (x - a) * 0.016; b += (a - b) * 0.03; c += (x - c) * 0.3;
+        let e = 0; for (const [at, g, d] of rolls) if (t > at) e += g * Math.min(1, (t - at) * 9) * Math.exp(-(t - at) * d);
+        const v = (a * 3.2 + b * 9) * (e * 1.4 + Math.exp(-t * 3)) + c * Math.exp(-t * 9) * (0.55 + 0.45 * Math.sin(t * 190 + side)) * 0.8;
+        C[i] = Math.tanh(v * 1.5) * 0.85 * Math.min(1, (7 - t) * 1.2);
+      }
+    });
+  }),
   fire: stereo(3, (L, R, n) => {
   let lp = 0;
   for (let i = 0; i < n; i++) {

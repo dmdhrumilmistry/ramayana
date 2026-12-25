@@ -24,7 +24,7 @@ const DYES = {
 // How far off people are there, how many, and how soon they are drawn plainly.
 const CROWD = { high: { r: 78, max: 14, plain: 2.2 }, medium: { r: 62, max: 9, plain: 2.4 }, low: { r: 44, max: 5, plain: 3.6 } };
 
-const _v = new THREE.Vector3();
+const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
 class Resident extends Npc {
   /** Take up a place in the world, as someone new. */
@@ -147,6 +147,8 @@ export class Folk {
     if (o.place === 'hill' && o.kind === 'vanara') return i === 'mahendra' || i === 'leap' || i === 'home';
     // At night most of the city is indoors.
     if (o.place === 'city' && g.hour > 0.75 && o.seed % 5 < 2) return false;
+    // Few stay out in the rain.
+    if ((o.place === 'city' || o.place === 'ayodhya') && g.weather.rain > 0.35 && o.seed % 5 < 3) return false;
     return true;
   }
 
@@ -224,6 +226,12 @@ export class Folk {
     return set[k % set.length](n.name);
   }
 
+  /** Is he in the picture? Nobody goes home by vanishing. */
+  seen(n) {
+    const c = this.game.camera, d = _v.subVectors(n.pos, c.position), L = d.length();
+    return L < 60 && d.dot(c.getWorldDirection(_w)) > L * 0.55;
+  }
+
   /** Who he may speak to: no one while he hides, or while they run. */
   get talkers() { return this.game.stealth || this.panic ? [] : this.list; }
 
@@ -256,6 +264,7 @@ export class Folk {
     // Someone unusual stands before them.
     const met = level && d < 4.2 * Math.max(1, ctx.playerSize) && ctx.speed < 6;
     if (o.path) {
+      n.speed = (1.15 + (o.seed % 7) * 0.05) * (1 + 0.75 * this.game.weather.rain); // nobody strolls in a downpour
       n.pause -= dt;
       if (met) { n.behave = 'idle'; n.pause = Math.max(n.pause, -4); n.turnTo = Math.atan2(P.x - n.pos.x, P.z - n.pos.z); } else if (n.behave === 'idle' && n.pause < -3 - (o.seed % 4)) { n.behave = 'patrol'; n.pause = 9 + Math.random() * 16; } else if (n.behave === 'patrol' && n.pause < 0) n.behave = 'idle';
       return;
@@ -279,7 +288,7 @@ export class Folk {
     if ((this.tick -= dt) <= 0) {
       this.tick = 0.25;
       const talking = this.game.dialogue.active ? Object.values(this.game.dialogue.npcs ?? {}) : [];
-      for (const n of [...this.list]) if ((Math.hypot(n.pos.x - cam.x, n.pos.z - cam.z) > r * 1.25 || Math.abs(n.pos.y - cam.y) > r * 1.2 || !this.about(n.o)) && !talking.includes(n)) this.leave(n);
+      for (const n of [...this.list]) if ((Math.hypot(n.pos.x - cam.x, n.pos.z - cam.z) > r * 1.25 || Math.abs(n.pos.y - cam.y) > r * 1.2 || (!this.about(n.o) && !this.seen(n))) && !talking.includes(n)) this.leave(n);
       if (this.list.length < max) {
         // The nearest of those missing, one at a time: making a figure takes a moment.
         let best = null, bd = r;
