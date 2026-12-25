@@ -51,6 +51,7 @@ for (const file of FILES) {
     if (n.type === 'ArrayExpression' && n.elements.length >= 2 && n.elements.length <= 3 && n.elements[0]) {
       const w = who(n.elements[0], up), T = texts(kept(n.elements[1]));
       const how = n.elements[2] ? str(n.elements[2]) : undefined;
+      if (how && /^[^a-z]/.test(how)) return; // a row of names or hints, not a line and how it is said
       if (w !== null && T.length && how !== null && (/^[A-ZĀĪŪṚŚṢ]/.test(w) || w === '' || w[0] === '@') && T.every((t) => t.length > 7 || /[.!?]/.test(t))) T.forEach((t) => add(young(w, up), t, file, how));
     }
     if (n.type === 'CallExpression') {
