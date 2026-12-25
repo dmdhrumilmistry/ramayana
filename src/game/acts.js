@@ -248,3 +248,33 @@ export function siege(g, F, { army = true } = {}) {
   g.ranks = [];
   for (let i = 0; i < n; i++) { const e = (i % 2 ? 1 : -1) * (7 + (i >> 1) * 4.6 + R() * 2); g.ranks.push(g.cast.add('vanara', { at: F(g, 84 + R() * 12, e), yaw: (R() - 0.5) * 0.7, clip: i % 3 ? null : 'look', peace: true, scale: 1.05 + R() * 0.2, dye: ['#caa06a', '#8a5a3a', '#e0c080', '#5a4030', '#b0603a'][i % 5] })); }
 }
+
+/**
+ * Water poured in a thin stream from `a` down to `b`: a rope of it that sways
+ * and thins as it falls, and beads that break from it. flow 0..1.
+ */
+export function stream(g, a, b, r = 0.022) {
+  const N = 26, M = 7, geo = new THREE.BufferGeometry(), pos = new Float32Array((N + 1) * (M + 1) * 3), idx = [];
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const p = i * (M + 1) + j; idx.push(p, p + M + 1, p + 1, p + 1, p + M + 1, p + M + 2); }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(idx);
+  const mat = new THREE.MeshStandardMaterial({ color: '#f3f1ea', emissive: '#6a6458', emissiveIntensity: 0.55, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.42, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false });
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.visible = false; g.deeds.group.add(mesh);
+  let t = 0;
+  return {
+    update(dt, flow, from = a, to = b) {
+      t += dt; mesh.visible = flow > 0.02;
+      if (!mesh.visible) return;
+      const dx = to.x - from.x, dz = to.z - from.z, dy = to.y - from.y;
+      for (let i = 0; i <= N; i++) {
+        const u = i / N, w = Math.sqrt(u), s = u * u * 0.012; // it leaves level, and falls faster and faster
+        const x = from.x + dx * w + s * Math.sin(t * 9 - u * 7), y = from.y + dy * u, z = from.z + dz * w + s * Math.cos(t * 7.3 - u * 9);
+        const q = r * Math.sqrt(flow) * (1.15 - 0.55 * w) * (1 + 0.22 * Math.sin(u * 34 - t * 46) + 0.16 * Math.sin(u * 61 - t * 71));
+        for (let j = 0; j <= M; j++) { const c = (j / M) * 6.2832, k = (i * (M + 1) + j) * 3; pos[k] = x + Math.cos(c) * q; pos[k + 1] = y; pos[k + 2] = z + Math.sin(c) * q; }
+      }
+      geo.attributes.position.needsUpdate = true; geo.computeVertexNormals();
+      // Where it strikes it jumps, in beads.
+      if (Math.random() < dt * 55 * flow) { const c = Math.random() * 6.28, v = 0.35 + Math.random() * 0.7; g.fx.spawn('splash', to.x, to.y + 0.015, to.z, Math.cos(c) * v, 0.5 + Math.random() * 0.7, Math.sin(c) * v, 0.34, 0.010 + Math.random() * 0.010, 0); }
+    },
+    gone() { g.deeds.group.remove(mesh); geo.dispose(); mat.dispose(); },
+  };
+}

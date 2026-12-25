@@ -9,7 +9,7 @@ import { LANKA, SETU } from '../world/layout.js';
 import { assets } from '../world/assets.js';
 import { onGround, Waves } from './deeds.js';
 import { trodden } from '../render/paint.js';
-import { wreath, stow } from './acts.js';
+import { wreath, stow, stream } from './acts.js';
 import { mount, dismount, heave, bowshot } from './scenes.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -514,19 +514,21 @@ const smooth = (k) => { const x = Math.min(1, Math.max(0, k)); return x * x * (3
 function anoint(g, s, done) {
   const r = s.rama, h = () => r.char.bones.Head.getWorldPosition(V(0, 0, 0)), H = h(), p = g.m.pos.clone();
   const old = g.cast.add('sage', { at: V(H.x - 1.12, r.pos.y, H.z + 0.42), yaw: 1.9, name: 'Vasiṣṭha' });
-  stow(old, V(H.x - 0.80, s.floor + 0.62, H.z + 0.5), 1.95);
+  stow(old, V(H.x - 0.70, s.floor + 0.62, H.z + 0.42), 1.95);
   const jar = g.deeds.put('jar', V(H.x - 0.4, H.y + 0.42, H.z + 0.06), { s: 0.24 });
   const pour = (k) => {
     const t = 1.9 * smooth(k), at = V(H.x - 0.36, H.y + 0.40, H.z + 0.05); jar.position.copy(at); jar.rotation.set(0, 0, -t);
     if (old) old.char.hands = { L: at.clone().add(V(-0.02, 0.05, -0.13)), R: at.clone().add(V(-0.02, 0.05, 0.13)), w: 1, up: 0.2, curl: 0.4 };
   };
+  const water = stream(g, V(H.x - 0.2, H.y + 0.40, H.z + 0.05), V(H.x - 0.02, H.y + 0.165, H.z + 0.02));
   g.film.play([
     { t: 5, say: ['', 'That night there was no dark street in Ayodhyā.'], start: () => { g.audio.play('conch', 0.8, 1); }, each: (_, k, dt) => { pour(0); flowers(g, p, dt); }, cam: (k) => ({ pos: V(p.x + 3.4 - 2.4 * smooth(k), p.y + 6.2 - 3.6 * smooth(k), p.z + 12 - 8.5 * smooth(k)), look: V(p.x, p.y + 1.6, p.z - 5), fov: 50, solid: false }) },
     { t: 6.4, say: ['', 'Vasiṣṭha poured the water of the four seas over Rāma’s head, and Bharata held the white umbrella, and would not let anybody else have it.'], start: () => { g.audio.play('bell', 0.6, 0.8); }, each: (_, k, dt) => {
       pour(k * 2.2); flowers(g, p, dt);
-      if (k > 0.22 && k < 0.9) { if (Math.random() < 0.3) g.audio.play('splash', 0.12, 1.6); for (let i = 0; i < 3; i++) g.fx.spawn('splash', H.x - 0.14 + Math.random() * 0.12, H.y + 0.38, H.z + 0.05 + (Math.random() - 0.5) * 0.08, 0.35, -0.6, (Math.random() - 0.5) * 0.3, 0.5, 0.05, 1); }
+const f = Math.min(1, Math.max(0, (k - 0.24) / 0.1)) * Math.min(1, Math.max(0, (0.93 - k) / 0.08));
+      water.update(dt, f, undefined, h().add(V(-0.02, 0.15, 0.02))); if (f > 0 && Math.random() < dt * 7) g.audio.play('splash', 0.12, 1.6);
     }, cam: (k) => ({ pos: V(H.x + 0.9 - 0.3 * k, H.y + 0.12, H.z + 1.75 - 0.25 * k), look: V(H.x - 0.12, H.y + 0.1, H.z), fov: 38, blur: 0.5 }) },
-  ], () => { g.deeds.group.remove(jar); if (old) { old.char.hands = null; old.walkTo(V(H.x - 3, r.pos.y, H.z + 2.4), 1.1); } done(); }, { who: [r, s.sita, old].filter(Boolean) });
+  ], () => { water.gone(); g.deeds.group.remove(jar); if (old) { old.char.hands = null; old.walkTo(V(H.x - 3, r.pos.y, H.z + 2.4), 1.1); } done(); }, { who: [r, s.sita, old].filter(Boolean) });
 }
 
 /** Sītā's own pearls. */
