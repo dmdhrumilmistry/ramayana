@@ -107,8 +107,9 @@ reach his full pace and a few to stop, and his heels raise dust when he does.
 
 A blow lands where it is aimed, with weight: the struck man staggers, bleeds,
 cries out or is thrown down, and takes several blows to beat. His fellows circle
-and come in turns, and their captains hit harder. Watch the raised arm, and dodge with
-`Q`. An arrow at the edge of the picture points to whoever is out of sight, and
+and come in turns, and their captains hit harder. One may come at a run, strike twice, or go
+for his back; against an archer they throw their spears. Watch for the wink of light
+on the point and dodge with `Q`. An arrow at the edge of the picture points to whoever is out of sight, and
 the map shows them all.
 
 | Row of blows | What it does |

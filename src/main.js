@@ -39,7 +39,7 @@ import { gauge } from './player/shape.js';
 import { Blood } from './fx/blood.js';
 import { Fire } from './game/fire.js';
 import { Rings, Mainaka, Surasa, Simhika } from './game/setpieces.js';
-import { Story, CHAPTERS, OPEN, indexOf } from './game/story.js';
+import { Story, CHAPTERS, OPEN, CORE, peopleOf, indexOf } from './game/story.js';
 import { Deeds } from './game/deeds.js';
 import { Dialogue } from './game/dialogue.js';
 import { Contact } from './game/contact.js';
@@ -136,7 +136,9 @@ async function boot() {
   // Characters load while the world builds.
   lendTo(renderer, qualityName === 'low' ? 1024 : 4096);
   const base = import.meta.env.BASE_URL + 'characters/';
-  const kinds = ['hanuman', 'sita', 'ravana', 'guard', 'rakshasi', 'angada', 'jambavan'];
+  // Only those the coming chapter needs are waited for; the rest follow while it is played.
+  const asked = params.get('chapter') ?? localStorage.getItem('sundara.last'), next = CHAPTERS[asked == null ? unlocked() : Math.max(0, Number.isNaN(Number(asked)) ? indexOf(asked) : Number(asked) - 1)] ?? CHAPTERS[0];
+  const kinds = ['hanuman', ...peopleOf(next)];
   const models = {};
   const modelsReady = Promise.all(kinds.map((k) => loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; })));
 
@@ -398,6 +400,7 @@ async function boot() {
   if (params.has('chapter')) { const c = params.get('chapter'); startChapter = c === 'roam' ? c : Number.isNaN(Number(c)) ? Math.max(0, indexOf(c)) : Number(c) - 1; }
   tryStart();
   requestAnimationFrame(frame);
+  (async () => { for (const k of CORE) await g.fetch([k]); })();
 }
 
 function resize() {

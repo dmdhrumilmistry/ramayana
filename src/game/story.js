@@ -780,6 +780,9 @@ const WAVES = [
 
 // The whole story, in its order; the books written later slip in between.
 const every = [...BEFORE, ...FIRST, ...WAR, ...SUNDARA, ...AFTER], byId = (id) => every.find((c) => c.id === id);
+/** Those met in most chapters, and all whom one chapter needs before it can begin. */
+export const CORE = ['sita', 'ravana', 'guard', 'rakshasi', 'angada', 'jambavan'];
+export const peopleOf = (c) => [...new Set([...(c.alone ? [] : CORE), ...(c.needs ?? [])])];
 const ORDER = ['sun', 'tataka', 'bow', 'exile', 'panchavati', 'deer', 'pampa', 'crown', 'search', ...SUNDARA.map((c) => c.id), 'bridge', 'angada', 'gate', 'herbs', 'kumbha', 'indrajit', 'last', 'ayodhya', 'twins'];
 export const CHAPTERS = ORDER.map(byId).filter(Boolean);
 /** These may be played from the start, whatever has been finished. */
@@ -805,7 +808,7 @@ export class Story {
     const i = typeof what === 'number' ? what : indexOf(what), c = what === 'roam' ? ROAM : CHAPTERS[i];
     if (!c) return;
     // Its people are fetched the first time they are wanted.
-    const miss = (c.needs ?? []).filter((k) => g.cast.models[k] === undefined);
+    const miss = peopleOf(c).filter((k) => g.cast.models[k] === undefined);
     if (miss.length) {
       const mine = (this.waiting = {}); // another chapter chosen meanwhile takes its place
       g.hud.fadeTo(true);

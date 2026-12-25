@@ -44,7 +44,7 @@ const summit = () => onGround({ world: G.world }, RISHYAMUKA.x + 6, RISHYAMUKA.z
 let G = null;
 
 const sunChapter = {
-  id: 'sun', music: 'dawn', needs: ['lady', 'child'],
+  id: 'sun', music: 'dawn', needs: ['lady', 'child'], alone: true,
   title: 'The Child Who Leapt at the Sun',
   line: 'He saw it rising, round and red, and took it for a ripe fruit.',
   close: 'He forgot his strength, as the sages had said he would. The world would wait for him to need it.',
