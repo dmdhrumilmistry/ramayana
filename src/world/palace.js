@@ -64,6 +64,8 @@ export function palaceInside(k) {
   k.solid(0, FLOOR / 2 - 0.5, 0, HALF * 2 - 0.4, FLOOR + 1, HALF * 2 - 0.4, 'palace');
   k.floor(0, FLOOR, 0, HALF * 2 - 0.3, HALF * 2 - 0.3, 'pave', PAL.none, 4.6);
   k.sheet(-H, CEIL, -H, H * 2, 0, 0, 0, 0, H * 2, 20, 20, (i, j) => ((i % 4 === 2 && j % 4 === 2) ? 'dome' : 'panel'), WARM, 0.75, 0.75);
+  // What cannot be passed is as low as the coffers' beams.
+  k.solid(0, CEIL + 0.18, 0, HALF * 2 - 0.4, 1, HALF * 2 - 0.4, 'palace');
   // Coffers: beams of dark wood across it both ways.
   for (let i = 1; i < 20; i++) { const u = -H + (i * H) / 10; k.box('wood', PAL.none, u, CEIL - 0.16, 0, 0.34, 0.32, H * 2, { solid: false, bay: 2, under: true }); k.box('wood', PAL.none, 0, CEIL - 0.11, u, H * 2, 0.22, 0.34, { solid: false, bay: 2, under: true }); }
 
@@ -84,12 +86,12 @@ export function palaceInside(k) {
     const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
     rooms.push({ name, x0, z0, x1, z1 });
     for (const [x, z, a, b] of [[cx, z0 + 0.2, w, 0.4], [cx, z1 - 0.2, w, 0.4], [x0 + 0.2, cz, 0.4, d - 0.8], [x1 - 0.2, cz, 0.4, d - 0.8]]) {
-      k.box('gems', PAL.none, x, CEIL - 0.55, z, a, 1.1, b, { solid: false, bay: 4.6, under: true });
+      k.box('gems', PAL.none, x, CEIL - 0.55, z, a, 1.1, b, { bay: 4.6, under: true });
       k.box('plinth', PAL.none, x, FLOOR + 0.25, z, a * 1, 0.5, b, { bay: 4.6, solid: false });
     }
   };
   const columns = (pts, s = 1) => { for (const [x, z] of pts) { k.part('column', x, FLOOR, z, 10.5 * s, CEIL - FLOOR - 0.02, 10.5 * s); k.box('marble', PAL.none, x, FLOOR + 0.2, z, 1.9 * s, 0.4, 1.9 * s, {}); } };
-  const beams = (xs, z0, z1) => { for (const x of xs) k.box('goldrough', PAL.none, x, CEIL - 0.45, (z0 + z1) / 2, 0.9, 0.9, z1 - z0, { solid: false, bay: 1.6, under: true }); };
+  const beams = (xs, z0, z1) => { for (const x of xs) k.box('goldrough', PAL.none, x, CEIL - 0.45, (z0 + z1) / 2, 0.9, 0.9, z1 - z0, { bay: 1.6, under: true }); };
   const chandelier = (x, z, s = 1) => {
     const flames = [];
     for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.2832, l = [Math.cos(a) * 1.2 * s, -3.15 * s, Math.sin(a) * 1.2 * s]; flames.push({ at: new THREE.Vector3(...l), lamp: k.lamp(x + l[0], CEIL + l[1], z + l[2], 0.10 * s) }); }

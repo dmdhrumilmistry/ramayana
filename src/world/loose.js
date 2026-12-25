@@ -312,7 +312,7 @@ export class Loose {
         // Which way he leans on it, and how hard: a man can shove about his own weight.
         const push = Math.max(-(wish.x * n.x + wish.z * n.z), 0), hs = Math.max(-(vel.x * n.x + vel.z * n.z), 0);
         if (!o.awake) { if (push < 0.35 && hs < 1.5) continue; if (o.kg > kg * 4) continue; this.wake(o); }
-        const go = Math.max(hs, push * 3.2) * clamp(kg * 1.7 / o.kg, 0, 1) ;
+        const go = Math.min(3.4, Math.max(hs * 0.7, push * 2.6)) * clamp(kg * 1.7 / o.kg, 0, 1); // a shin, not a bat
         const at2 = this._a2 ??= new THREE.Vector3(); at2.copy(at).addScaledVector(n, -r);
         const J = this._j ??= new THREE.Vector3();
         const rx = at2.x - o.p.x, ry = at2.y - o.p.y, rz = at2.z - o.p.z, vx = o.v.x + o.w.y * rz - o.w.z * ry, vz = o.v.z + o.w.x * ry - o.w.y * rx;

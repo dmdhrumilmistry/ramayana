@@ -904,22 +904,27 @@ export class Motor {
     const lat = (W.x * ax + W.z * az) * 6;
     const into = -(W.x * w.nx + W.z * w.nz);
     this.vel.set(ax * lat - w.nx * 2, into > -0.3 ? rise * Math.max(0.35, into + 0.3) * this.size ** 0.5 : -2, az * lat - w.nz * 2);
+    // Under a ceiling (not a ledge he can get round) he stops short of it, with
+    // room for the crown of his head and whatever beams hang from it.
+    const capped = this.vel.y > 0 && this.roofed(w);
+    if (capped) this.vel.y = 0;
     // Left alone he holds on where he is.
     if (W.len < 0.1 && this.age > 0.5) this.vel.y = 0;
     // Held under a swelling or a moulding that is no clean ledge: he feels his
     // way out over it, further each time, and up.
     if (!this.balk || Math.abs(this.pos.y - this.balk.y) > 1.2) this.balk = { t: 0, y: this.pos.y, out: 0, n: 0 };
     const B = this.balk;
-    if (this.overhead && !this.touchingWall && B.out <= 0) { B.n++; B.out = 0.14 + 0.12 * Math.min(7, B.n); }
+    if (capped) { B.t = 0; B.out = 0; }
+    else if (this.overhead && !this.touchingWall && B.out <= 0) { B.n++; B.out = 0.14 + 0.12 * Math.min(7, B.n); }
     if (B.out > 0) {
       B.out -= dt;
-      this.vel.set(w.nx * 3.2, 6.5 * this.size ** 0.5, w.nz * 3.2);
+      this.vel.set(w.nx * 3.2, this.roofed(w) ? 0 : 6.5 * this.size ** 0.5, w.nz * 3.2);
       return;
     }
     if (into < 0.3 || this.pos.y > B.y + 0.12) { B.t = 0; B.y = this.pos.y; if (this.pos.y > (B.top ?? -1e9) + 1) { B.n = 0; B.top = this.pos.y; } }
     else if ((B.t += dt) > 0.22) { B.t = 0; B.n++; B.out = 0.14 + 0.12 * Math.min(6, B.n); }
     // Lost the wall?
-    if (this.age > 0.12 && !this.touchingWall) {
+    if (this.age > 0.12 && !this.touchingWall && !capped && !this.roofed(w)) {
       // Mantle over the top.
       this.vel.set(-w.nx * 6, 9, -w.nz * 6);
       this.setMode('air');
@@ -936,6 +941,22 @@ export class Motor {
     }
     if (I.held.swing && this.recast <= 0) this.tryCatch(I, false);
     if (into < -0.5 || I.held.dive) { this.vel.set(w.nx * 4, 0, w.nz * 4); this.setMode('air'); }
+  }
+
+  /** Is there a ceiling close over his head that he cannot get round? */
+  roofed(w) {
+    const reach = 3.2 + 1.5 * this.size;
+    let o = 0, y = this.pos.y + this.height * 0.7, far = 0.3 * this.height + 0.75 * this.size;
+    // Ledge over ledge, he goes out round each; what he cannot get round is a ceiling.
+    for (let i = 0; i < 5; i++) {
+      const over = this.collider.raycast(this.pos.x + w.nx * o, y, this.pos.z + w.nz * o, 0, 1, 0, far);
+      if (!over?.box || over.ny > -0.7) return false;
+      const b = over.box, out = this.lipReach(b, w.nx, w.nz);
+      if (b.hy > 2 || out >= reach) return true;
+      if (out <= o) return false;
+      o = out; far = b.cy + b.hy + this.height * 1.05 - y;
+    }
+    return false;
   }
 
   /** Take hold of a trunk. */
@@ -1005,7 +1026,7 @@ export class Motor {
 
   /** Something overhead while climbing: a ledge he can reach round? */
   meetLip(box) {
-    if (this.lip?.box === box || box.hy > 2) return;
+    if (this.lip?.box === box || box.hy > 2 || this.roofed(this.lip ?? this.wall)) return;
     const { nx, nz } = this.lip ?? this.wall;
     const out = this.lipReach(box, nx, nz);
     if (out > 0.02 && out < 3.2 + 1.5 * this.size) this.lip = { box, nx, nz, t: 0 };
