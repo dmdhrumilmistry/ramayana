@@ -15,7 +15,7 @@ function open(g, look, pos) {
   if (L < 0.3) return 1;
   _d.divideScalar(L);
   const h = g.world.collider.raycast(look.x + _d.x * 0.3, look.y + _d.y * 0.3, look.z + _d.z * 0.3, _d.x, _d.y, _d.z, L);
-  return h ? clamp((h.t + 0.1) / L, 0, 1) : 1;
+  return Math.min(h ? clamp((h.t + 0.1) / L, 0, 1) : 1, g.world.collider.leaves(look.x, look.y, look.z, pos.x, pos.y, pos.z));
 }
 
 /** Where someone's head is, and how large they are. */

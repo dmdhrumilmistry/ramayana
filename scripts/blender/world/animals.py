@@ -547,24 +547,35 @@ def bird(mat):
     a.finish(mat, .08)
 
 
-def vulture(mat):
+_srgb = srgb
+
+
+def raptor(mat, name='vulture', dye=None):
     """A king of vultures, 1.1 m from beak to tail with its wings spread for
     flight; the game makes him as big as his story."""
-    a = Animal('vulture')
+    a = Animal(name)
+    kingly = dye is not None
+    srgb = (lambda c: _srgb(dye.get(c, c))) if kingly else _srgb
     c = Clay()
     loft(c, [(-.34, 0, -.02, .03, .02), (-.24, 0, -.01, .085, .070), (-.06, 0, 0, .125, .120), (.10, 0, .015, .110, .115), (.20, 0, .05, .075, .085), (.26, 0, .11, .042, .046), (.31, 0, .175, .034, .036), (.355, 0, .215, .042, .044), (.40, 0, .21, .036, .034), (.425, 0, .20, .020, .022)], 60, 26)
+    if kingly:      # an eagle's: a full neck, feathered to the beak
+        loft(c, [(.12, 0, .03, .105, .105), (.20, 0, .085, .082, .086), (.27, 0, .145, .062, .066), (.33, 0, .197, .046, .050), (.385, 0, .213, .034, .037), (.42, 0, .203, .023, .026)], 30, 24)
     V, F = c.melt(0.0075, 3)
-    V, F = thin(V, F, 3600 * detail)
+    V, F = thin(V, F, (11000 if kingly else 3600) * detail)
     f, x, z = fz(V)
     n = noise3(V, 24, 3, 2)
     N = vertex_normals(V, F)
     # Small feathers lie over one another down the breast and back.
-    q = smooth(.25, .20, f)
+    q = smooth(.40, .33, f) if kingly else smooth(.25, .20, f)
     V = V + N * (q * .0045 * np.sin(f * 105 + np.cos(np.arctan2(z, x) * 14) * 1.6))[:, None]
     C = lerp(srgb('#2c1d12'), srgb('#6e4c2c'), smooth(-.5, .6, n + np.sin(f * 105) * .25)[:, None])
     C = lerp(C, srgb('#8f6a3e'), (smooth(.02, -.10, z) * q * .6)[:, None])
-    bare = smooth(.262, .285, f)
+    bare = smooth(.16, .27, f) if kingly else smooth(.262, .285, f)
     C = lerp(C, lerp(srgb('#b0584a'), srgb('#d89a84'), smooth(-.4, .5, n)[:, None]), bare[:, None])
+    if kingly:      # each small feather dark at its root and bright at its edge
+        g = np.arctan2(z - lerp(0, .15, smooth(.1, .3, f)), x)
+        u = f * 26 + np.abs(((g * 14 / (2 * PI) + np.floor(f * 26 + .5) * .5) % 1) - .5) * .9
+        C = C * lerp(.62, 1.18, smooth(.05, .95, 1 - u % 1))[:, None]
     R = np.zeros((len(V), 4))
     w = smooth(.16, .30, f)
     R[:, 0] = np.where(w > 1e-3, NECK, BODY); R[:, 1] = w; R[:, 2] = smooth(.29, .35, f)
@@ -577,7 +588,8 @@ def vulture(mat):
             o = P(.225, .066 * np.cos(g), .075 + .066 * np.sin(g))
             d = unit(P(-.035, np.cos(g), np.sin(g) + .1)) * r.uniform(.035, .055)
             c.tube([o, o + d * .6 + P(.012, 0, 0), o + d + P(-.012, 0, 0)], [.010, .013, .003], 5)
-    a.bit(ruff, lambda V: lerp(srgb('#d8cdb8'), srgb('#fbf6ea'), smooth(-.4, .5, noise3(V, 60, 2))[:, None]), NECK, faces=1500, w1=lambda V: smooth(.16, .30, -V[:, 1]))
+    if not kingly:
+        a.bit(ruff, lambda V: lerp(srgb('#d8cdb8'), srgb('#fbf6ea'), smooth(-.4, .5, noise3(V, 60, 2))[:, None]), NECK, faces=1500, w1=lambda V: smooth(.16, .30, -V[:, 1]))
     # A hooked beak, its cere, and the brow that makes him stern.
     a.bit(lambda c: loft(c, [(.412, 0, .207, .021, .022), (.445, 0, .206, .018, .021), (.475, 0, .197, .013, .017), (.492, 0, .178, .007, .010), (.490, 0, .158, .002, .003)], 16, 12), lambda V: lerp(srgb('#d9b27a'), srgb('#3a2c22'), smooth(.43, .48, -V[:, 1])[:, None]), NECK, w1=1, w2=1)
     a.bit(lambda c: loft(c, [(.415, 0, .190, .015, .008), (.450, 0, .184, .011, .006), (.472, 0, .180, .004, .003)], 8, 10), '#9a7a50', NECK, w1=1, w2=1)
@@ -603,7 +615,10 @@ def vulture(mat):
             cx, cf = np.cos(ang), np.sin(ang)
             rows = np.stack([np.c_[s * (xc - w * cx), -(fc - w * cf), zc - .006], np.c_[s * xc, -fc, zc + .004], np.c_[s * (xc + w * cx), -(fc + w * cf), zc - .002]], 1).reshape(-1, 3)
             col = lerp(srgb(base), srgb(tip), smooth(.2, .9, t)[:, None]) * r.uniform(.82, 1.18)
-            Vs.append(rows); Cs.append(np.repeat(col, 3, 0) * np.tile([1, .72, .92], n)[:, None])
+            if kingly:      # crimson, barred with gold toward the point, the shaft pale
+                bar = np.array([0, .1, 0, .15, .9, .35, 1.]) * r.uniform(.7, 1.0)
+                col = lerp(col, srgb('#e6a637') * r.uniform(.85, 1.1), bar[:, None]) if L > .3 else col
+            Vs.append(rows); Cs.append(np.repeat(col, 3, 0) * np.tile([.66, 1.25, .92] if kingly else [1, .72, .92], n)[:, None])
             for q in range(n - 1):
                 for e in (0, 1):
                     A = k + q * 3 + e
@@ -622,6 +637,11 @@ def vulture(mat):
                 for i in range(17):
                     u = i / 16
                     feather(.09 + .80 * u, .13 + .03 * np.sin(u * PI), .040 + sh + .012 * np.sin(u * PI), -.08 + .55 * u ** 2, L * (1 - .25 * u), .036, '#5a3f26' if lay else '#46301d', '#8a6640' if lay else '#6a4a2c')
+            if kingly:      # and small ones up over the arm to its leading edge
+                for q, (L, sh, fwd) in enumerate(((.095, .032, .055), (.075, .036, .088), (.055, .030, .112))):
+                    for i in range(22):
+                        u = (i + (q % 2) * .5) / 21.5
+                        feather(.10 + .78 * u, .13 + fwd * (1 - .45 * u) + .03 * np.sin(u * PI), .040 + sh * (1 - .4 * u) + .010 * np.sin(u * PI), -.05 + .5 * u ** 2, L * (1 - .25 * u), .026, '#9c5a16', '#f0b84a')
         V, F, C = np.concatenate(Vs), np.array(Fs), np.concatenate(Cs)
         fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
         F = np.where((fn[:, 2] < 0)[:, None], F[:, ::-1], F)
@@ -657,7 +677,33 @@ def vulture(mat):
         a.bit(foot, '#c79a4a', BODY)
     both(leg)
     a.rig = dict(front=[0, 0, 0], hind=[0, 0, 0], neck=[.18, .05], head=[.31, .17], tail=[0, 0], ear=[0, 0, 0], horn=[0, 0, 0], wing=[.07, .035, .54, .058], legs=0)
+    if kingly:      # his crown and collar
+        def crown(c):      # a circlet of pointed leaves, the middle one tall
+            c.tube([P(.350 + .034 * np.cos(k), .036 * np.sin(k), .252 - .010 * np.cos(k)) for k in np.linspace(0, 2 * PI, 21)], [.0065] * 21, 8)
+            for i in range(9):
+                k = i / 9 * 2 * PI
+                o = P(.350 + .033 * np.cos(k), .035 * np.sin(k), .252)
+                h = .075 if i == 0 else .040
+                c.tube([o, o + P(.006 * np.cos(k), .006 * np.sin(k), h * .4), o + P(-.004 * np.cos(k), -.004 * np.sin(k), h)], [.0075, .0095, .0008], 6)
+            loft(c, [(.350, 0, .245, .028, .028), (.348, 0, .275, .024, .024), (.345, 0, .300, .012, .012), (.344, 0, .325, .002, .002)], 10, 12)
+        a.bit(crown, '#f3b53c', NECK, w1=1, w2=1)
+        def collar(c):
+            g = np.linspace(0, 2 * PI, 25)
+            c.tube([P(.215 - .030 * np.sin(k), .088 * np.cos(k), .092 + .086 * np.sin(k)) for k in g], [.009] * 25, 8)
+        a.bit(collar, '#f3b53c', NECK, w1=lambda V: smooth(.16, .30, -V[:, 1]))
     a.finish(mat, .12)
+
+def vulture(mat):
+    raptor(mat)
+
+
+def garuda(mat):
+    """The king of birds: gold in the body, white in the face, red in the wing."""
+    raptor(mat, 'garuda', {
+        '#2c1d12': '#8a4a0c', '#6e4c2c': '#e09a2c', '#8f6a3e': '#f6cf74', '#b0584a': '#e8d9b8', '#d89a84': '#fffaf0',
+        '#d9b27a': '#f2b02c', '#3a2c22': '#7a3a08', '#9a7a50': '#d08a20', '#8a3f34': '#f4ead2', '#3a1410': '#5a1206', '#3a1604': '#a02a04',
+        '#3a2716': '#a86414', '#7a5632': '#f0b040', '#24180f': '#8e1410', '#3a281a': '#b8261a', '#1e140c': '#7a0e10', '#0e0906': '#a81c18',
+        '#5a3f26': '#c87f1e', '#46301d': '#a8501a', '#8a6640': '#f8c65a', '#6a4a2c': '#e08a2a', '#33220f': '#9a1a14', '#150d07': '#e0a036', '#c79a4a': '#e8a020'})
 
 
 def horse(mat):
@@ -719,7 +765,7 @@ def horse(mat):
     a.finish(mat, .45)
 
 
-KINDS = dict(horse=horse, vulture=vulture, cow=cow, deer=deer, goat=goat, elephant=elephant, peacock=peacock, swan=swan, bird=bird)
+KINDS = dict(horse=horse, vulture=vulture, garuda=garuda, cow=cow, deer=deer, goat=goat, elephant=elephant, peacock=peacock, swan=swan, bird=bird)
 
 
 def main(out, *only):

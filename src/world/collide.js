@@ -221,6 +221,21 @@ export class Collider {
     return best;
   }
 
+  /** Where sight from a to b goes into the leaves of a tree: the part of the way there, or 1. */
+  leaves(ax, ay, az, bx, by, bz) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, L = Math.hypot(dx, dy, dz) || 1;
+    let k = 1;
+    for (const b of this.near((ax + bx) / 2, (az + bz) / 2, L / 2 + 8, this._lv || (this._lv = []))) {
+      if (b.tag !== 'canopy') continue;
+      // The crown hangs well below the place where it bears one.
+      const R = b.hx * 1.25, ox = ax - b.cx, oy = ay - (b.cy - b.hy * 0.6), oz = az - b.cz, B = (ox * dx + oy * dy + oz * dz) / L, C = ox * ox + oy * oy + oz * oz - R * R;
+      if (C < 0) continue; // who stands under it sees out from under it
+      const D = B * B - C;
+      if (D > 0 && -B - Math.sqrt(D) > 0) k = Math.min(k, (-B - Math.sqrt(D)) / L);
+    }
+    return k;
+  }
+
   /** Highest box top under (x, z) that is below `y`. */
   floorAt(x, z, y) {
     const list = this.near(x, z, 1, this._fl || (this._fl = []));

@@ -243,8 +243,59 @@ def vimana(tiers, detail=None):
 
 
 def barrel(m):
-    """A great wagon roof: 1 long, 1 deep, half a unit high."""
-    vault(m, 1.0, 1.0, 0.5, n=16)
+    """A great wagon roof: 1 long, 1 deep, half a unit high. Each end is a
+    carved gable: gilded bands round a painted wall, a bay of windows with a
+    shrine at either hand, a ledge to stand them on and a crest of flames."""
+    h, n = 0.5, 16
+    vault(m, 1.0, 1.0, h, n=n, gable=False)
+    a = np.linspace(0, PI, n + 1)
+    y = -np.cos(a) / 2 * (1 + 0.10 * np.sin(a * 2) ** 2)
+    z = np.sin(a) ** 0.8 * h
+    z[n // 2] *= 1.06
+    o = np.stack([y, z], 1)
+
+    def curve(k):
+        """The gable's outline drawn in toward the middle of its foot."""
+        return o * k
+
+    def band(k0, k1, y0, y1, tile):
+        """A strip round the curve between two outlines, with the edge that stands out from what lies under it."""
+        p, q = curve(k0), curve(k1)
+        for i in range(0, n, 2):
+            j = slice(i, i + 3)
+            F = np.stack([np.stack([c[j, 0], np.full(3, yy), c[j, 1]], 1) for c, yy in ((q, y1), (p, y0))])
+            u = np.linspace(0, 1, 3)
+            m.grid(F, GOLD, UV=np.stack([np.stack([u, 0 * u], 1), np.stack([u, 0 * u + 1], 1)]), tile=tile)
+        m.grid(np.stack([np.stack([q[:, 0], np.full(n + 1, yy), q[:, 1]], 1) for yy in (0.0, y1)]), GOLD, tile='gold')
+
+    for s in (-1, 1):
+        with m.at(s * 0.5, 0, 0, yaw=s * PI / 2):
+            # The lip of the roof stands out over the end wall.
+            big = curve(1.05)
+            for c, inward in ((big, False), (curve(0.94), True)):
+                G = np.stack([np.stack([c[:, 0], np.full(n + 1, yy), c[:, 1]], 1) for yy in (-0.030, 0.012)])
+                m.grid(G if inward else G[:, ::-1], GOLD, tile='gold')
+            band(1.05, 0.94, -0.030, -0.030, 'gems')
+            band(0.94, 0.82, -0.016, -0.012, 'vine')
+            w = curve(0.83)
+            m.slab(w[::-1] if w[0, 0] > w[-1, 0] else w, -0.002, 0.004, WALL, tile='plaster')
+            # What stands in it: windows, a shrine on either side, small ones above.
+            m.box(0, -0.008, 0.045, 0.30, 0.016, 0.27, WALL, faces='f', tile='triple')
+            m.box(0, -0.008, 0.045, 0.30, 0.016, 0.27, MARBLE, faces='lrt', tile='marble')
+            for e in (-1, 1):
+                m.box(e * 0.245, -0.005, 0.045, 0.15, 0.010, 0.20, WALL, faces='flrt', tile='niche')
+                m.box(e * 0.160, -0.013, 0.045, 0.022, 0.026, 0.275, MARBLE, faces='flrt', tile='marble')
+            m.box(0, -0.016, 0.318, 0.36, 0.032, 0.022, GOLD, faces='flrtu', tile='gems')
+            m.slab(circle(0, 0.375, 0.030, 12), -0.014, 0.0, GOLD, tile='panel')
+            m.box(0, -0.018, 0.0, 0.92, 0.036, 0.045, MARBLE, faces='flrt', tile='lotus')
+            # Flames along the crest, the tallest at the top.
+            for k in range(1, 8):
+                i = k * 2
+                t = o[min(i + 1, n)] - o[i - 1]
+                top = k == 4
+                with m.at(big[i, 0], -0.010, big[i, 1] - 0.004, roll=np.arctan2(-t[1], t[0])):
+                    m.petal(0, 0, 0, 0.040, 0.12 if top else 0.060, GOLD, thick=0.18, n=5, tile='gold')
+                    m.petal(0, 0, 0, 0.040, 0.12 if top else 0.060, GOLD, thick=-0.18, n=5, tile='gold')
 
 
 def arch_torana(m):

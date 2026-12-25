@@ -152,7 +152,7 @@ export function makeSky() {
             float lod = max(0., log2(far * .25));
             vec2 a1 = mat2(.80, .60, -.60, .80) * at, a2 = mat2(.43, -.90, .90, .43) * at;
             float fine = textureLod(uCloudSheet, a1 * .34, lod).b * .50 + textureLod(uCloudSheet, a2 * .83 + .37, lod + .6).b * .30 + textureLod(uCloudSheet, a1 * .9 + .11, lod + .6).a * .30 - .55;
-            float rim = 4. * k.a * (1. - k.a), near = smoothstep(9., 1.5, far);
+            float rim = 4. * k.a * (1. - k.a), near = smoothstep(9., 1.5, far) * (1. - .85 * smoothstep(.2, .5, uRain.w)); // a grey lid is soft
             float a = clamp(k.a - fine * rim * 1.25 * near, 0., 1.);
             float grow = (1. - a) / max(.02, 1. - k.a);
             k.rg *= clamp(grow, 0., 1.8) * (1. + fine * .35 * near); k.a = a;
