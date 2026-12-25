@@ -813,10 +813,12 @@ export class Character {
     };
     const k = sweep(S, u, 0, stop), turn = (S.from[0] + (S.to[0] - S.from[0]) * k) * 0.30;
     const bend = S.lift && S.two ? (0.3 - k) * 0.7 : S.from[1] > 1 ? (k - 0.35) * 0.65 : 0.12 * Math.sin(Math.PI * k);
+    // One much taller than his mark stoops to it.
+    const stoop = Math.max(0, -pitch - 0.25) * 1.9 * smoothstep(S.hit[0] * 0.35, S.hit[1], u);
     // The trunk.
     for (const [n, q] of [['Spine', 0.35], ['Spine1', 0.35], ['Spine2', 0.30]]) if (B[n]) {
       turnWorld(B[n], _q2.setFromAxisAngle(_up, turn * q * w));
-      turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), -bend * q * w));
+      turnWorld(B[n], _q2.setFromAxisAngle(D(1, 0, 0), -(bend + stoop) * q * w));
     }
     if (S.stab) {
       // A thrust: drawn back past the hip, then driven out to arm's length.

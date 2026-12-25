@@ -9,7 +9,7 @@ import { clamp, smoothstep, angleDelta } from '../core/math.js';
 import { onGround, Waves } from './deeds.js';
 import { Beast } from './beast.js';
 import { bowshot } from './scenes.js';
-import { V, N, say, pick, be, along, stow, shatter, hurl, Heft, target, wreath } from './acts.js';
+import { V, N, say, pick, be, along, stow, shatter, hurl, pitchStone, Heft, target, wreath } from './acts.js';
 
 const R = say('Rāma'), L = say('Lakṣmaṇa'), S = say('Sītā'), W = say('Viśvāmitra'), RV = say('Rāvaṇa');
 const ease = (k) => smoothstep(0, 1, k), mix = (a, b, k) => a + (b - a) * k;
@@ -103,14 +103,14 @@ const tatakaChapter = {
         if (s.enter()) {
           // Out of the dark between the trees.
           const c = G(g, m.pos, -30, -5);
-          const n = (g.her = g.cast.add('rakshasi', { at: c, yaw: Math.PI / 2, scale: 3.5, hp: 34, name: 'Tāṭakā', speed: 5.5, might: 1.25, haste: 1.5, big: true, skill: 0 }));
+          const n = (g.her = g.cast.add('rakshasi', { at: c, yaw: Math.PI / 2, scale: 3.5, hp: 62, name: 'Tāṭakā', speed: 5, might: 1.25, haste: 1.5, big: true, skill: 0 }));
           if (!n) { s.go(5); break; }
-          n.char.dye('#3b1410'); n.full = 34; n.behave = 'idle'; n.peace = true;
+          n.char.dye('#3b1410'); n.full = 62; n.behave = 'idle'; n.peace = true;
           g.audio.music('havoc');
           m.heading = Math.atan2(c.x - m.pos.x, c.z - m.pos.z); g.cam.yaw = m.heading + Math.PI;
-          const step = (k) => { n.pos.x = mix(c.x - 9, c.x, ease(k)); n.behave = 'idle'; if (Math.random() < 0.25) g.cam.shake = 0.3; };
+          const step = (k) => { n.pos.x = mix(c.x - 9, c.x, ease(k)); n.behave = 'idle'; };
           g.film.play([
-            { t: 2.4, start: () => { g.audio.play('roar', 1, 0.55); g.audio.play('thud', 1, 0.5); n.pos.x = c.x - 9; }, each: (_, k) => step(k), say: ['Tāṭakā', 'Who is twanging bowstrings in my wood?'], cam: (k) => ({ pos: V(c.x + 5 - k, c.y + 1.2, c.z + 4), look: V(n.pos.x, c.y + 4.6, c.z), fov: 52 }) },
+            { t: 3.0, start: () => { g.audio.play('roar', 1, 0.55); g.audio.play('thud', 1, 0.5); n.pos.x = c.x - 9; }, each: (_, k) => step(k), say: ['Tāṭakā', 'Who is twanging bowstrings in my wood?'], cam: (k) => ({ pos: V(c.x + 5 - k, c.y + 1.2, c.z + 4), look: V(n.pos.x, c.y + 4.6, c.z), fov: 52 }) },
             { t: 2.2, start: () => { step(1); n.char.act.flash = 'roar'; g.audio.play('roar', 1, 0.7); g.cam.shake = 0.8; }, cam: (k) => { const h = head(n); return { pos: h.clone().add(V(4.6 - k, 0.1, 1.7)), look: h.clone().add(V(0, -0.35, 0)), fov: 40 }; } },
           ], () => { n.behave = 'chase'; n.peace = false; g.combat.boss = n; }, { who: [n] });
           g.goal('Face Tāṭakā', 'Keep your distance. When a red ring shows on the ground, get out of it.');
@@ -123,9 +123,9 @@ const tatakaChapter = {
         if (lak && n.hp > 0) { s.lk = (s.lk ?? 3) - g.dt; lak.yaw = Math.atan2(n.pos.x - lak.pos.x, n.pos.z - lak.pos.z); lak.drawn = s.lk < 1 ? 1 : 0; if (s.lk < 0) { s.lk = 3.4; g.deeds.shoot(lak.pos.clone().add(V(0, 1.5, 0)), n.pos.clone().add(V(0, 4.4, 0)), { then: (d, p) => { if (n.hp > 1) { n.hp -= 0.5; n.char.reel.hit(d, 0.4); g.fx.burst('dust', p, 6, 2, 0.4, 0.2, 1); } } }); } }
         const d = n.pos.distanceTo(m.pos);
         s.throw = (s.throw ?? 2.5) - g.dt;
-        if (n.hp > 0 && s.throw < 0 && d > 10 && n.mind?.state !== 'stagger') { s.throw = s.unseen ? 1.7 : 3; hurl(g, n.pos.clone().add(V(0, 6.5, 0)), m.pos.clone().addScaledVector(m.vel, 0.5), { size: 2.1, harm: 13 }); g.audio.play('grunt', 0.7, 0.6); }
+        if (n.hp > 0 && s.throw < 0 && d > 10 && n.mind?.state !== 'stagger' && !n.mind?.blow) { s.throw = s.unseen ? 1.7 : 3; g.audio.play('grunt', 0.7, 0.6); pitchStone(g, n, () => m.pos.clone().addScaledVector(m.vel, 0.5), { size: 2.1, harm: 13 }); }
         // Half beaten, she makes herself unseen; only the dust at her feet is left.
-        if (n.hp > 0 && n.hp < 18 && !s.hid) { s.hid = true; s.unseen = 9; g.audio.play('roar', 0.8, 1.2); g.say('She laughed, and was not there. Shoot at the sound, Rāma! Look where the dust rises!', 'Viśvāmitra', 5); }
+        if (n.hp > 0 && n.hp < 33 && !s.hid) { s.hid = true; s.unseen = 9; g.audio.play('roar', 0.8, 1.2); g.say('She laughed, and was not there. Shoot at the sound, Rāma! Look where the dust rises!', 'Viśvāmitra', 5); }
         if (s.unseen > 0) { s.unseen -= g.dt; n.veiled = s.unseen > 0 && n.hp > 0; for (let i = 0; i < 3; i++) g.fx.spawn('dust', n.pos.x + (Math.random() - 0.5) * 3, n.pos.y + 0.3, n.pos.z + (Math.random() - 0.5) * 3, 0, 1.4, 0, 1, 1.1, 1); }
         if (n.hp <= 0 && !s.fell) {
           s.fell = s.t; n.veiled = false; g.combat.boss = null; if (lak) lak.drawn = 0;
@@ -684,11 +684,12 @@ const panchavatiChapter = {
         }
         break;
       case 3:
-        if (s.enter()) { g.goal('An army is coming', ''); g.audio.music('havoc'); g.audio.play('conch', 0.9, 0.6); m.place(V(P.x + 1, P.y, P.z + 5), 0); }
+        if (s.enter()) { offPerch(g); g.goal('An army is coming', ''); g.audio.music('havoc'); g.audio.play('conch', 0.9, 0.6); m.place(V(P.x + 1, P.y, P.z + 5), 0); }
         if (s.t > 1 && !s.talked) { s.talked = true; g.talk(khara, { 'Lakṣmaṇa': lak, 'Sītā': sita }, () => { lak?.walkTo(G(g, P, -16, -26), 5); sita?.walkTo(G(g, P, -17.5, -25), 5); s.go(4); }); }
         break;
       case 4: {
         if (s.enter()) {
+          offPerch(g);
           g.goal('Alone against Khara’s army', ''); g.hud.setStrip(BOW);
           g.combat.felled = 0;
           s.waves = new Waves(g, HOSTS, () => { const a = (Math.random() - 0.5) * 1.9, r = 34 + Math.random() * 8; return G(g, P, Math.sin(a) * r, Math.cos(a) * r); }, g.waveFrom);
@@ -914,6 +915,9 @@ const deerChapter = {
   },
   end(g) { g.bow.off = false; g.absent = false; g.m.locked = false; if (g.hero?.char) g.hero.char.root.visible = true; },
 };
+
+/** Begun again from here, the old vulture has long since flown: he is not to stand before the bow. */
+function offPerch(g) { if (g.bird?.fold === 1) { g.bird.gone(); g.perch = null; g.bird.fold = 0; } }
 
 /** Rāvaṇa takes her up into the sky, and the old vulture comes between. */
 function theft(g, done) {

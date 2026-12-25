@@ -2,7 +2,7 @@
 // in over his shoulder; an arrow leaves for whatever stands under the mark.
 
 import * as THREE from 'three';
-import { clamp, damp } from '../core/math.js';
+import { angleDelta, clamp, damp } from '../core/math.js';
 import { heightAt } from '../world/terrain.js';
 import { bowshot } from './scenes.js';
 
@@ -66,12 +66,33 @@ export class Archery {
     return { at: _o.clone().addScaledVector(_d, t), t };
   }
 
+  /** The nearest thing worth an arrow in the way he is facing, though not under the mark: { n | mark, at, off }. */
+  near() {
+    const g = this.g, C = g.camera.position;
+    g.camera.getWorldDirection(_d);
+    const y0 = Math.atan2(_d.x, _d.z), p0 = Math.asin(clamp(_d.y, -1, 1));
+    let best = null, bs = Infinity;
+    const weigh = (p, what) => {
+      const x = p.x - C.x, y = p.y - C.y, z = p.z - C.z, l = Math.hypot(x, y, z);
+      const a = angleDelta(y0, Math.atan2(x, z)), b = Math.asin(y / l) - p0;
+      if (Math.abs(a) > 0.75 || Math.abs(b) > 0.9 || l > 130) return;
+      const s = Math.abs(a) + 0.4 * Math.abs(b) + l * 0.004;
+      if (s >= bs) return;
+      const w = g.world.collider.raycast(C.x, C.y, C.z, x / l, y / l, z / l, l);
+      if (w && w.t < l - 1.5) return;
+      bs = s; best = { ...what, at: p.clone(), t: l, a, b, off: Math.hypot(a, b) };
+    };
+    for (const n of g.cast.list) if (!n.peace && n.hp > 0 && (n.behave === 'chase' || n.behave === 'flung' || n.mark)) weigh(this.chest(n), { n });
+    for (const k of this.marks) if (!k.gone) weigh(k.p, { mark: k });
+    return best;
+  }
+
   chest(n) { const b = n.char.ragdoll?.pt.chest.p; return b ? b.clone() : n.pos.clone().setY(n.pos.y + (n.hung ?? 0) + 1.28 * n.scale); }
 
   /** Where the arrow leaves from. */
   from() { const m = this.g.m, s = Math.sin(m.heading), c = Math.cos(m.heading); return new THREE.Vector3(m.pos.x + s * 0.75 + c * 0.05, m.pos.y + 1.5, m.pos.z + c * 0.75 - s * 0.05); }
 
-  loose(B, T, { glow = false, big = 1.15, speed = 78 } = {}) {
+  loose(B, T, { glow = false, big = 1.15, speed = 54 } = {}) {
     const g = this.g, n = T.n, k = T.mark, C = g.combat;
     this.shots++;
     g.deeds.shoot(this.from(), T.at, {
@@ -85,6 +106,9 @@ export class Archery {
           C.strike(n, { ...B, heavy: B.heavy || (B.throws && n.scale < 1.5 && n.hp <= B.harm) }, flat, 1, B.heavy ? 'thrust' : 'cut', { part: 'chest', p: p.clone() });
           if (n.hp < was) this.lodge(n, p, dir);
           n.onArrow?.(B, was);
+          // The hit is seen from where he stands: a wink of light, wider the farther off it is.
+          const far = p.distanceTo(g.camera.position);
+          g.fx.burst('spark', p, 7, 3 + far * 0.05, 0.28, clamp(far * 0.009, 0.1, 0.4), 1);
         } else if (k && !k.gone) { this.hits++; k.hit?.(dir, p, B); }
         else g.fx.burst('dust', p, 6, 2, 0.4, 0.15, 1);
         if (B.heavy) this.burst(p, n);
@@ -146,8 +170,14 @@ export class Archery {
       const holding = I.held.act && this.cool <= 0;
       if (holding) { this.pull = Math.min(1, this.pull + dt / 0.62); this.hold = 0.55; if (this.pull < 0.1 && !this.creak) { this.creak = true; g.audio.play('whip', 0.25, 0.45); } }
       const T = (this.T = holding || this.fanned || I.pressed.might || this.hold > 0 ? this.seek(wide) : null);
+      // As the string comes back his eye finds the mark, unless the player turns the view himself.
+      const by = T && !T.n && !T.mark && !this.aboard ? this.near() : null;
+      if (holding && by && (g.cam.still ?? 1) > 0.3) {
+        const k = 1 - Math.exp(-dt * 7);
+        g.cam.yaw += by.a * k; g.cam.pitch = clamp(g.cam.pitch - by.b * k, -0.6, 1);
+      }
       if (!I.held.act && this.pull > 0) {
-        this.loose(this.pull > 0.92 ? FULL : QUICK, T ?? this.seek(wide), { big: this.pull > 0.92 ? 1.3 : 1.1, speed: 60 + 45 * this.pull });
+        this.loose(this.pull > 0.92 ? FULL : QUICK, by && by.off < 0.3 ? by : T ?? this.seek(wide), { big: this.pull > 0.92 ? 1.3 : 1.1, speed: 40 + 20 * this.pull });
         this.pull = 0; this.cool = 0.16; this.hold = 0.55; this.creak = false; g.cam.shake = Math.max(g.cam.shake, 0.12);
       }
       if (this.fanned) {
@@ -156,7 +186,7 @@ export class Archery {
           // Three at once, for the three nearest the mark.
           this.fanCool = 1.5; this.hold = 0.7; this.pull = 0;
           const o = this.chosen(3, T);
-          for (let i = 0; i < 3; i++) { const t = o[i] ?? { at: T.at.clone().addScaledVector(_q.set(Math.cos(m.heading), 0, -Math.sin(m.heading)), (i - 1) * T.t * 0.10) }; this.loose(FAN, t, { speed: 84 }); }
+          for (let i = 0; i < 3; i++) { const t = o[i] ?? { at: T.at.clone().addScaledVector(_q.set(Math.cos(m.heading), 0, -Math.sin(m.heading)), (i - 1) * T.t * 0.10) }; this.loose(FAN, t, { speed: 52 }); }
           g.might.name = 'Three as one'; g.might.nameT = 1.4;
         }
       }

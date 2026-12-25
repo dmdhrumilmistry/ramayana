@@ -198,7 +198,7 @@ export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, sa
   const loose = () => {
     if (a) return;
     const from = at(0.7, 0, 1.48), far = from.distanceTo(T);
-    a = g.deeds.shoot(from, T, { speed: far / clamp(far / 26, 0.9, 1.7), big, glow: holy, chase, then: (d, p) => { hit = p.clone(); then(d, p); } });
+    a = g.deeds.shoot(from, T, { speed: far / clamp(far / 26, 0.9, 1.7), big, glow: holy, chase, arc: 0, then: (d, p) => { hit = p.clone(); then(d, p); } });
     g.audio.play('whip', 0.8, 0.8);
   };
   const shots = [

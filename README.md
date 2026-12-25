@@ -128,7 +128,9 @@ left in peace. When it is empty he falls, and rises at the last checkpoint.
 Blood can be switched off in the pause menu.
 
 With the bow (`src/game/archery.js`) a full draw flies flat and strikes hard, and a
-quick one drops; `Q` steps aside. Great arrows are filmed as they fly.
+quick one drops; `Q` steps aside. As the string comes back
+the view turns to the enemy you are facing, unless you turn it yourself. Each arrow
+leaves a bright line on the air, pale for yours and red for theirs. Great arrows are filmed as they fly.
 
 ## The chapters
 

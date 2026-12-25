@@ -57,9 +57,23 @@ export function shatter(g, p, hue = '#b4694a', n = 16, size = 0.12) {
 const HARD = { harm: 12, push: 8, stab: false }, SHAFT = { harm: 7, push: 2.5, stab: false };
 const warn = (() => { let geo; return () => new THREE.Mesh((geo ??= new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2)), new THREE.MeshBasicMaterial({ color: '#ff5a2a', transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })); })();
 
+/** A boulder this wide. */
+export function stone(g, size) {
+  const geo = assets.nature.get('rock' + Math.floor(Math.random() * 3)); geo.computeBoundingBox();
+  const m = new THREE.Mesh(geo, g.mats.rock);
+  m.scale.setScalar(size / (geo.boundingBox.max.x - geo.boundingBox.min.x)); m.castShadow = true;
+  return m;
+}
+/** He takes a boulder up, and throws it at where to() then says; more: others that go with it. */
+export function pitchStone(g, n, to, { size = 2, harm = 13, len = 1.15, more = null } = {}) {
+  if (n.toss) return;
+  const rock = stone(g, size); g.deeds.group.add(rock);
+  n.throws((p) => { hurl(g, p, to(), { size, harm, rock }); more?.(p); g.audio.play('whip', 0.8, 0.5); }, len, rock);
+}
+
 /** A rock (or what you will) thrown from here to where he stands; a red ring shows where it comes down. */
-export function hurl(g, from, to, { size = 1.8, harm = 14, high = 1, object = null, then = null } = {}) {
-  const o = object ?? (() => { const geo = assets.nature.get('rock' + Math.floor(Math.random() * 3)); geo.computeBoundingBox(); const k = size / (geo.boundingBox.max.x - geo.boundingBox.min.x), m = new THREE.Mesh(geo, g.mats.rock); m.scale.setScalar(k); m.castShadow = true; return m; })();
+export function hurl(g, from, to, { size = 1.8, harm = 14, high = 1, object = null, rock = null, then = null } = {}) {
+  const o = object ?? rock ?? stone(g, size);
   const T = onGround(g, to.x, to.z), d = Math.hypot(T.x - from.x, T.z - from.z), time = clamp(d / 24, 0.95, 2.4) * high, G = 20;
   const p = from.clone(), v = V((T.x - from.x) / time, (T.y - from.y) / time + G * time / 2, (T.z - from.z) / time), ring = warn(), R = size * 0.6 + 1.3;
   ring.position.copy(T).y += 0.12; ring.scale.setScalar(R);
@@ -86,7 +100,7 @@ export function hurl(g, from, to, { size = 1.8, harm = 14, high = 1, object = nu
 export function shaft(g, from, { harm = 7, speed = 46, spread = 0.4, glow = false, lead = 0.35, big = 1.2 } = {}) {
   const m = g.m, at = () => V(m.pos.x, m.pos.y + 1.2 * m.size, m.pos.z), t = from.distanceTo(m.pos) / speed * lead;
   const to = at().add(V(m.vel.x * t + (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread * 0.6, m.vel.z * t + (Math.random() - 0.5) * spread));
-  g.deeds.shoot(from, to, { speed, glow, big, stick: false, then: (d, p) => {
+  g.deeds.shoot(from, to, { speed, glow, big, foe: true, stick: false, then: (d, p) => {
     if (p.distanceTo(at()) < 0.95 * m.size) g.combat.hurt(harm, d.clone().setY(0).normalize(), SHAFT, { mind: {} });
     else { const e = p.clone().addScaledVector(d, 3); if (Math.random() < 0.5) g.fx.burst('dust', onGround(g, e.x, e.z), 6, 2, 0.4, 0.2, 1); }
   } });
@@ -136,7 +150,7 @@ export class Duel {
           shaft(g, o, { harm: this.harm, glow: this.glow, spread: this.spread + this.volley * 0.35, lead: 0.25 + 0.5 * Math.random() });
         }
         n.char.loosed = true; this.after = 0.35; this.wait = this.rate * (0.8 + Math.random() * 0.5);
-        if (this.rocks && Math.random() < this.rocks) hurl(g, V(n.pos.x, n.pos.y + 2.4 * n.scale, n.pos.z), m.pos);
+        if (this.rocks && Math.random() < this.rocks) pitchStone(g, n, () => m.pos.clone(), { size: 1.8, harm: 14, len: 0.9 });
       }
       return 0;
     }

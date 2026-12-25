@@ -12,7 +12,7 @@ import { onGround, Waves } from './deeds.js';
 import { Beast } from './beast.js';
 import { bowshot, giveRing } from './scenes.js';
 import { perched, flyOff } from './princes.js';
-import { V, N, say, pick, be, along, stow, siege, shatter, hurl, shaft, Duel, Heft, weak, target, wreath } from './acts.js';
+import { V, N, say, pick, be, along, stow, siege, shatter, hurl, pitchStone, shaft, Duel, Heft, weak, target, wreath } from './acts.js';
 
 const R = say('Rāma'), L = say('Lakṣmaṇa'), H = say('Hanumān'), A = say('Aṅgada'), J = say('Jāmbavān'), B = say('Vibhīṣaṇa'), RV = say('Rāvaṇa'), S = say('Sītā');
 const ease = (k) => smoothstep(0, 1, k), mix = (a, b, k) => a + (b - a) * k;
@@ -361,7 +361,7 @@ const kumbhaChapter = {
           g.goal('Something is coming over the wall', '');
           const o = n.pos.clone(), tread = () => { g.cam.shake = 0.9; g.audio.play('thud', 1, 0.35); };
           g.film.play([
-            { t: 3.0, start: tread, each: (_, k, dt) => { n.pos.z = o.z + mix(16, 8, k); if (Math.random() < dt * 1.3) tread(); }, cam: (k) => ({ pos: F(g, 40, 4).add(V(0, 1.1, 0)), look: V(n.pos.x, n.pos.y + mix(3, 14, ease(k)), n.pos.z), fov: 50 }) },
+            { t: 3.0, start: tread, each: (_, k) => { n.pos.z = o.z + mix(16, 8, k); }, cam: (k) => ({ pos: F(g, 40, 4).add(V(0, 1.1, 0)), look: V(n.pos.x, n.pos.y + mix(3, 14, ease(k)), n.pos.z), fov: 50 }) },
             { t: 2.8, start: () => { g.audio.play('roar', 1, 0.4); n.char.act.flash = 'roar'; for (const v of g.rout) v?.walkTo(F(g, 88 + Math.random() * 12, v.pos.x * 1.2), 8); }, each: (_, k) => { n.pos.z = mix(o.z + 8, o.z, k); }, cam: (k) => { const h = head(n); return { pos: h.clone().add(V(-7.4, 0.8, -11.5 + k)), look: h, fov: 42 }; } },
           ], () => { n.pos.copy(o); g.talk([...woken, ...sees], cast, () => { g.checkpoint = 1; s.go(1); }); }, { who: [n] });
         }
@@ -377,7 +377,7 @@ const kumbhaChapter = {
         if (!s.marks && !g.film.on) {
           const q = PARTS.slice(s.stage * 2, s.stage * 2 + 2);
           if (!q.length) { s.go(2); break; }
-          s.marks = q.map(([b]) => weak(g, n, b, { r: s.stage ? 0.24 : 0.20, hits: 4, then: () => { n.hp -= 13; n.char.reel.hit(V(0, 0, -1), 1); g.combat.health = Math.min(g.combat.max, g.combat.health + 12); } }));
+          s.marks = q.map(([b]) => weak(g, n, b, { r: s.stage ? 0.24 : 0.20, hits: 7, then: () => { n.hp -= 13; n.char.reel.hit(V(0, 0, -1), 1); g.combat.health = Math.min(g.combat.max, g.combat.health + 12); } }));
         }
         if (s.marks && s.marks.every((k) => k.gone)) {
           s.marks = null; s.stage++; g.bow.marks.length = 0; n.daze = 3.4; g.audio.play('roar', 1, 0.45); g.might.gain(0.3);
@@ -441,13 +441,13 @@ const kumbhaChapter = {
     }
     if (s.throw < 0 && s.stage === 0 && d > 18) {
       s.throw = 3.2; const k = Math.random() < 0.5 ? 1 : 3;
-      for (let i = 0; i < k; i++) hurl(g, V(n.pos.x + (i - 1) * 2, n.pos.y + 15, n.pos.z), G(g, m.pos, (Math.random() - 0.5) * 4 + m.vel.x + (i ? (i - 1.5) * 11 : 0), (Math.random() - 0.5) * 4 + m.vel.z), { size: k > 1 ? 2.2 : 3.6, harm: k > 1 ? 11 : 17 });
+      const size = k > 1 ? 2.2 : 3.6, harm = k > 1 ? 11 : 17, to = (i) => G(g, m.pos, (Math.random() - 0.5) * 4 + m.vel.x + (i ? (i - 1.5) * 11 : 0), (Math.random() - 0.5) * 4 + m.vel.z);
+      pitchStone(g, n, () => to(0), { size, harm, len: 1.3, more: (p) => { for (let i = 1; i < k; i++) hurl(g, p.clone().add(V((i - 1.5) * 4, 0, 0)), to(i), { size, harm }); } });
       g.audio.play('grunt', 1, 0.45);
     } else if (s.throw < 0) { s.throw = 4.5; s.rush = 2.2; g.audio.play('roar', 1, 0.45); }
     s.rush = Math.max(0, (s.rush ?? 0) - dt);
     // Back over his own dead he does not go; nor into the sea.
     const v = s.rush > 0 ? 8 : 3.2;
-    s.foot = (s.foot ?? 0) + dt * v / 8.4; if (s.foot > 1) { s.foot = 0; g.cam.shake = Math.max(g.cam.shake, clamp(0.9 - d / 60, 0.1, 0.6)); g.audio.play('thud', clamp(1.1 - d / 70, 0.2, 1), 0.35); }
     return steer(V(m.pos.x, 0, m.pos.z), v) ? v : 0;
   },
   checkpoint(g, n) {

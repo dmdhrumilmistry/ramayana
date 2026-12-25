@@ -35,6 +35,7 @@ import { Might } from './game/might.js';
 import { Scenes } from './game/scenes.js';
 import { Archery } from './game/archery.js';
 import { Trail } from './fx/trail.js';
+import { Streaks } from './fx/streak.js';
 import { gauge } from './player/shape.js';
 import { Blood } from './fx/blood.js';
 import { Fire } from './game/fire.js';
@@ -292,6 +293,7 @@ async function boot() {
   g.might = new Might(g);
   g.film = new Scenes(g);
   g.bow = new Archery(g);
+  g.streaks = new Streaks(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
   g.trail = new Trail(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
   g.sweep = localStorage.getItem('sundara.sweep') !== '0'; // motion blur
   await beastsReady;
@@ -770,6 +772,7 @@ function tick(dt) {
   if (g.fire.count > 0) g.fire.update(dt);
 
   g.deeds.update(dt);
+  g.streaks.update(dt, g.camera.position);
   g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active, lens: g.camera.position });
   g.household.update();
   g.loose.update(dt, g);
