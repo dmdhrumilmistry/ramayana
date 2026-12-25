@@ -4,6 +4,8 @@
 // change only how a scene goes, a few are remembered (g.flags) and come
 // back later.
 
+import { giveRing, ringLens } from './scenes.js';
+
 const N = (text) => ['', text];
 
 // ------------------------------------------------------------ Mahendra
@@ -140,6 +142,15 @@ export const trijata = [
   N('Hanumān, hidden among the leaves, heard every word.'),
 ];
 
+export const ravanaThreatens = [
+  ['Rāvaṇa', 'Why do You hide Yourself when I come? Every river has turned to me, and every king, and the gods sweep my floors. Look at me once.', 'proud open'],
+  N('She drew a blade of grass from the ground, and laid it between them, and spoke to that.'),
+  ['Sītā', 'Send me back to my husband, and ask his pardon. You stole me when he was away. A dog does not stand before two tigers, and you did not stand before those brothers.', 'resolve shake'],
+  ['Rāvaṇa', 'You have two months. When they are over, if You have not come to me of Your own will, my cooks will cut You up for my breakfast.', 'angry point'],
+  ['Sītā', 'I could burn you to ashes where you stand. I do not, because Rāma has not told me to.', 'stern'],
+  N('For a moment he could not find an answer. Then he turned round, and all the torches went with him.'),
+];
+
 export const fromTheBranches = [
   N('Rāvaṇa was gone. Sītā sat alone, weeping, surrounded by the Rākṣasīs. Hanumān considered how to speak to her without frightening her.'),
   { choose: [
@@ -168,8 +179,9 @@ export const sitaTalk = [
     ] },
   ] },
   ['Sītā', 'Yes... that is my Rāma.', 'tender heart'],
+  { do: (g) => { g.audio.play('bell', 0.7, 1.25); if (g.sita) g.sita.restClip = 'cry'; giveRing(g); } },
+  { cam: (g) => ringLens(g) },
   ['Hanumān', 'And here is a sign He gave me for You: His own ring.', 'tender offer'],
-  { do: (g) => { g.audio.play('bell', 0.7, 1.25); if (g.sita) g.sita.restClip = 'cry'; } },
   N('He handed it to Sītā and She knew it at once. She was now convinced by Hanumān.'),
   ['Sītā', 'Is He well? Does He still think of me? Why has He not come?', 'plead heart'],
   { choose: [

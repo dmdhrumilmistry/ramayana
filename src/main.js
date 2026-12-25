@@ -929,7 +929,7 @@ function poseHero(dt) {
     set('carry', c.mace && ((m.mode === 'ground' && !talk) || m.mode === 'air') && !fighting && !g.deeds.load && !g.deeds.riders.length ? 1 : 0);
     set('arms', fighting && hs0(m) < 5 * m.size ? 1 : 0);
     // What he is doing shows on his face.
-    c.act.flash = g.deeds.strain > 0.05 ? 'effort' : m.joy ? 'joy' : g.might.feat && (g.might.feat.kind === 'roar' || g.might.feat.step === 0) ? 'roar' : c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.scaling || m.mode === 'wallrun' ? 'effort' : null;
+    c.act.flash = g.deeds.strain > 0.05 ? 'effort' : m.fright ? 'fear' : m.joy ? 'joy' : g.might.feat && (g.might.feat.kind === 'roar' || g.might.feat.step === 0) ? 'roar' : c.pain.mood ? c.pain.mood : m.strike > 0 || fighting ? 'angry' : m.charge > 0.15 ? 'effort' : m.mode === 'fly' ? 'joy' : m.mode === 'swing' || (m.mode === 'air' && m.vel.y > 6) ? 'joy' : m.mode === 'air' && m.vel.y < -16 ? 'wonder' : m.mode === 'climb' || m.scaling || m.mode === 'wallrun' ? 'effort' : null;
     // Out of his depth: the crawl when he has somewhere to go, else he treads
     // water. Either way the mace is slung on his back and both arms work.
     const swim = m.mode === 'swim', prone = swim ? m.prone : 0;

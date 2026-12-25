@@ -13,7 +13,7 @@ import { Waves } from './deeds.js';
 import { BEFORE } from './before.js';
 import { AFTER } from './after.js';
 import { ROAM } from './roam.js';
-import { lankaComes, lankaFalls, ashore, surasaRises, surasaOpens } from './scenes.js';
+import { lankaComes, lankaFalls, ashore, surasaRises, surasaOpens, mainakaRises, shadowCaught, tailLit } from './scenes.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Q = {
@@ -161,7 +161,10 @@ const SUNDARA = [
           if (g.m.mode !== 'fly' && g.m.mode !== 'air') g.hud.setPrompt('In the air, <kbd>Shift</kbd> + <kbd>Space</kbd> takes flight again.');
           break;
         case 1:
-          if (s.enter()) { g.say(Q.mainaka); g.goal('Maināka rises from the sea', 'Touch his golden peak respectfully, then fly on. Do not rest.', g.mainaka.peak, 'Peak'); }
+          if (s.enter()) {
+            if (!g.flags.metMainaka && g.mainaka.rise < 0.5) { g.flags.metMainaka = true; g.cam.cut = true; mainakaRises(g, () => { g.cam.yaw = Math.atan2(g.m.pos.x - g.mainaka.peak.x, g.m.pos.z - g.mainaka.peak.z); }); }
+            g.say(Q.mainaka); g.goal('Maināka rises from the sea', 'Touch his golden peak respectfully, then fly on. Do not rest.', g.mainaka.peak, 'Peak'); 
+          }
           g.target = g.mainaka.peak;
           if (!s.talked && g.m.pos.distanceTo(g.mainaka.peak) < 45) {
             s.talked = true;
@@ -201,6 +204,7 @@ const SUNDARA = [
           if (g.setEv === 'seize') {
             g.say(Q.shadow, '', 6);
             g.audio.play('roar', 0.8, 0.7);
+            if (!g.flags.caught) { g.flags.caught = true; shadowCaught(g); }
             g.goal('Simhika holds your shadow', 'Dive (<kbd>Q</kbd>) straight into her open mouth and tear your way out.', g.simhika.mouth, 'Simhika');
           }
           if (g.simhika.grip > 0) g.target = g.simhika.mouth;
@@ -443,10 +447,15 @@ const SUNDARA = [
           }
           if (s.ravana) {
             const r = s.ravana.pos;
-            g.cam.cinematic = { pos: V(r.x + 10, r.y + 7, r.z + 14), look: V(r.x, r.y + 1.6, r.z), rate: 1.5, fov: 45 };
-            if (s.ravana.behave === 'idle') s.ravana.clip = 'talk';
+            if (s.ravana.behave !== 'idle') g.cam.cinematic = { pos: V(r.x + 10, r.y + 7, r.z + 14), look: V(r.x, r.y + 1.6, r.z), rate: 1.5, fov: 45 };
+            else if (!s.speaks) {
+              // What Hanumān hears from the leaves.
+              s.speaks = true;
+              g.cam.cinematic = null;
+              g.talk(S.ravanaThreatens, { 'Rāvaṇa': s.ravana, 'Sītā': g.sita }, () => { s.said = true; }, { overheard: true });
+            }
           }
-          if (s.t > (s.ravana ? 24 : 4)) s.go(2);
+          if (s.said || (!s.ravana && s.t > 4) || (!s.speaks && s.t > 40)) s.go(2);
           break;
         case 2:
           if (s.enter()) {
@@ -468,6 +477,7 @@ const SUNDARA = [
         case 3:
           if (s.enter()) {
             g.say(Q.veil, '', 6);
+            g.ring?.removeFromParent(); g.ring = null;
             g.m.sizeTarget = 0.35;
           }
           if (s.t > 4) g.next();
@@ -589,13 +599,13 @@ s.waves = new Waves(g, WAVES, () => {
             s.free = false;
             g.goal('Rāvaṇa’s court', 'You are bound. Answer them.');
             g.talk(S.court, speakers, () => {
-              s.free = true;
               g.checkpoint = 1;
-              g.tailFire = true;
-              g.audio.play('ignite', 1, 0.8);
+              tailLit(g, () => {
+              s.free = true;
               g.hud.setStrip('Hanumān shrank, slipped his bonds, grew again and sprang onto the rooftops.');
               for (const [k, n] of Object.entries(g.court)) if (n) g.cast.remove(n);
               g.court = {};
+              });
             });
           }
           if (s.free) s.go(1);

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { RISHYAMUKA, PAMPA, KISHKINDHA } from '../world/layout.js';
 import { U } from '../render/look.js';
 import { onGround } from './deeds.js';
-import { mount, dismount, bowshot } from './scenes.js';
+import { mount, dismount, bowshot, disguise } from './scenes.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const N = (t) => ['', t];
@@ -227,10 +227,10 @@ const pampaChapter = {
         if (s.enter()) g.goal('Go down to the two strangers by the lake', 'Swing from tree to tree with <kbd>E</kbd>, or run down through the woods.', g.shore, 'Strangers');
         if (m.pos.distanceTo(g.shore) < 34 && m.mode === 'ground' && !s.stop) {
           s.stop = true;
-          g.deeds.mask('sage');
+          disguise(g, 'sage');
           g.goal('Speak with them', 'Walk up to them. They see a mendicant.', g.shore, 'Strangers');
         }
-        if (s.stop && !s.done && m.pos.distanceTo(g.shore) < 5 && m.mode === 'ground') {
+        if (s.stop && !s.done && m.pos.distanceTo(g.shore) < 5 && m.mode === 'ground' && !g.film.on) {
           s.done = true;
           g.talk(strangers, { 'Rāma': rama, 'Lakṣmaṇa': lak }, () => { g.checkpoint = 2; s.go(2); });
         }

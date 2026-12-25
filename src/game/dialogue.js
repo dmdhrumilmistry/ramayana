@@ -9,6 +9,7 @@
 //                                 then the script carries on after the choice
 //   { if: (g) => bool, then: [...], else: [...] }
 //   { show: (g) => npc }          the camera looks at that one until the next show
+//   { cam: (g) => ({ pos, look, fov }) }  where the lens stands for the next line
 //   { do: (g) => {} }             a side effect (a sound, a clip, a flag)
 //
 // While a conversation runs Hanumān is held still, the speakers face each
@@ -68,7 +69,7 @@ export class Dialogue {
     this.hush();
     const done = this.onDone;
     this.stack = null;
-    this.shot = null;
+    this.shot = null; this.lens = this.track = null;
     this.line = null;
     this.choices = null;
     this.onDone = null;
@@ -93,6 +94,7 @@ export class Dialogue {
       const e = top.list[top.i++];
       if (Array.isArray(e)) { this.say(e[0], e[1], undefined, e[2]); return; }
       if (e.do) { e.do(g); continue; }
+      if (e.cam) { this.lens = e.cam; continue; }
       if ('show' in e) { this.shot = typeof e.show === 'function' ? e.show(g) : e.show; if (this.shot) this.show(this.shot, e.near); else { g.cam.cinematic = null; g.cam.cut = true; } continue; }
       if (e.if) { const branch = e.if(g) ? e.then : e.else; if (branch) this.stack.push({ list: branch, i: 0 }); continue; }
       if (e.choose) {
@@ -193,6 +195,8 @@ export class Dialogue {
   /** Put the camera on whoever is speaking, over the listener's shoulder. */
   frame(who) {
     const g = this.g;
+    this.track = this.lens ?? null; this.lens = null;
+    if (this.track) { g.cam.cinematic = { ...this.track(g), cut: true, rate: 9999 }; return; }
     if (this.shot) return;
     const npc = Object.values(this.npcs).find((f) => f);
     if (!npc) {
@@ -241,6 +245,7 @@ export class Dialogue {
   }
 
   update(dt, I) {
+    if (this.active && this.track && this.g.cam.cinematic) { const v = this.track(this.g); this.g.cam.cinematic.pos.copy(v.pos); this.g.cam.cinematic.look.copy(v.look); }
     const shot = this.active && this.g.cam.cinematic, F = shot?.follow;
     if (F) {
       const now = headOf(F.char, F.pos, F.k), k = 1 - Math.exp(-dt * 5);

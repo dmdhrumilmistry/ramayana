@@ -388,3 +388,87 @@ export function surasaOpens(g, done) {
     },
   ], done, { who: [S.she] });
 }
+
+/** Maināka: gold breaking out of the sea. */
+export function mainakaRises(g, done) {
+  const M = g.mainaka, m = g.m, c = V(M.peak.x, 0, M.peak.z), d = V(c.x - m.pos.x, 0, c.z - m.pos.z).normalize(), side = V(d.z, 0, -d.x);
+  const at = c.clone().addScaledVector(d, -560).setY(Math.max(110, Math.min(170, m.pos.y)));
+  g.film.play([
+    {
+      t: 4, start: () => { g.audio.play('thud', 1, 0.3); g.audio.play('splash', 1, 0.35); },
+      each: (_, k) => { hang(g, at, c); M.rise = Math.max(M.rise, 0.78 * k); g.cam.shake = 0.5; },
+      cam: (k) => ({ pos: c.clone().addScaledVector(d, mix(-430, -390, k)).addScaledVector(side, 150).setY(mix(7, 14, k)), look: c.clone().setY(mix(25, 95, ease(k))), fov: 50, solid: false }),
+    },
+    {
+      t: 2.6, start: () => g.audio.play('bell', 0.6, 0.6),
+      each: (_, k) => { hang(g, at, c); M.rise = Math.max(M.rise, mix(0.78, 1, k)); },
+      cam: (k) => ({ pos: at.clone().addScaledVector(d, mix(-4.4, -5.6, k)).addScaledVector(side, -2.0).add(V(0, 2.1, 0)), look: c.clone().setY(M.peak.y * 0.7), fov: 44, solid: false }),
+      end: () => { M.rise = 1; },
+    },
+  ], done);
+}
+
+/** Siṁhikā: the shadow stops, and so does he. */
+export function shadowCaught(g, done) {
+  const m = g.m, at = m.pos.clone(), w = g.simhika.group.position, d = V(w.x - at.x, 0, w.z - at.z).normalize(), side = V(d.z, 0, -d.x);
+  const to = w.clone();
+  g.film.play([
+    { // It has him.
+      t: 1.5, start: () => { g.audio.play('roar', 0.6, 0.45); },
+      each: (_, k) => { hang(g, at, to); m.pos.y -= 1.5 * k; m.fright = 1; g.cam.shake = 0.6; },
+      cam: (k) => { const h = headAt({ char: g.hero.char }); return { pos: h.clone().addScaledVector(d, 1.9 - 0.4 * k).addScaledVector(side, 0.5).add(V(0, 0.35, 0)), look: h, fov: 40, blur: 0.8 }; },
+    },
+    { // And what has him.
+      t: 3,
+      start: () => { g.audio.play('roar', 1, 0.5); },
+      each: (_, k) => { hang(g, at, to); m.pos.y -= 1.5 + 5 * k; g.cam.shake = 0.35; g.simhika.group.scale.setScalar(Math.max(g.simhika.group.scale.x, ease(k))); },
+      cam: (k) => ({ pos: m.pos.clone().addScaledVector(d, -5.5).addScaledVector(side, 1.6).add(V(0, mix(4.5, 7, k), 0)), look: m.pos.clone().lerp(w, 0.6), fov: 58, solid: false }),
+      end: () => { m.fright = 0; },
+    },
+  ], done);
+}
+
+/** He goes round a turn of the path as one man, and comes out as another. */
+export function disguise(g, kind, done) {
+  const m = g.m;
+  m.vel.set(0, 0, 0);
+  g.film.play([
+    { t: 1.5, cam: (k) => ({ pos: by(g, 2.1, mix(1.5, 1.1, k), 1.25), look: by(g, 0, 0, 1.35), fov: 40, blur: 0.7 }) },
+    {
+      t: 2.4, start: () => { g.deeds.mask(kind); },
+      cam: (k) => { const a = mix(0.45, -0.5, ease(k)); return { pos: by(g, 2.3 * Math.cos(a), 2.3 * Math.sin(a), mix(0.4, 1.35, ease(k))), look: by(g, 0, 0, mix(0.7, 1.3, ease(k))), fov: 42, blur: 0.7 }; },
+    },
+  ], done);
+}
+
+/** They have wrapped it in rags and oil, and put a torch to it. */
+export function tailLit(g, done) {
+  const m = g.m, tip = () => g.hero.tail.tip.clone();
+  m.vel.set(0, 0, 0);
+  const side = V(Math.cos(m.heading), 0, -Math.sin(m.heading));
+  g.film.play([
+    { t: 1.1, cam: () => ({ pos: tip().addScaledVector(side, 1.3).add(V(0, 0.25, 0)), look: tip(), fov: 40, blur: 0.8 }) },
+    {
+      t: 1.9, cut: false, start: () => { g.tailFire = true; g.audio.play('ignite', 1, 0.8); },
+      cam: (k) => ({ pos: tip().addScaledVector(side, 1.3 + 0.9 * k).add(V(0, 0.25, 0)), look: tip(), fov: 42, blur: 0.8 }),
+    },
+    { // Cold as snow. He begins to smile.
+      t: 2.4, start: () => { m.joy = 1; },
+      cam: (k) => ({ pos: by(g, mix(1.35, 1.05, k), 0.55, 1.42), look: by(g, 0, 0, 1.58), fov: 36, blur: 0.9 }),
+      end: () => { m.joy = 0; g.tailFire = true; },
+    },
+  ], done);
+}
+
+/** Rāma's ring, on his open palm. */
+export function giveRing(g) {
+  const o = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: '#f0b44a', metalness: 1, roughness: 0.22, emissive: '#4a2a06' });
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.0115, 0.0024, 10, 36), gold), stone = new THREE.Mesh(new THREE.OctahedronGeometry(0.0058, 1), new THREE.MeshStandardMaterial({ color: '#c01028', roughness: 0.08, emissive: '#500008' }));
+  stone.position.y = 0.0145; o.add(band, stone);
+  g.ring?.removeFromParent();
+  g.ring = g.hero.char.attach('RightHand', o, [0, 0.115, 0.03], [Math.PI / 2, 0, 0], g.m.size);
+}
+export const ringLens = (g) => {
+  const m = g.m, r = g.ring.getWorldPosition(V(0, 0, 0)), h = headAt({ char: g.hero.char }), d = r.clone().sub(h).setY(0).normalize();
+  return { pos: r.clone().addScaledVector(d, 0.24 * m.size).add(V(d.z * 0.14 * m.size, 0.20 * m.size, -d.x * 0.14 * m.size)), look: r, fov: 34, blur: 1 };
+};

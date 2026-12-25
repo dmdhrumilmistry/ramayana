@@ -12,19 +12,20 @@ Whatever a scene would have done is still done if it is passed over.
 | Chapter | Moment | What is shown | State |
 | --- | --- | --- | --- |
 | The Child and the Sun | Indra's bolt | the flash, and the fall out of the sky | done |
-| Two Strangers | the disguise | Hanumān becomes a mendicant, and himself again | planned |
+| Two Strangers | the disguise | Hanumān becomes a mendicant, and himself again | done |
 | Two Strangers, the bridge | onto his shoulders | he grows, kneels, holds out his palms, lifts the brothers, stands | done |
 | Two Strangers, the bridge | down again | he kneels, lowers them, and grows small | done |
 | Kiṣkindhā | Vālī is shot | Rāma's eyes, along the shaft, behind the arrow, the blow slowed | done |
 | Mahendra | the leap | the hill breaks under him | done |
-| The leap | Maināka | the mountain comes up out of the sea | planned |
+| The leap | Maināka | the mountain comes up out of the sea | done |
 | The leap | Surasā | the mother of nāgas rises, speaks, opens her mouth, and blesses him | done |
-| The leap | Siṁhikā | something takes hold of his shadow | planned |
+| The leap | Siṁhikā | something takes hold of his shadow | done |
 | The leap | the far shore | he lands, and sees Laṅkā on its hill | done |
 | Laṅkā's gate | the goddess bars the way | she drops out of the dark | done |
 | Laṅkā's gate | "Spare me" | she falls, and gets to her knees | done |
-| The grove | the ring | Sītā takes it and looks at it | planned |
-| The fire | the tail is lit | wrapped, oiled, lit, and he smiles | planned |
+| The grove | Rāvaṇa comes | the torches, his threat, and her answer | done |
+| The grove | the ring | Sītā takes it and looks at it | done |
+| The fire | the tail is lit | wrapped, oiled, lit, and he smiles | done |
 | The bridge | the crags | he heaves each one up out of the sand | done |
 | The northern gate | arrows from an empty sky | the brothers fall | done |
 | The herbs | the mountain | it comes up by its roots | done |
