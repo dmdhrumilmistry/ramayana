@@ -295,7 +295,8 @@ const BEAST_COLOR = /* glsl */ `
 // would smear down the cliffs. Each has a near scale and a far one: from afar
 // the near one averages to a flat tint, and a mountain needs its crags.
 export const groundMaps = { color: { value: null }, normal: { value: null } };
-const GROUND_HEAD = /* glsl */ `
+const GROUND_HEAD = /* glsl */ `uniform vec4 uTrod;
+
 precision highp sampler2DArray;
 uniform sampler2DArray tGround, tGroundN;
 varying vec4 vLand;
@@ -341,6 +342,13 @@ const GROUND_COLOR = /* glsl */ `
     w.x = max(w.x, smoothstep(.80, .66, N.y) * (1. - vLand.z));
     // Here and there the turf is worn through to the earth.
     float worn = smoothstep(.61, .82, vnoise(p.xz * .052 + 40.) * .62 + vnoise(p.xz * .31 + 7.) * .26 + vnoise(p.xz * 1.3) * .12);
+    float mire = 0.;
+    if (uTrod.w > 0.) {
+      float clump = vnoise(p.xz * .075 + 3.) * .55 + vnoise(p.xz * .33 + 11.) * .30 + vnoise(p.xz * 1.7) * .15;
+      float in_ = uTrod.w * smoothstep(1., .55, length(p.xz - uTrod.xy) / uTrod.z);
+      worn = max(worn, 1.45 * in_ * smoothstep(.36, .56, clump));
+      mire = in_ * smoothstep(.42, .70, clump) * (.6 + .4 * vnoise(p.xz * .5 + 20.));
+    }
     float bare = w.z; w.z = max(w.z, worn * .66 * (1. - w.x) * (1. - w.w) * step(.4, p.y));
     w.y = max(0., 1. - w.x - w.z - w.w);
     Lay L0, L1, L2, L3;
@@ -379,6 +387,7 @@ const GROUND_COLOR = /* glsl */ `
     }
     L1.c = mix(vec3(dot(L1.c, vec3(.3, .6, .1))), L1.c, .70);
     c = q.x * L0.c * mix(vec3(1.), tint, .55) + q.y * L1.c * tint + q.z * L2.c * mix(vec3(1.), tint, .5) * mix(vec3(1.), vec3(1.02, .86, .62), smoothstep(.02, .3, w.z - bare)) + q.w * L3.c;
+    c *= mix(vec3(1.), vec3(.56, .50, .46), mire);
     #ifdef FINE
       float up = mix(1., .8, k);
       vec3 flat_ = vec3(N.x, N.y, N.z) + vec3(q.y * L1.n.x + q.z * L2.n.x * 1.1 + q.w * L3.n.x * .8, 0., q.y * L1.n.y + q.z * L2.n.y * 1.1 + q.w * L3.n.y * .8) * up;
@@ -581,6 +590,8 @@ const FRAG_FOG = /* glsl */ `
 
 /** Fine skin detail, left out on the light tier. */
 export const pores = { on: true };
+/** Ground trodden bare by armies: x, z, how far, how much. */
+export const trodden = { value: new THREE.Vector4(0, 0, 1, 0) };
 
 let poreTex = null;
 /** Pores and the fine creases between them, as slopes in a tiling sheet. */
@@ -667,7 +678,7 @@ export function paint(mat, opts = {}) {
   if (opts.figure) mat.userData.wet = own; // set by the one who wears it
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, own);
-    if (surface === 'ground') Object.assign(sh.uniforms, { tGround: groundMaps.color, tGroundN: groundMaps.normal });
+    if (surface === 'ground') Object.assign(sh.uniforms, { tGround: groundMaps.color, tGroundN: groundMaps.normal, uTrod: trodden });
     if (opts.skin && pores.on) sh.uniforms.uPores = { value: poreTexture() };
     if (opts.skin) skinLight(sh);
     const defs = (opts.hair ? '#define STRANDS\nuniform float uSoft;\n' : '') + (opts.weave ? '#define WEAVE\n' : '') + (opts.figure ? `#define FIGURE\nuniform float uWet, uWetTop; uniform vec4 uWound[${WOUNDS}]; varying vec3 vBind;\n` : '') + (opts.skin && pores.on ? '#define PORES\n' : '') + (opts.metalAttr ? '#define HAS_METAL\n' : '') + (surface === 'sheet' ? '#define HAS_ROOM\n' : '') + (surface && mat.normalMap ? '#define USE_PACKED_NORMALMAP\n' : '') + ((surface === 'ground' || surface === 'sheet') && pores.on ? '#define FINE\n' : '');

@@ -6,38 +6,47 @@ import * as THREE from 'three';
 
 const MAX = 90, CELLS = 4;
 
-/** Four splashes in one sheet: a pool with fingers, and drops flung from it. */
+/**
+ * Sixteen stains in one sheet, as how deep the blood lies: the first eight
+ * dropped straight down (a pool with a broken edge and a few satellites), the
+ * others thrown (long drops that point the way they flew, and fine spatter).
+ */
 function sheet() {
-  const S = 512, c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d');
-  g.fillStyle = '#fff';
-  const R = S / CELLS;
+  const S = 512, R = S / CELLS, data = new Uint8Array(S * S * 4);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const P = Float32Array.from({ length: 1024 }, rnd);
+  const noise = (x, y) => {
+    const X = Math.floor(x), Y = Math.floor(y), u = x - X, v = y - Y, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v), h = (i, j) => P[((X + i) * 37 + (Y + j) * 131) & 1023];
+    return (h(0, 0) * (1 - a) + h(1, 0) * a) * (1 - b) + (h(0, 1) * (1 - a) + h(1, 1) * a) * b;
+  };
   for (let k = 0; k < CELLS * CELLS; k++) {
-    const cx = (k % CELLS + 0.5) * R, cy = (Math.floor(k / CELLS) + 0.5) * R;
-    const blob = (x, y, r, rough) => {
-      g.beginPath();
-      const n = 30, w = [rnd() * 6, rnd() * 6, rnd() * 6];
-      for (let i = 0; i <= n; i++) {
-        const a = (i / n) * 6.2832, q = r * (1 + rough * (0.5 * Math.sin(a * 3 + w[0]) + 0.35 * Math.sin(a * 5 + w[1]) + 0.3 * Math.sin(a * 9 + w[2])));
-        g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
-      }
-      g.fill();
-    };
-    blob(cx, cy, R * (0.12 + 0.09 * rnd()), 0.28);
-    for (let i = 0; i < 13; i++) {
-      const a = rnd() * 6.2832, d = R * (0.16 + 0.27 * rnd() ** 0.8), r = R * 0.034 * (1 - d / R) * (0.4 + rnd());
-      blob(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r, 0.15);
-      if (rnd() < 0.5) { // a finger drawn out toward the drop
-        g.beginPath(); g.moveTo(cx + Math.cos(a + 0.12) * R * 0.1, cy + Math.sin(a + 0.12) * R * 0.1);
-        g.lineTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d); g.lineTo(cx + Math.cos(a - 0.12) * R * 0.1, cy + Math.sin(a - 0.12) * R * 0.1); g.fill();
+    const thrown = k >= 8, drops = [];
+    if (!thrown) {
+      const n = 3 + Math.floor(rnd() * 4), r = 0.10 + 0.05 * rnd();
+      for (let i = 0; i < n; i++) { const a = rnd() * 6.28, d = i ? r * (0.5 + rnd() * 0.8) : 0; drops.push([Math.cos(a) * d, Math.sin(a) * d, r * (i ? 0.4 + rnd() * 0.5 : 1), 1, 1]); }
+      for (let i = 0; i < 22; i++) { const a = rnd() * 6.28, d = 0.17 + 0.25 * rnd() ** 1.4; drops.push([Math.cos(a) * d, Math.sin(a) * d, 0.004 + 0.016 * rnd() ** 3, 1, 0.8]); }
+    } else {
+      for (let i = 0; i < 46; i++) {
+        const far = rnd(), a = (rnd() - 0.5) * (0.5 + 0.5 * rnd()), d = -0.36 + 0.76 * far, r = 0.006 + 0.032 * rnd() ** 3.2 * (1.2 - far * 0.6);
+        drops.push([Math.sin(a) * (d + 0.44) * 0.62, d, r, 1.5 + 2.2 * rnd() * far, 0.55 + 0.45 * rnd()]);
       }
     }
+    const ox = (k % CELLS) * R, oy = Math.floor(k / CELLS) * R, q = k * 17.3;
+    for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+      let u = (x + 0.5) / R - 0.5, v = 0.5 - (y + 0.5) / R; // (down the sheet is forward on the ground)
+      const e = Math.max(Math.abs(u), Math.abs(v));
+      u += (noise(u * 9 + q, v * 9) - 0.5) * 0.055 + (noise(u * 30 + q, v * 30) - 0.5) * 0.02; v += (noise(u * 9, v * 9 + q) - 0.5) * 0.055 + (noise(u * 30, v * 30 + q) - 0.5) * 0.02;
+      let t = 0;
+      for (const [dx, dy, r, long, w] of drops) { const a = (u - dx) / r, b = (v - dy) / (r * long), m = a * a + b * b; if (m < 4) t += w * Math.exp(-m * 1.1); }
+      t *= 1 - Math.max(0, (e - 0.44) / 0.06);
+      const i = ((oy + y) * S + ox + x) * 4, c = Math.max(0, Math.min(255, t * 190));
+      data[i] = data[i + 1] = data[i + 2] = c; data[i + 3] = 255;
+    }
   }
-  const t = new THREE.CanvasTexture(c);
-  t.anisotropy = 4;
+  const t = new THREE.DataTexture(data, S, S);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.anisotropy = 4; t.needsUpdate = true;
   return t;
 }
 
@@ -61,9 +70,12 @@ export class Blood {
         vAlphaMapUv = (uv + vec2(mod(aCell, ${CELLS}.), floor(aCell / ${CELLS}.))) / ${CELLS}.; vLook = aLook;`);
       sh.fragmentShader = 'varying vec2 vLook;\n' + sh.fragmentShader
         .replace('#include <alphamap_fragment>', `float thick = texture2D(alphaMap, vAlphaMapUv).g;
-          diffuseColor.a *= smoothstep(.25, .75, thick) * vLook.x;
-          diffuseColor.rgb = mix(vec3(.17, .004, .005), vec3(.055, .008, .006), vLook.y);`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.34, .9, vLook.y);');
+          // Deep in the middle, thin toward the edge, where it dries to a dark line;
+          // what soaks in is seen through.
+          float lies = smoothstep(.30, .40, thick), rim = lies * (1. - smoothstep(.40, .62, thick)), deep = smoothstep(.45, .95, thick);
+          diffuseColor.a *= lies * mix(.62, .93, max(deep, rim * .8)) * vLook.x * mix(1., .80, vLook.y);
+          diffuseColor.rgb = mix(mix(vec3(.20, .012, .008), vec3(.085, .004, .004), max(deep, rim * .75)), mix(vec3(.085, .026, .014), vec3(.036, .010, .007), max(deep, rim * .7)), vLook.y);`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(.55, .22, deep), .92, smoothstep(.1, .8, vLook.y));');
     };
     this.mesh = new THREE.InstancedMesh(geo, mat, MAX);
     this.mesh.frustumCulled = false;
@@ -99,7 +111,8 @@ export class Blood {
       t = (vy + Math.sqrt(Math.max(0, vy * vy + 19.6 * Math.max(0, p.y - y)))) / 9.8;
     }
     if (t > 2.5) return;
-    this.falling.push({ t, x: p.x + vx * t, z: p.z + vz * t, y: p.y, size });
+    const v = Math.hypot(vx, vz);
+    this.falling.push({ t, x: p.x + vx * t, z: p.z + vz * t, y: p.y, size: size * (v > 2.6 ? 1.25 : 0.9), way: v > 2.6 ? Math.atan2(vx, vz) : null });
   }
 
   /** Blood that wells out from under one who lies there. */
@@ -111,8 +124,8 @@ export class Blood {
     if (n.y < 0.5) return;
     const i = this.next;
     this.next = (this.next + 1) % MAX;
-    this.live[i] = { x: f.x, y, z: f.z, n: n.clone(), size: f.size * 3.2, turn: Math.random() * 6.28, age: 0, slow: f.slow };
-    this.cell.setX(i, Math.floor(Math.random() * CELLS * CELLS));
+    this.live[i] = { x: f.x, y, z: f.z, n: n.clone(), size: f.size * 3.2, turn: f.way ?? Math.random() * 6.28, age: 0, slow: f.slow };
+    this.cell.setX(i, (f.way != null ? 8 : 0) + Math.floor(Math.random() * 8));
     this.cell.needsUpdate = true;
     this.mesh.visible = true;
   }

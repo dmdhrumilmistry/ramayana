@@ -9,6 +9,7 @@ import { heightAt } from '../world/terrain.js';
 import { LANKA, GROVE, MAHENDRA, ARISTA, MAINAKA, SURASA, SIMHIKA } from '../world/layout.js';
 import { clamp, rng } from '../core/math.js';
 import * as S from './scripts.js';
+import { trodden } from '../render/paint.js';
 import { Waves } from './deeds.js';
 import { BEFORE } from './before.js';
 import { FIRST } from './princes.js';
@@ -725,7 +726,7 @@ s.waves = new Waves(g, WAVES, () => {
             g.goal('Land among the vānaras on Mahendra', 'Drop out of flight with <kbd>E</kbd>.', home, 'Mahendra');
             const p = home.clone();
             g.vanaras = {
-              'Aṅgada': g.cast.add('angada', { at: p.clone().add(V(4, 0, 6)), yaw: Math.PI, name: 'Aṅgada', clip: 'bow' }),
+              'Aṅgada': g.cast.add('angada', { at: p.clone().add(V(4, 0, 6)), yaw: Math.PI, name: 'Aṅgada' }),
               'Jāmbavān': g.cast.add('jambavan', { at: p.clone().add(V(-3, 0, 7)), yaw: Math.PI, name: 'Jāmbavān' }),
             };
           }
@@ -737,7 +738,8 @@ s.waves = new Waves(g, WAVES, () => {
             g.hud.setStrip('The vānaras stood with joined palms as he came down upon Mahendra, which shook with the force of his landing.');
             const n = g.vanaras['Aṅgada'] || g.vanaras['Jāmbavān'];
             if (n) {
-              // Walk them over to him, then talk.
+              // Palms joined, they come over to him; then they talk.
+              for (const v of Object.values(g.vanaras)) v?.char.act?.gesture?.('namaste', 3.2);
               for (const v of Object.values(g.vanaras)) if (v) v.walkTo(g.m.pos.clone().add(V(v === n ? 1.8 : -1.8, 0, 2.5)), 2.2);
             }
             s.wait = n ? 2.5 : 0;
@@ -835,6 +837,7 @@ export class Story {
     g.goalTarget = null;
     g.checkpoint = 0;
     g.waveFrom = 0;
+    trodden.value.w = 0;
     g.seen = 0;
     g.combat.reset();
     g.stealth = false;

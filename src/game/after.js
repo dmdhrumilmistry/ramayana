@@ -8,6 +8,7 @@ import { heightAt } from '../world/terrain.js';
 import { LANKA, SETU } from '../world/layout.js';
 import { assets } from '../world/assets.js';
 import { onGround, Waves } from './deeds.js';
+import { trodden } from '../render/paint.js';
 import { wreath, stow } from './acts.js';
 import { mount, dismount, heave, bowshot } from './scenes.js';
 
@@ -227,6 +228,7 @@ const gateChapter = {
     g.m.canFly = false;
     g.combat.felled = 0;
     const p = onGround(g, field(34, 0).x, field(34, 0).z);
+    trodden.value.set(field(40, 0).x, field(40, 0).z, 70, 0.8);
     g.m.place(p, 0);
     g.cam.yaw = Math.PI;
     g.princes = [['rama', 62, -4, 'Rāma'], ['lakshmana', 63, 3, 'Lakṣmaṇa'], ['sugriva', 44, 6, 'Sugrīva'], ['vibhishana', 66, 9, 'Vibhīṣaṇa']].map(([k, d, e, name]) => { const f = field(d, e); return g.cast.add(k, { at: onGround(g, f.x, f.z), yaw: 0, name }); });

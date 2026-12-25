@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { clamp, damp, angleDelta, smoothstep } from '../core/math.js';
 import { assets } from '../world/assets.js';
 import { onGround } from './deeds.js';
+import { trodden } from '../render/paint.js';
 
 export const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const N = (t) => ['', t];
@@ -231,6 +232,7 @@ export function strew(g, part, n, at, from = 'parts') {
  * behind. F(g, d, side): the ground d metres out from the gate.
  */
 export function siege(g, F, { army = true } = {}) {
+  { const c = F(g, 48, 0); trodden.value.set(c.x, c.z, 92, 1); } // no grass is left where so many have fought
   let k = 7; const R = () => { const x = Math.sin(k++ * 127.1) * 43758.5453; return x - Math.floor(x); };
   const spot = (d0 = 12, d1 = 104, w = 62) => F(g, d0 + R() * (d1 - d0), (R() - 0.5) * 2 * w), E = (x, y, z) => new THREE.Euler(x, y, z, 'YXZ');
   strew(g, 'arrow', 90, () => { const p = spot(); p.y += 0.22; return { p, r: E(1.05 + R() * 0.45, R() * 6.28, 0), s: 1 }; });

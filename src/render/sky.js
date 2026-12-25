@@ -70,7 +70,8 @@ export function makeSky() {
     fragmentShader: /* glsl */ `
       uniform vec3 uSunDir, uMoonDir, uSkyTop, uSkyHorizon, uSkyGlow, uSunColor;
       uniform float uNight, uStars, uTime, uFire;
-      uniform sampler2D uCloudSky;
+      uniform sampler2D uCloudSky, uCloudSheet;
+      uniform vec4 uCloudWind;
       varying vec3 vDir;
       ${NOISE_GLSL}
       void main(){
@@ -128,6 +129,18 @@ export function makeSky() {
           float rr = acos(clamp(h, 0., 1.)) / 1.5708;
           vec2 cq = length(d.xz) > 1e-5 ? normalize(d.xz) * rr : vec2(0.);
           vec4 k = texture2D(uCloudSky, cq * .5 + .5);
+          // The picture is coarse: the small billows are put to its edges here.
+          if (k.a < .995) {
+            float far = 1. / (d.y + .035);
+            vec2 at = (d.xz * far * 1250.) / 1250. + uCloudWind.xy * 4.;
+            float lod = max(0., log2(far * .25));
+            vec2 a1 = mat2(.80, .60, -.60, .80) * at, a2 = mat2(.43, -.90, .90, .43) * at;
+            float fine = textureLod(uCloudSheet, a1 * .34, lod).b * .50 + textureLod(uCloudSheet, a2 * .83 + .37, lod + .6).b * .30 + textureLod(uCloudSheet, a1 * .9 + .11, lod + .6).a * .30 - .55;
+            float rim = 4. * k.a * (1. - k.a), near = smoothstep(9., 1.5, far);
+            float a = clamp(k.a - fine * rim * 1.25 * near, 0., 1.);
+            float grow = (1. - a) / max(.02, 1. - k.a);
+            k.rg *= clamp(grow, 0., 1.8) * (1. + fine * .35 * near); k.a = a;
+          }
           float kd = mix(sd, md, uNight);
           // Light comes on through a cloud: most when the sun stands behind it.
           float ph = .72 + .30 * kd * kd + .9 * pow(kd, 9.) + 1.8 * pow(kd, 60.) * (1. - uNight);
