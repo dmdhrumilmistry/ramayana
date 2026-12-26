@@ -3,15 +3,15 @@
 // as he runs, swings and fights, and fall back when people talk. Each part of
 // the story hands over to the next in a slow crossfade.
 
+import { get } from '../core/net.js';
+
 const DIR = 'music/', RATE = matchMedia('(pointer: coarse)').matches ? 24000 : 32000;
 // Chapters by number, for whoever asks for the music that way.
 const CHAPTER = ['dawn', 'leap', 'city', 'night', 'sita', 'havoc', 'fire', 'home'];
 
 /** Fetch a recording and unpack it at a modest rate: long pieces would fill a phone's memory at the full one. */
 export async function record(url, rate = RATE, channels = 2) {
-  const res = await fetch(url);
-  if (!res.ok || /html/.test(res.headers.get('content-type') ?? '')) throw new Error(`no ${url}`);
-  const data = await res.arrayBuffer(), AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const data = await get(url, 'arrayBuffer', { html: false }), AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const c = new AC(channels, 1, rate);
   return new Promise((ok, no) => { const p = c.decodeAudioData(data, ok, no); p?.catch?.(no); });
 }
@@ -44,7 +44,7 @@ export class Score {
 
   build() {
     this.ready = true;
-    this.index = fetch(`${DIR}index.json`).then((r) => r.json()).catch(() => null);
+    this.index = get(`${DIR}index.json`, 'json').catch(() => null);
     for (const k of ['win', 'lose']) record(`${DIR}${k}.mp3`).then((b) => { this.stings[k] = b; }).catch(() => {});
   }
 

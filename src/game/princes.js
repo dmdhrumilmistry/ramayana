@@ -4,6 +4,7 @@
 // shortened; every word spoken here is the game's own.
 
 import * as THREE from 'three';
+import { heightAt } from '../world/terrain.js';
 import { SIDDHASHRAMA, MITHILA, CHITRAKUTA, PANCHAVATI, AYODHYA } from '../world/layout.js';
 import { clamp, smoothstep, angleDelta } from '../core/math.js';
 import { onGround, Waves } from './deeds.js';
@@ -555,7 +556,7 @@ const exileChapter = {
           g.goal('', ''); g.audio.play('splash', 0.5, 0.9);
           g.film.play([
             { t: 5, start: () => {}, each: (_, k) => ride(k * 0.42), say: ['Sītā', 'Look back once. Then we will not look back again.'], cam: (k) => ({ pos: boat.position.clone().add(V(mix(5.5, 3.6, k), mix(2.2, 1.4, k), mix(6, 4, k))), look: boat.position.clone().add(V(0, 1.0, 0)), fov: 44 }) },
-            { t: 5.4, each: (_, k) => ride(0.42 + k * 0.3), cam: (k) => ({ pos: boat.position.clone().add(V(-1.2, 1.9, 4.6)), look: V(A.x, A.y + 18, A.z + 120), fov: 50 }) },
+            { t: 5.4, each: (_, k) => ride(0.42 + k * 0.3), cam: (k) => ({ pos: boat.position.clone().add(V(-0.95, 1.95, 3.6)), look: boat.position.clone().add(V(2, 4.6, -46)), fov: 50 }) },
             { t: 4.6, each: (_, k) => ride(0.72 + k * 0.28), cam: (k) => ({ pos: b.clone().add(V(-6, 2.4, 5)), look: boat.position.clone().add(V(0, 0.9, 0)), fov: 42 }) },
           ], () => { for (const [n] of seats) if (n) { n.behave = 'idle'; n.step = null; } s.over = true; }, { who: [sita, lak, g.guha] });
         }
@@ -590,7 +591,7 @@ const exileChapter = {
           const top = () => head(n).add(V(0, 0.16, 0.02));
           const bear = (k) => { const c = Math.cos(n.yaw), i = -Math.sin(n.yaw), p = w.position; n.char.hands = { L: V(p.x + c * 0.21, p.y + 0.1, p.z + i * 0.21), R: V(p.x - c * 0.21, p.y + 0.1, p.z - i * 0.21), w: k, up: 0.8, curl: 0.5 }; };
           g.film.play([
-            { t: 2.6, start: () => { n.knees = 1; g.audio.play('bell', 0.4, 0.8); }, cam: (k) => ({ pos: w.position.clone().add(V(1.3, 0.6, 0.5)), look: w.position.clone().add(V(0, 0.2, 0.2)), fov: 36, blur: 0.5 }) },
+            { t: 2.6, start: () => { n.knees = 1; g.audio.play('bell', 0.4, 0.8); }, cam: (k) => ({ pos: w.position.clone().add(V(1.05 - 0.2 * k, 0.8, -1.9)), look: w.position.clone().add(V(0, 0.62, 0.6)), fov: 38, blur: 0.4 }) },
             { t: 3.4, start: () => { n.yaw = Math.PI; }, each: (_, k) => { n.knees = 1 - ease(clamp(k * 1.6 - 0.6, 0, 1)); w.position.lerpVectors(V(C.x + 0.2, C.y - 0.14, C.z + 3.9), top(), ease(clamp(k * 1.8, 0, 1))); bear(ease(clamp(k * 3, 0, 1))); }, cam: (k) => ({ pos: V(C.x + 2.6, C.y + mix(0.9, 1.7, ease(k)), C.z + 2.6), look: V(C.x + 0.2, C.y + mix(0.9, 1.65, ease(k)), C.z + 4.7), fov: 40 }) },
             { t: 5, start: () => { n.yaw = 0; n.walkTo(V(C.x + 0.4, C.y, C.z + 16), 1.5); }, each: () => { w.position.copy(top()); bear(1); }, cam: (k) => ({ pos: V(C.x + 1.2, C.y + 1.9, C.z + 0.4 - k), look: V(C.x + 0.4, C.y + 1.5, C.z + 14), fov: 44 }) },
           ], () => s.go(8), { who: [n] });
@@ -719,10 +720,23 @@ const panchavatiChapter = {
 
 const MUTE = new Proxy({}, { get: (_, k) => (k === 'speaking' || typeof k === 'symbol' ? undefined : () => {}), set: () => true });
 /** One who can be spoken with, though he has no human form: his place in a conversation. */
+/** The most level place within r of p that is well out of the water. */
+function level(p, r) {
+  let best = p, bs = 1e9;
+  for (let i = 0; i < 40; i++) {
+    const d = r * Math.sqrt(i / 40), a = i * 2.4, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, h = heightAt(x, z);
+    if (h < 2) continue;
+    let worst = 0;
+    for (let k = 0; k < 6; k++) worst = Math.max(worst, Math.abs(heightAt(x + Math.cos(k * 1.047) * 2.6, z + Math.sin(k * 1.047) * 2.6) - h));
+    if (worst < bs) { bs = worst; best = V(x, h, z); }
+  }
+  return best;
+}
+
 export function perched(g, beast, name) {
   const h = new THREE.Vector3(), at = () => beast.at(0.36, 0, 0.2);
   const M = new THREE.Matrix4();
-  return { name, pos: beast.pos, scale: 1, yaw: beast.yaw, beast, get turnTo() { return undefined; }, set turnTo(v) {}, behave: 'idle', clip: null, char: { bones: { Head: { getWorldPosition: (o) => (o ?? h).copy(at()), get matrixWorld() { return M.makeTranslation(at()); } } }, act: MUTE, pose: {}, talkTo() {}, turn() {} } };
+  return { name, pos: beast.pos, scale: 1.6, yaw: beast.yaw, beast, get turnTo() { return undefined; }, set turnTo(v) {}, behave: 'idle', clip: null, char: { bones: { Head: { getWorldPosition: (o) => (o ?? h).copy(at()), get matrixWorld() { return M.makeTranslation(at()); } } }, act: MUTE, pose: {}, talkTo() {}, turn() {} } };
 }
 
 /** Up, and away over the trees. */
@@ -834,7 +848,7 @@ const deerChapter = {
         g.target = d?.pos ?? null;
         if (!s.hit) {
           // Round him in leaps, from tree to tree.
-          s.a += dt; const c = g.deerAt, a = s.a * 0.55, q = G(g, c, Math.cos(a) * 13, Math.sin(a * 1.6) * 11);
+          s.a += dt; const c = (g.deerAt ??= d.pos.clone()), a = s.a * 0.55, q = G(g, c, Math.cos(a) * 13, Math.sin(a * 1.6) * 11);
           d.walk(q, Math.sin(s.a * 1.3) > -0.2 ? 9 : 2.2, dt, 0.4);
           s.k.p.copy(d.pos).y += 0.95;
         } else if (!s.fell) {
@@ -897,7 +911,7 @@ const deerChapter = {
         break;
       case 6:
         if (s.enter()) {
-          const at = G(g, P, -34, 34); g.bow.off = true;
+          const at = level(G(g, P, -34, 34), 8); g.bow.off = true;
           if (!g.bird || g.bird.lost) { g.bird = new Beast(g, 'vulture', { at: at.clone().add(V(0, 0.5, 0)), yaw: 0.6, scale: 2.9 }); }
           const b = g.bird; b.pos.copy(at).y += 0.62; b.last.copy(b.pos); b.pitch = 0.05; b.roll = 0.14; b.beat = 0; b.fold = 0.32; b.life[3] = 0.32; b.neck = 0.55; b.pace = 0.6; b.herd.mesh.visible = true;
           const pt = perched(g, b, 'Jaṭāyu'); m.place(at.clone().add(V(Math.sin(0.6) * 2.6, 0, Math.cos(0.6) * 2.6)), 0.6 + Math.PI); lak?.place(at.clone().add(V(3, 0, 0.4)), -1.4);

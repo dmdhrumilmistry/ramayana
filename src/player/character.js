@@ -18,6 +18,7 @@ import { fend } from './shape.js';
 import { assets } from '../world/assets.js';
 import { clamp, damp, smoothstep, lerp } from '../core/math.js';
 import { lendFigure } from '../render/lean.js';
+import { get } from '../core/net.js';
 import { Acting } from './acting.js';
 import { Soft } from './soft.js';
 import { Body, gait, shift, turnWorld } from './body.js';
@@ -29,9 +30,7 @@ const cache = new Map();
 let last = Promise.resolve();
 /** Files come side by side, but are unpacked one by one: together they would need all the memory there is. */
 async function fetchModel(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const file = await res.arrayBuffer(), turn = last.then(() => unpack(file, url.slice(0, url.lastIndexOf('/') + 1)));
+  const file = await get(url), turn = last.then(() => unpack(file, url.slice(0, url.lastIndexOf('/') + 1)));
   last = turn.catch(() => {});
   return turn;
 }
@@ -50,7 +49,7 @@ export function loadGLB(url, once = false) {
       g.parser = null; // and with it the file
       if (once) cache.delete(url);
       return g;
-    }));
+    }).catch((e) => { cache.delete(url); throw e; })); // asked again, it is fetched again
   }
   return cache.get(url);
 }

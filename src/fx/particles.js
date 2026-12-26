@@ -95,6 +95,8 @@ export class Particles {
             vClear *= mix(1., smoothstep(wide * .5, wide * 1.5, off), step(far, 60.) * smoothstep(far + size * .5, far - size * .3, along) * .94);
             if (vClear < .02) { gl_Position = vec4(2., 2., 2., 1.); return; }
           }
+          // Nor may a petal or a spark at the very lens be a disc across the picture.
+          else if (k < 6.5) { vClear = smoothstep(size * 2. + .15, size * 7. + .9, length(mv.xyz)); if (vClear < .02) { gl_Position = vec4(2., 2., 2., 1.); return; } }
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -177,6 +179,7 @@ export class Particles {
             float a = pow(smoothstep(1., 0., r), 3.) * (1. - vAge);
             c = vec4(vec3(3.2, 2., .6) * a, 0.);
           }
+          if (k > .5 && k < 6.5 && !(k > 1.5 && k < 2.5)) c *= vClear;
           float f = 1. - exp(-vDist * uFogDensity * .6);
           c.rgb = mix(c.rgb, uFogColor * c.a, f * .7);
           gl_FragColor = c;

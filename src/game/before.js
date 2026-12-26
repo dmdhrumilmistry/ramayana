@@ -314,6 +314,23 @@ const ringTalk = [
   N('He touched the ring to his head, and turned to the south.'),
 ];
 
+/** Four months of rain, seen from the mouth of a cave. */
+function monsoon(g, rama, lak, done) {
+  const c = g.P.caveMouth, K = g.P.kishkindha, F = V(Math.sin(KISHKINDHA.gate), 0, Math.cos(KISHKINDHA.gate)), side = V(F.z, 0, -F.x);
+  const k0 = g.court(46, -16), k1 = g.court(-24, 6), sill = V(c.x - 0.3, c.y + 0.1, c.z - 3.4), sill2 = V(c.x + 1.1, c.y + 0.1, c.z - 4.6);
+  g.absent = true;
+  rama?.place(sill, 0.5); lak?.place(sill2, -0.2);
+  g.film.play([
+    { t: 6, say: ['', 'For four months it rained. The rivers went over their banks, and then the roads were rivers too.'], start: () => { g.weather.set('storm', true); g.clock = 13; g.weather.nextBolt = 99; },
+      each: (_, k) => { if (k > 0.35 && !g.struck) { g.struck = true; g.weather.strike(620, Math.atan2(k1.x - k0.x, k1.z - k0.z) + 0.25); } },
+      cam: (k) => ({ pos: V(k0.x + side.x * 5 * k, k0.y + 9 + 3 * k, k0.z + side.z * 5 * k), look: V(k1.x, k1.y + 9.5, k1.z), fov: 56, solid: false }) },
+    { t: 6.4, say: ['Rāma', 'Somewhere it is raining on Her too. And I do not even know in which country.'], start: () => { g.weather.set('rain', true); g.clock = 16.6; },
+      cam: (k) => ({ pos: V(sill.x + 1.0 - 0.5 * k, sill.y + 1.62, sill.z + 4.6 - 1.1 * k), look: V(sill.x + 0.35 - 0.25 * k, sill.y + 1.5, sill.z), fov: 36, blur: 0.5 }) },
+    { t: 5.6, say: ['', 'Then one evening the clouds went away over the sea, and there was the whole washed world.'], start: () => { g.weather.set('rain', true); g.weather.set('clear'); g.weather.over = 0.34; g.weather.rain = 0.06; g.weather.bow = 1; g.clock = 16.9; },
+      cam: (k) => ({ pos: V(K.x + 118, K.y + 46 + 10 * k, K.z + 60), look: V(K.x + 420, K.y + 88 + 16 * k, K.z + 60 + 24 * k), fov: 58 }) },
+  ], () => { g.struck = false; g.absent = false; done(); }, { who: [rama, lak].filter(Boolean) });
+}
+
 const crownChapter = {
   id: 'crown', music: 'havoc', needs: ['rama', 'lakshmana', 'sugriva', 'vanara'],
   title: 'The Crown of Kiṣkindhā',
@@ -438,11 +455,17 @@ const crownChapter = {
         break;
       case 6: {
         // Four months go by.
-        if (s.enter()) { g.hud.fadeTo(true); m.locked = true; }
-        if (s.t > 1.2 && !s.turned) {
-          s.turned = true;
+        if (s.enter()) { g.hud.fadeTo(true); m.locked = true; s.rains = 0; if (rama) rama.drawn = 0; }
+        if (s.t > 1.2 && !s.rains) {
+          s.rains = 1;
           g.garland?.removeFromParent();
           for (const n of [a, b]) if (n) g.cast.remove(n);
+          g.hud.fadeTo(false);
+          monsoon(g, rama, lak, () => { s.rains = 2; s.t = 1.3; g.hud.fadeTo(true); m.locked = true; });
+        }
+        if (s.rains === 2 && s.t > 2.2 && !s.turned) {
+          s.turned = true; s.t = 1.2;
+          g.weather.set('clear', true);
           g.clock = 15.6;
           const seat = g.P.kishkindhaSeat, k = KISHKINDHA.gate, F = V(Math.sin(k), 0, Math.cos(k)), Q = V(F.z, 0, -F.x);
           const hall = (d, e) => { const p = seat.at.clone().addScaledVector(F, d).addScaledVector(Q, e); p.y = seat.floor + 0.05; return p; };
@@ -452,7 +475,7 @@ const crownChapter = {
           m.place(hall(4.6, 0.4), k + Math.PI);
           g.cam.yaw = k; g.cam.cut = true;
         }
-        if (s.t > 2.4 && !s.talked) { s.talked = true; g.hud.fadeTo(false); m.locked = false; g.audio.music('home'); g.talk(ringTalk, { 'Sugrīva': g.king, 'Rāma': rama }, () => s.go(7)); }
+        if (s.turned && s.t > 2.4 && !s.talked) { s.talked = true; g.hud.fadeTo(false); m.locked = false; g.audio.music('home'); g.talk(ringTalk, { 'Sugrīva': g.king, 'Rāma': rama }, () => s.go(7)); }
         break;
       }
       case 7:

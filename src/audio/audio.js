@@ -26,7 +26,7 @@ function synthesize() {
   });
 }
 
-const FOLEY = ['moo', 'bleat', 'trumpet', 'peacock', 'bell', 'bellLow', 'conch', 'whip', 'hit', 'clang', 'grunt', 'cry', 'thud', 'splash', 'strike', 'roar', 'ignite', 'step', 'stepSoft', 'scrape', 'chirp', 'koel'];
+const FOLEY = ['thunder', 'moo', 'bleat', 'trumpet', 'peacock', 'bell', 'bellLow', 'conch', 'whip', 'hit', 'clang', 'grunt', 'cry', 'thud', 'splash', 'strike', 'roar', 'ignite', 'step', 'stepSoft', 'scrape', 'chirp', 'koel'];
 
 export class Audio {
   constructor() {
@@ -115,14 +115,14 @@ export class Audio {
     if (this.master) this.master.gain.setTargetAtTime(v ? 1.5 : 0, this.ctx.currentTime, 0.1);
   }
 
-  loop(buf, gain = 0, toVerb = 0.2) {
+  loop(buf, gain = 0, toVerb = 0.2, through = null) {
     const ctx = this.ctx;
     const s = ctx.createBufferSource();
     s.buffer = buf;
     s.loop = true;
     const g = ctx.createGain();
     g.gain.value = gain;
-    s.connect(g).connect(this.master);
+    if (through) s.connect(through).connect(g).connect(this.master); else s.connect(g).connect(this.master);
     if (toVerb) { const v = ctx.createGain(); v.gain.value = toVerb; g.connect(v).connect(this.verb); }
     s.start();
     return { src: s, gain: g };
@@ -147,6 +147,9 @@ export class Audio {
     // The land's own sounds: the sea on its shore, and crickets after dark.
     this.surf = this.loop(buf('surf'), 0, 0.1);
     this.crickets = this.loop(buf('crickets'), 0, 0.05);
+    // Rain, which a roof overhead muffles.
+    this.rainDull = ctx.createBiquadFilter(); this.rainDull.type = 'lowpass'; this.rainDull.frequency.value = 9000;
+    this.rain = this.loop(buf('rain'), 0, 0.06, this.rainDull);
     this.nextBird = 0;
     this.shots = Object.fromEntries(FOLEY.map((k) => [k, buf(k)]));
   }
@@ -181,7 +184,9 @@ export class Audio {
     if (!this.ready) return;
     const t = this.ctx.currentTime;
     const sp = Math.min(1, state.speed / 70);
-    this.windGain.gain.setTargetAtTime(0.02 + sp * sp * 0.5, t, 0.15);
+    this.windGain.gain.setTargetAtTime(0.02 + sp * sp * 0.5 + (state.gale ?? 0) * 0.10, t, 0.15);
+    this.rain.gain.gain.setTargetAtTime((state.rain ?? 0) * (0.30 + 0.35 * (state.open ?? 1)), t, 0.6);
+    this.rainDull.frequency.setTargetAtTime(700 + 9500 * (state.open ?? 1) ** 2, t, 0.25);
     this.windFilter.frequency.setTargetAtTime(250 + sp * 1600, t, 0.2);
     this.fire.gain.gain.setTargetAtTime(Math.min(1, state.fire) * 0.7, t, 0.5);
     this.surf.gain.gain.setTargetAtTime((state.sea ?? 0) * 0.55, t, 0.8);
@@ -189,7 +194,7 @@ export class Audio {
     // By day the birds call from the trees, now one and now another.
     if (t > this.nextBird) {
       this.nextBird = t + 1.5 + Math.random() * 7;
-      const k = (state.grass ?? 0) * (1 - (state.night ?? 0));
+      const k = (state.grass ?? 0) * (1 - (state.night ?? 0)) * (1 - (state.rain ?? 0)); // birds sit out the rain
       if (k > 0.2) this.play(Math.random() < 0.72 ? 'chirp' : 'koel', k * (0.05 + Math.random() * 0.13), 0.85 + Math.random() * 0.35);
     }
   }

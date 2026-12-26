@@ -566,7 +566,7 @@ s.waves = new Waves(g, WAVES, () => {
   },
   // ------------------------------------------------------------------ 7
   {
-    id: 'fire', music: 'fire',
+    id: 'fire', music: 'fire', needs: ['vibhishana'],
     close: 'He put out his tail in the sea, and remembered with a start that Sītā was in the city. But fire does not burn what it honours. She was safe.',
     title: 'Lanka Ablaze',
     line: '“Set his tail alight. Then parade him around the city.”',
@@ -588,7 +588,7 @@ s.waves = new Waves(g, WAVES, () => {
       g.court = {
         'Rāvaṇa': g.cast.add('ravana', { at: at(7, 0), yaw: 0, name: 'Rāvaṇa' }),
         'Prahasta': g.cast.add('guard', { at: at(4.5, 3), yaw: -0.6, name: 'Prahasta', clip: 'look' }),
-        'Vibhīṣaṇa': g.cast.add('guard', { at: at(4.5, -3), yaw: 0.6, name: 'Vibhīṣaṇa' }),
+        'Vibhīṣaṇa': g.cast.add('vibhishana', { at: at(4.5, -3), yaw: 0.6, name: 'Vibhīṣaṇa' }),
       };
       for (let i = 0; i < 4; i++) g.court['g' + i] = g.cast.add('guard', { at: at(-2 - (i >> 1) * 2, i % 2 ? 2.5 : -2.5), yaw: Math.PI, clip: 'fight' });
     },
@@ -599,12 +599,12 @@ s.waves = new Waves(g, WAVES, () => {
           if (s.enter()) {
             const speakers = {};
             for (const k of ['Rāvaṇa', 'Prahasta', 'Vibhīṣaṇa']) if (g.court[k]) speakers[k] = g.court[k];
-            s.free = false;
+            s.free = false; g.bound = true;
             g.goal('Rāvaṇa’s court', 'You are bound. Answer them.');
             g.talk(S.court, speakers, () => {
               g.checkpoint = 1;
               tailLit(g, () => {
-              s.free = true;
+              s.free = true; g.bound = false;
               g.hud.setStrip('Hanumān shrank, slipped his bonds, grew again and sprang onto the rooftops.');
               for (const [k, n] of Object.entries(g.court)) if (n) g.cast.remove(n);
               g.court = {};
@@ -803,16 +803,16 @@ export class Story {
   get id() { return this.now?.id; }
 
   /** what: a chapter's number or id, or 'roam' for the open world. */
-  begin(what, fromPrev = false) {
+  begin(what, fromPrev = false, asked = false) {
     const g = this.g;
     const i = typeof what === 'number' ? what : indexOf(what), c = what === 'roam' ? ROAM : CHAPTERS[i];
     if (!c) return;
     // Its people are fetched the first time they are wanted.
-    const miss = peopleOf(c).filter((k) => g.cast.models[k] === undefined);
+    const miss = asked ? [] : peopleOf(c).filter((k) => !g.cast.models[k]);
     if (miss.length) {
       const mine = (this.waiting = {}); // another chapter chosen meanwhile takes its place
       g.hud.fadeTo(true);
-      g.fetch(miss).then(() => { if (this.waiting !== mine) return; this.waiting = false; g.hud.fadeTo(false); this.begin(what, fromPrev); });
+      g.fetch(miss).then(() => { if (this.waiting !== mine) return; this.waiting = false; g.hud.fadeTo(false); this.begin(what, fromPrev, true); });
       return;
     }
     if (this.waiting) { this.waiting = false; g.hud.fadeTo(false); }
@@ -846,6 +846,7 @@ export class Story {
     g.stealth = false;
     g.clock = c.clock?.[0] ?? null; // an hour of the real day, for the chapters that keep one
     g.dayLength = c.clock?.[1];
+    g.weather.set(c.sky ?? 'clear', !fromPrev);
     // Laṅkā burns in one chapter only, and still smokes in the next.
     if (c.id !== 'home') g.fire.reset();
     g.fire.setLit(c.id === 'fire' || g.fire.count > 0);
@@ -861,6 +862,7 @@ export class Story {
     g.flags.metLanka = false;
     if (!fromPrev && c.hour != null) g.setHour(c.hour, 0);
     c.start(g, fromPrev);
+    if (!fromPrev) g.m.size = g.m.sizeTarget; // behind the dark he need not be seen growing
     g.cam.cut = true;
     this.aim = fromPrev ? 0 : 0.5;
     if (c === ROAM) g.hud.showCard('The open world', c.title, c.line);

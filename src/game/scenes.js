@@ -3,6 +3,8 @@
 // stand and what to follow. Space, F or Enter passes over it: whatever it
 // would have done is still done. The list of them is in docs/film-scenes.md.
 
+import { overLand } from './film.js';
+import { threeSides } from './finisher.js';
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math.js';
 
@@ -19,9 +21,9 @@ export class Scenes {
    * shots: [{ t, cam(k, s): { pos, look, fov }, start(g), each(g, k, dt), end(g), until(), say: [who, text] }]
    * k goes 0..1 through the shot. free: he is not held where he stands.
    */
-  play(shots, done = null, { free = false, who = [] } = {}) {
+  play(shots, done = null, { free = false, who = [], firm = false } = {}) {
     if (this.now) this.skip();
-    this.now = { shots, i: -1, t: 0, all: 0, done, free, who, lens: { pos: V(0, 0, 0), look: V(0, 0, 0), rate: 9999, fov: 45, cut: true } };
+    this.now = { shots, i: -1, t: 0, all: 0, done, free, who, firm, lens: { pos: V(0, 0, 0), look: V(0, 0, 0), rate: 9999, fov: 45, cut: true } };
     this.g.hud.skipping?.(true);
     this.next();
   }
@@ -48,6 +50,7 @@ export class Scenes {
     if (c.pos.y < y) c.pos.y = y;
     const wy = g.m.waterAt(c.pos.x, c.pos.z);
     if (!v.under && c.pos.y < wy + 0.5) c.pos.y = wy + 0.5;
+    if (!v.under && v.solid !== false && c.look.y > c.pos.y - 60) { const up = overLand(v.see ?? c.look, c.pos, v.see ? 0.05 : 0.22); if (up > 0 && up < 5 * Math.max(1, g.m.size)) c.pos.y += up; }
     this.unveil(v);
     if (v.solid !== false) g.world.collider.resolveSphere(c.pos, 0.3, (this.hits ??= []));
   }
@@ -68,7 +71,9 @@ export class Scenes {
     N.all += dt; N.t += dt;
     if (!N.free) m.locked = true;
     g.combat.dodge = Math.max(g.combat.dodge, 0.3);
-    if (N.all > 0.6 && (g.pressed.jump || g.pressed.act || g.pressed.next)) { g.pressed.jump = g.pressed.act = g.pressed.next = false; this.skip(); return; }
+    // One that a blow has led into is not passed over by the next press of the same key.
+    N.real = (N.real ?? 0) + (g.real ?? dt);
+    if (N.firm ? N.real > 1.4 && (g.pressed.jump || g.pressed.next) : N.all > 0.6 && (g.pressed.jump || g.pressed.act || g.pressed.next)) { g.pressed.jump = g.pressed.act = g.pressed.next = false; this.skip(); return; }
     const S = N.shots[N.i], k = clamp(N.t / S.t, 0, 1);
     S.each?.(g, k, dt);
     if (this.now !== N) return;
@@ -110,6 +115,9 @@ const headAt = (n) => n.char.bones.Head.getWorldPosition(V(0, 0, 0));
 const dust = (g, p, n, r, v, size = 1) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28; g.fx.spawn('dust', p.x + Math.cos(a) * r * Math.random(), p.y + 0.2, p.z + Math.sin(a) * r * Math.random(), Math.cos(a) * v, 0.5 + Math.random() * v * 0.4, Math.sin(a) * v, 0.9 + Math.random() * 0.8, size * (0.6 + Math.random() * 0.7), 2); } };
 
 // ------------------------------------------------------ onto his shoulders
+/** On which side of him the ground does not stand between: 1 or -1. */
+const fairSide = (g, s) => { const over = (w) => Math.max(0, overLand(by(g, 0.5, 0, 0.12, s), by(g, 2.4, -1.3 * w, 0.6, s))); return over(1) > over(-1) + 0.3 ? -1 : 1; };
+
 /** He grows, kneels, and lifts the two princes up on his palms. */
 export function mount(g, rama, lak, done, size = 2.6) {
   const m = g.m, D = g.deeds, P = [[rama, 1], [lak, -1]].filter(([n]) => n);
@@ -117,7 +125,7 @@ export function mount(g, rama, lak, done, size = 2.6) {
   m.vel.set(0, 0, 0);
   m.heading = Math.atan2(mid.x - m.pos.x, mid.z - m.pos.z);
   // Room for him to grow in, and they a little way before him.
-  const s = size, spot = ([n, side]) => { const p = by(g, 1.5, -side * 0.62, 0, s); p.y = m.groundAt(p.x, p.z, m.pos.y + 1.5); return p; };
+  const s = size, W = fairSide(g, s), at0 = () => by(g, 0.5, 0, 0.12, s), spot = ([n, side]) => { const p = by(g, 1.5, -side * 0.62, 0, s); p.y = m.groundAt(p.x, p.z, m.pos.y + 1.5); return p; };
   const from = m.size;
   g.sizes = [size];
   return g.film.play([
@@ -125,30 +133,30 @@ export function mount(g, rama, lak, done, size = 2.6) {
       t: 2.9,
       start: () => { for (const [n, side] of P) { const p = by(g, 1.62, -side * 0.55, 0, s); p.y = m.groundAt(p.x, p.z, m.pos.y + 1.5); n.place(p, m.heading + Math.PI); n.behave = 'idle'; n.watch = null; } g.audio.play('conch', 0.6, 0.9); D.puff(); },
       each: (_, k, dt) => { m.sizeTarget = mix(from, size, ease(clamp((k - 0.1) / 0.6, 0, 1))); m.size = m.sizeTarget; if (k > 0.1 && k < 0.7) { g.cam.shake = 0.3; if (Math.random() < dt * 30) dust(g, m.pos, 2, 1.6 * m.size, 1.6, 1.2); } },
-      cam: (k) => ({ pos: by(g, 2.35, -0.95, mix(0.5, 0.42, k), s), look: by(g, 0, 0, mix(0.9 * from / s, 1.35, ease(clamp((k - 0.1) / 0.6, 0, 1))), s), fov: 50 }),
+      cam: (k) => ({ pos: by(g, 2.35, W * (-0.95), mix(0.5, 0.42, k), s), see: at0(), look: by(g, 0, 0, mix(0.9 * from / s, 1.35, ease(clamp((k - 0.1) / 0.6, 0, 1))), s), fov: 50 }),
     },
     { // Down on one knee, his palms on the ground before them.
       t: 2.4,
       start: () => { m.size = m.sizeTarget = size; for (const [n, side] of P) { D.mountUp(n, side, spot([n, side])); } g.audio.play('thud', 0.5, 0.6); },
       each: (_, k) => { D.kneel = ease(clamp(k / 0.6, 0, 1)); D.palms = ease(clamp((k - 0.3) / 0.5, 0, 1)); },
-      cam: (k) => ({ pos: by(g, mix(2.6, 2.3, k), 1.7, 0.75, s), look: by(g, 0.45, 0, mix(1.05, 0.72, ease(k)), s), fov: 40 }),
+      cam: (k) => ({ pos: by(g, mix(2.6, 2.3, k), W * (1.7), 0.75, s), see: at0(), look: by(g, 0.45, 0, mix(1.05, 0.72, ease(k)), s), fov: 40 }),
     },
     { // They step up; he lifts them.
       t: 4.2,
       each: (_, k) => { D.kneel = D.palms = 1; D.climb(k * 1.12, k * 1.12 - 0.1); },
-      cam: (k) => { const n = P[0]?.[0], h = n ? headAt(n) : by(g, 0, 0, 1, s); return { pos: by(g, mix(1.75, 1.35, ease(k)), mix(-1.35, -0.95, ease(k)), mix(0.55, 1.2, ease(k)), s), look: h.lerp(by(g, 0.2, 0, 0.95, s), 0.35), fov: 42 }; },
+      cam: (k) => { const n = (P.find(([, q]) => q === W) ?? P[0])?.[0], h = n ? headAt(n) : by(g, 0, 0, 1, s); return { pos: by(g, mix(1.75, 1.35, ease(k)), W * (mix(-1.35, -0.95, ease(k))), mix(0.55, 1.2, ease(k)), s), see: at0(), look: h.lerp(by(g, 0.2, 0, 0.95, s), 0.35), fov: 42 }; },
     },
     { // Settled there. He looks up at them, and is happy.
       t: 2.1,
       start: () => { D.climb(1, 1); m.joy = 1; },
       each: (_, k) => { D.kneel = 1; D.palms = 1 - ease(clamp(k * 1.6, 0, 1)); },
-      cam: (k) => ({ pos: by(g, mix(1.5, 1.32, k), 0.42, 0.98, s), look: by(g, 0, 0, 1.12, s), fov: 40, blur: 0.4 }),
+      cam: (k) => ({ pos: by(g, mix(1.5, 1.32, k), W * (0.42), 0.98, s), see: at0(), look: by(g, 0, 0, 1.12, s), fov: 40, blur: 0.4 }),
     },
     { // And he stands.
       t: 2.6,
       start: () => { g.audio.play('conch', 0.9); },
       each: (_, k) => { D.palms = 0; D.kneel = 1 - ease(clamp(k / 0.65, 0, 1)); },
-      cam: (k) => ({ pos: by(g, mix(1.9, 2.7, ease(k)), mix(-1.2, -1.7, ease(k)), mix(0.12, 0.5, ease(k)), s), look: by(g, 0, 0, mix(1.0, 1.5, ease(k)), s), fov: 46 }),
+      cam: (k) => ({ pos: by(g, mix(1.9, 2.7, ease(k)), W * (mix(-1.2, -1.7, ease(k))), mix(0.12, 0.5, ease(k)), s), see: at0(), look: by(g, 0, 0, mix(1.0, 1.5, ease(k)), s), fov: 46 }),
       end: () => { D.kneel = D.palms = 0; m.joy = 0; D.settle(); },
     },
   ], done, { who: [rama, lak] });
@@ -158,25 +166,25 @@ export function mount(g, rama, lak, done, size = 2.6) {
 export function dismount(g, done, { size = 1, at = null } = {}) {
   const m = g.m, D = g.deeds, s = m.size;
   if (!D.riders.length) { m.sizeTarget = size; done?.(); return; }
-  const [first] = D.riders;
+  const W = fairSide(g, s), first = D.riders.find((r) => r.side === W) ?? D.riders[0], at0 = () => by(g, 0.5, 0, 0.12, s);
   g.film.play([
     {
       t: 1.8,
-      start: () => { m.vel.set(0, 0, 0); g.audio.play('thud', 0.5, 0.6); for (const r of D.riders) { r.n.clip = null; r.from = by(g, 1.5, -r.side * 0.62, 0, s); r.from.y = m.groundAt(r.from.x, r.from.z, m.pos.y + 1.5); } },
+      start: () => { m.vel.set(0, 0, 0); g.audio.play('thud', 0.5, 0.6); for (const r of D.riders) { r.from = by(g, 1.5, -r.side * 0.62, 0, s); r.from.y = m.groundAt(r.from.x, r.from.z, m.pos.y + 1.5); } },
       each: (_, k) => { D.kneel = ease(clamp(k / 0.7, 0, 1)); D.palms = ease(clamp((k - 0.55) / 0.45, 0, 1)); },
-      cam: (k) => ({ pos: by(g, 2.6, mix(1.5, 1.1, k), 0.7, s), look: by(g, 0.2, 0, mix(1.35, 0.95, ease(k)), s), fov: 42 }),
+      cam: (k) => ({ pos: by(g, 2.6, W * (mix(1.5, 1.1, k)), 0.7, s), see: at0(), look: by(g, 0.2, 0, mix(1.35, 0.95, ease(k)), s), fov: 42 }),
     },
     {
       t: 2.9,
       each: (_, k) => { D.kneel = D.palms = 1; D.climb(1 - k * 1.1, 1 - k * 1.1 + 0.1); },
-      cam: (k) => ({ pos: by(g, 2.3, -1.45, mix(1.0, 0.5, ease(k)), s), look: headAt(first.n).lerp(by(g, 0.3, 0, 0.9, s), 0.35), fov: 42 }),
+      cam: (k) => ({ pos: by(g, 2.3, W * (-1.45), mix(1.0, 0.5, ease(k)), s), see: at0(), look: headAt(first.n).lerp(by(g, 0.3, 0, 0.9, s), 0.35), fov: 42 }),
       end: () => { D.climb(0, 0); D.set(at); },
     },
     {
       t: 1.7,
       start: () => { g.audio.play('bell', 0.4, 1.2); g.sizes = [size]; },
       each: (_, k, dt) => { D.palms = 0; D.kneel = 1 - ease(clamp(k / 0.5, 0, 1)); m.sizeTarget = mix(s, size, ease(k)); m.size = m.sizeTarget; if (Math.random() < dt * 20) dust(g, m.pos, 1, m.size, 1, 0.9); },
-      cam: (k) => ({ pos: by(g, 3, 1.2, 0.8, s), look: by(g, 0, 0, mix(0.9, 1.2 * size / s, k), s), fov: 40 }),
+      cam: (k) => ({ pos: by(g, 3, 1.2, 0.8, s), see: at0(), look: by(g, 0, 0, mix(0.9, 1.2 * size / s, k), s), fov: 40 }),
       end: () => { D.kneel = 0; m.size = m.sizeTarget = size; },
     },
   ], done, { who: D.riders.map((r) => r.n) });
@@ -187,7 +195,7 @@ export function dismount(g, done, { size = 1, at = null } = {}) {
  * An arrow, from the eye of the archer to the mark. then(dir, at) as it strikes.
  * holy: the arrow burns on the string, and time itself waits for it.
  */
-export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, say = null, tall = 1, chase = null, brisk = false } = {}) {
+export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, say = null, tall = 1, chase = null, brisk = false, last = null } = {}) {
   const T = to.clone(), aim = () => Math.atan2(T.x - archer.pos.x, T.z - archer.pos.z);
   let a = null, hit = null;
   const dir = V(0, 0, 0), side = V(0, 0, 0), s = archer.scale;
@@ -227,7 +235,15 @@ export function bowshot(g, archer, to, then, done, { holy = false, big = 1.5, sa
       end: () => { archer.drawn = 0; if (a && !hit) { a.left = 0; g.deeds.update(0.0001); } },
     },
   ];
-  g.film.play(shots, done, { who: [archer, ...g.cast.list.filter((n) => n.pos.distanceTo(T) < 3 * n.scale)] });
+  if (last) {
+    // It ends the fight: the instant of it from three sides, his fall, and the bow let down.
+    const f = V(0, 0, 0), chest = () => last.char.ragdoll?.pt.chest.p.clone() ?? hit?.clone() ?? T.clone();
+    shots.splice(3, 1,
+      threeSides(g, { at: chest, dir: dir.clone(), size: tall, title: 'The last arrow', hit: () => { archer.drawn = 0; if (a && !hit) { a.left = 0; g.deeds.update(0.0001); } } }),
+      { t: 1.5, start: () => { g.might.hold(1.7, 0.32); f.copy(chest()); }, cam: (k) => { const c = chest(); return { pos: f.clone().addScaledVector(dir, (1.4 + 0.6 * k) * tall).addScaledVector(side, 4.4 * tall).setY(last.pos.y + 0.7 * tall), look: c, fov: 50 }; } },
+      { t: 1.4, start: () => { g.might.time = null; }, cam: (k) => ({ pos: at(1.9, -1.0 + 0.3 * k, 1.35), look: headAt(archer).add(V(0, -0.12 * s, 0)), fov: 40 - 3 * k, blur: 0.6 }) });
+  }
+  g.film.play(shots, done, { firm: !!last, who: [archer, ...g.cast.list.filter((n) => n.pos.distanceTo(T) < 3 * n.scale)] });
 }
 
 // -------------------------------------------------- a crag, or a mountain

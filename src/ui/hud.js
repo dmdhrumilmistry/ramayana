@@ -199,6 +199,27 @@ export class Hud {
   /** A filmed moment can be passed over. */
   skipping(on) { this.skip ??= this.layer.appendChild(h('div', 'skip')); this.skip.innerHTML = this.touchOn ? 'Mace ▸ skip' : 'Space ▸ skip'; this.skip.classList.toggle('on', on); }
 
+  /**
+   * The end of a fight. o: { title, ways: [[key, name]], left: 0..1 of the time to choose, small }, or null.
+   */
+  finale(o) {
+    if (!o && !this.fin) return;
+    const F = (this.fin ??= this.layer.appendChild(h('div', 'finale', '<b></b><div class="ways"></div><i><em></em></i>')));
+    clearTimeout(this.finT);
+    if (!o) { F.classList.remove('on'); this._fin = null; return; }
+    const is = o.title + (o.ways ? o.ways.join() : '');
+    if (is !== this._fin) {
+      this._fin = is;
+      F.querySelector('b').textContent = o.title;
+      F.querySelector('.ways').innerHTML = (o.ways ?? []).map(([k, name], i) => `<span data-w="${i}">${this.keys(`<kbd>${k}</kbd>`)} ${name}</span>`).join('');
+      F.classList.toggle('choose', !!o.ways);
+      F.classList.remove('on'); void F.offsetWidth;
+    }
+    F.classList.add('on');
+    F.querySelector('em').style.width = `${100 * Math.max(0, o.left ?? 0)}%`;
+    if (!o.ways) this.finT = setTimeout(() => this.finale(null), 2600);
+  }
+
   /** Red at the edge of sight when he is hit. */
   hurt(k) { this.pain = Math.min(1, (this.pain ?? 0) + k); }
 
@@ -302,7 +323,7 @@ export class Hud {
         <button data-a="title">Title screen</button>
       </div>
       <div class="go"><button data-a="prev">◂ Previous chapter</button><button data-a="roam">Open world</button><button data-a="next">Next chapter ▸</button></div>
-      <div class="hours">Wait until <button data-a="hour" data-h="dawn">dawn</button><button data-a="hour" data-h="noon">noon</button><button data-a="hour" data-h="dusk">dusk</button><button data-a="hour" data-h="night">night</button></div>
+      <div class="hours">Wait until <button data-a="hour" data-h="dawn">dawn</button><button data-a="hour" data-h="noon">noon</button><button data-a="hour" data-h="dusk">dusk</button><button data-a="hour" data-h="night">night</button> <button data-a="sky">Weather: changing</button></div>
       <ol class="list"></ol>
       <h4>Controls</h4>
       <table>
@@ -369,6 +390,7 @@ export class Hud {
       this.pause.querySelector('[data-a=music]').textContent = `Music: ${state.music ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=blood]').textContent = `Blood: ${state.blood ? 'on' : 'off'}`;
       this.pause.querySelector('[data-a=sweep]').textContent = `Motion blur: ${state.sweep ? 'on' : 'off'}`;
+      if (state.sky) this.pause.querySelector('[data-a=sky]').textContent = `Weather: ${state.sky}`;
       this.pause.querySelector('[data-a=quality]').textContent = `Quality: ${state.quality}`;
       if (state.sens != null) this.pause.querySelector('[data-a=sens]').textContent = `Look speed: ${state.sens}×`;
       if (state.invertY != null) this.pause.querySelector('[data-a=invert]').textContent = `Look: ${state.invertY ? 'inverted' : 'normal'}`;

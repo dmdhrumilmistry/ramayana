@@ -51,7 +51,11 @@ export class Deeds {
 
   /** On his way up: from where he stands, onto the palm, to the shoulder. */
   mountUp(n, side, from) { n.behave = 'ride'; n.goal = null; n.clip = null; n.step = 'idle'; this.riders.push({ n, side, k: 0, from: from.clone() }); }
-  climb(k1, k2) { for (const r of this.riders) { r.k = clamp(r.side > 0 ? k1 : k2, 0, 1); } }
+  climb(k1, k2) {
+    // The step from palm to shoulder, and the sitting down there, are taken with care.
+    const pace = (u) => (u < 0.2 ? u * 1.1 : u < 0.55 ? 0.22 + (u - 0.2) * 1.6 : u < 0.76 ? 0.78 + (u - 0.55) * 0.5715 : 0.90 + (u - 0.76) * 0.4167);
+    for (const r of this.riders) r.k = clamp(pace(clamp(r.side > 0 ? k1 : k2, 0, 1)), 0, 1);
+  }
   settle() { for (const r of this.riders) { r.k = 1; r.n.step = null; r.n.clip = 'sit'; } }
   /** And off again, on the ground. */
   set(at) { for (const r of this.riders) { const n = r.n; n.step = null; n.behave = 'idle'; n.clip = n.restClip = null; n.place(at?.[r.side < 0 ? 0 : 1] ?? r.from, this.g.m.heading + Math.PI); } this.riders.length = 0; }
@@ -60,10 +64,10 @@ export class Deeds {
   way({ k, side, from }) {
     const g = this.g, m = g.m, s = m.size, sn = Math.sin(m.heading), c = Math.cos(m.heading);
     const at = (f, r, u) => new THREE.Vector3(m.pos.x + (sn * f - c * r * side) * s, m.pos.y + u * s, m.pos.z + (c * f + sn * r * side) * s);
-    const low = at(0.72, 0.42, 0.24), up = at(0.36, 0.50, 0.93), on = at(0.10, 0.30, 1.0);
+    const low = at(0.72, 0.42, 0.24), up = at(0.30, 0.44, 0.95), on = at(0.08, 0.29, 0.98);
     if (k < 0.22) { const u = k / 0.22, p = from.clone().lerp(low, smooth(u)); p.y = from.y + (low.y - from.y) * smooth(clamp(u * 1.7 - 0.7, 0, 1)) + Math.sin(Math.PI * clamp(u * 1.7 - 0.7, 0, 1)) * 0.22; return p; }
     if (k < 0.78) return low.lerp(up, smooth((k - 0.22) / 0.56));
-    return up.lerp(on, smooth((k - 0.78) / 0.22));
+    return up.lerp(on, smooth(clamp((k - 0.78) / 0.12, 0, 1)));
   }
   alight(at = null) {
     const m = this.g.m;
@@ -97,11 +101,11 @@ export class Deeds {
         const h = n.char.bones.Hips.getWorldPosition(_b);
         n.root.position.add(s.sub(h));
         if (r.k < 1) {
-          const f = this.way(r), q = smooth(clamp((r.k - 0.80) / 0.2, 0, 1));
+          const f = this.way(r), q = smooth(clamp((r.k - 0.90) / 0.1, 0, 1));
           r.foot = f;
           n.root.position.lerp(f, 1 - q);
           n.root.rotation.y = m.heading + Math.PI * (1 - smooth(clamp((r.k - 0.45) / 0.4, 0, 1))) * side;
-          n.step = r.k > 0.86 ? 'sit' : r.k > 0 && r.k < 0.2 ? 'walk' : 'idle';
+          n.step = r.k > 0.91 ? 'sit' : r.k > 0.79 && r.k < 0.89 ? 'walk' : r.k > 0 && r.k < 0.2 ? 'walk' : 'idle';
           n.pos.copy(n.root.position);
         }
         n.root.updateMatrixWorld(true);
@@ -113,7 +117,7 @@ export class Deeds {
       for (const side of [-1, 1]) {
         const r = this.riders.find((q) => q.side === side), k = r ? r.k : 0, f = this.way({ k: clamp(k, 0.22, 0.78), side, from: m.pos });
         f.y -= 0.03 * m.size;
-        handTo(B, side < 0 ? 'Left' : 'Right', f, D, this.palms * (k > 0.8 ? 1 - smooth((k - 0.8) / 0.2) : 1));
+        handTo(B, side < 0 ? 'Left' : 'Right', f, D, this.palms * (k > 0.94 ? 1 - smooth((k - 0.94) / 0.06) : 1));
       }
       g.hero.char.root.updateMatrixWorld(true);
     }

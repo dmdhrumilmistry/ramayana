@@ -14,6 +14,12 @@ export const U = {
   uCloudSheet: { value: null }, uCloudSky: { value: null }, uCloudWind: { value: new THREE.Vector4(0, 0, 0.42, 0) }, // render/clouds.js
   uWhirl: { value: new THREE.Vector3(0, 0, 0) }, // x, z, radius of the hole Siṃhikā opens in the sea
   uTime: { value: 0 },
+  // The weather (world/weather.js): how wet all is, how hard it rains, how far
+  // the hollows are filled, how much cloud; and the height of whatever lies
+  // uppermost round the lens, which keeps the rain off what is under it.
+  uRain: { value: new THREE.Vector4(0, 0, 0, 0) }, uTopMap: { value: null }, uTopAt: { value: new THREE.Vector2(1e6, 1e6) },
+  uBow: { value: 0 }, uWhite: { value: 0 }, // a rainbow; lying snow
+  uGale: { value: 1 },
   // Rāvaṇa's house: its middle and half extent, and the lamps nearest to whoever is in it.
   uIndoors: { value: 0 },
   uHouse: { value: [new THREE.Vector3(), new THREE.Vector3(1, 1, 1)] },
@@ -111,6 +117,9 @@ function key(dir, k) {
   U.uHairSun.value.copy(lighting.keyColor).multiplyScalar(0.9);
 }
 
+/** What the weather does to the light: cloud, falling water, a flash. */
+export const gloom = { k: 0, rain: 0, flash: 0 };
+
 /** Mix the colours of an hour; returns how high its sun stands. */
 function paint(hour, morning = 0) {
   lighting.hour = hour;
@@ -128,6 +137,17 @@ function paint(hour, morning = 0) {
   const low = morning * smoothstep(0.05, 0.4, hour) * smoothstep(1, 0.7, hour);
   hor[1] *= 1 + 0.16 * low; hor[2] *= 1 + 0.36 * low; fog[1] *= 1 + 0.14 * low; fog[2] *= 1 + 0.26 * low; glow[1] *= 1 + 0.15 * low; top[1] *= 1 + 0.25 * low; top[2] *= 1 + 0.15 * low;
 
+  // Under a closed sky there is no sun, only its light spread over everything, and that is grey.
+  const g = gloom.k, F = gloom.flash;
+  if (g > 0) {
+    const L = (hor[0] + hor[1] + hor[2]) * 0.2 + (top[0] + top[1] + top[2]) * 0.12, put = (c, r, v, b, k) => { c[0] = lerp(c[0], r * L, k); c[1] = lerp(c[1], v * L, k); c[2] = lerp(c[2], b * L, k); };
+    const dark = 1 - 0.34 * smoothstep(0.7, 1, g) - 0.12 * gloom.rain;
+    put(top, 0.60 * dark, 0.64 * dark, 0.70 * dark, g); put(hor, 0.93 * dark, 0.96 * dark, 0.98 * dark, g * 0.94);
+    put(fog, 0.78 * dark, 0.81 * dark, 0.83 * dark, g); put(glow, 0.7 * dark, 0.72 * dark, 0.74 * dark, g * 0.95); put(sh, 0.47, 0.49, 0.53, g * 0.9);
+    for (let j = 0; j < 3; j++) sun[j] *= 1 - 0.90 * smoothstep(0.15, 0.95, g);
+  }
+  if (F > 0) for (let j = 0; j < 3; j++) { const v = F * [0.62, 0.68, 0.86][j]; top[j] += v * 0.7; hor[j] += v; fog[j] += v * 0.5; sh[j] += v; }
+
   U.uSunColor.value.setRGB(...sun);
   U.uSkyTop.value.setRGB(...top);
   U.uSkyHorizon.value.setRGB(...hor);
@@ -135,11 +155,11 @@ function paint(hour, morning = 0) {
   U.uFogColor.value.setRGB(...fog);
   U.uShadowTint.value.setRGB(...sh);
   const night = (U.uNight.value = smoothstep(0.55, 0.95, hour));
-  U.uStars.value = lerp(a.stars, b.stars, t);
+  U.uStars.value = lerp(a.stars, b.stars, t) * (1 - smoothstep(0.2, 0.7, g));
   // Mist lies in the first light, and burns off.
-  U.uFogDensity.value = lerp(0.00036, 0.0010, smoothstep(0.3, 1, hour)) * (1 + 0.7 * low);
+  U.uFogDensity.value = lerp(0.00036, 0.0010, smoothstep(0.3, 1, hour)) * (1 + 0.7 * low) * (1 + 0.5 * g) + 0.0042 * gloom.rain * gloom.rain + 0.0007 * gloom.rain;
   lighting.keyColor.setRGB(...sun).multiplyScalar(lerp(1, 0.55, night));
-  lighting.ambient = lerp(a.amb, b.amb, t);
+  lighting.ambient = lerp(a.amb, b.amb, t) * (1 + 0.85 * g) + F * 0.9;
   lighting.hemiSky.setRGB(...top).lerp(_c.setRGB(...hor), 0.5).multiplyScalar(1.4);
   lighting.hemiGround.setRGB(...sh).multiplyScalar(0.8);
   return lerp(a.elev, b.elev, t);

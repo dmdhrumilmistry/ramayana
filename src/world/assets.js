@@ -5,6 +5,7 @@
 //   beasts   Surasā, Siṃhikā's maw and Maināka
 // Load them once before building the world; then `assets.part(name)` is ready.
 
+import { get } from '../core/net.js';
 import * as THREE from 'three';
 import { loadGLB } from '../player/character.js';
 import TILES from './tiles.json';
@@ -22,9 +23,7 @@ export const tiles = Object.fromEntries(Object.entries(TILES.tiles).map(([k, [x,
 
 /** One texture; `half` drops it to half size, for devices short of memory. */
 async function texture(url, srgb, half) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const blob = await res.blob();
+  const blob = await get(url, 'blob');
   const opts = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   let img = await createImageBitmap(blob, opts);
   if (half) {
@@ -45,9 +44,7 @@ async function texture(url, srgb, half) {
 
 /** A strip of square surfaces, one above another, as a layered texture. */
 async function layers(url, srgb, half) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const img = await createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const img = await createImageBitmap(await get(url, 'blob'), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const n = half ? img.width >> 1 : img.width, k = Math.round(img.height / img.width);
   const c = document.createElement('canvas');
   c.width = n; c.height = n * k;
@@ -69,9 +66,7 @@ async function layers(url, srgb, half) {
 
 /** The worn mountains, needed before the land is built. */
 export async function loadLandFile(base) {
-  const res = await fetch(`${base}world/land.bin`);
-  if (!res.ok) throw new Error(`land.bin: ${res.status}`);
-  loadLand(await res.arrayBuffer());
+  loadLand(await get(`${base}world/land.bin`));
 }
 
 /** Geometry of every mesh in a GLB by name, its node transform applied. */

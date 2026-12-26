@@ -43,6 +43,7 @@ Pages (`.github/workflows/pages.yml`).
 | Sprint; fly once unlocked (`Shift` + `Space` in the air) | `Shift` | LT |
 | Strike (tap again for a combination); talk, lift, take | `F` or left mouse | X |
 | Heavy blow; hold for a stronger one | `G` | Y in a fight |
+| End a fight, when a captain or the last foe can barely stand | `F` thrown to the sky, `G` the falling mountain, `Space` the whirlwind | X, Y, A |
 | Vāyu's strength: roar at half a bar, storm at a full one | `V` | right shoulder |
 | Dodge a blow; at the last instant it slows the world | `Q` on the ground | B |
 | The bow, as Rāma, Lakṣmaṇa or Lava | look at the mark, hold `F` or left mouse to draw, let go | X |
@@ -284,6 +285,27 @@ seen from the air ahead of him.
   Blender (`npm run world -- animals`). They graze, walk, lie down, call, and
   start away from whoever comes too fast; cows and elephants can be stroked.
   Each kind is drawn in one call and posed on the graphics card.
+
+## Weather
+
+`src/world/weather.js` makes the sky's weather: clear, cloudy, drizzle, rain, a
+storm with lightning, and snow, which lies on the Himālaya always. In the open world it
+changes by itself, or is chosen under *Weather* in the pause menu; in the story it follows
+the chapter (the rains after Sugrīva's crowning, the black sky over Indrajit).
+
+- Rain falls only where there is no roof: a small map of the highest thing over
+  each square metre round the camera says what stands in the dry, for the drops,
+  the wet stone, the lying snow and the sound alike.
+- Stone and earth darken, pools gather with rings in them and mirror the sky,
+  walls run, water loses its shine, and thunder comes as long after the flash as it is far.
+- The wind rises in trees, grass, cloth and flames; small lamps in the open go out;
+  most people go indoors and the rest hurry; hair, fur and cloth get wet.
+- When the sun comes back while it still drizzles there is a rainbow, opposite the sun.
+
+Feet leave prints in sand, dust and snow (`src/fx/prints.js`), and rain, new snow or
+the next wave takes them away. Waves run up the beach over wet sand to a line of
+weed and shells. Every lamp has its bowl or chain, and a flame that leans with the wind
+(`src/world/lamps.js`).
 
 ## Water
 

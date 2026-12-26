@@ -95,6 +95,21 @@ export class Archery {
   loose(B, T, { glow = false, big = 1.15, speed = 54 } = {}) {
     const g = this.g, n = T.n, k = T.mark, C = g.combat;
     this.shots++;
+    // The one that ends it is followed to its mark.
+    if (n && n.hp <= B.harm && g.finisher.takes(n, 'bow')) {
+      const m = g.m, me = this.sight();
+      m.heading = Math.atan2(T.at.x - m.pos.x, T.at.z - m.pos.z);
+      this.filmed = me;
+      g.finisher.arrow(n, me, (dir, at) => {
+        this.hits++;
+        const was = n.hp;
+        C.strike(n, { ...B, harm: Math.max(B.harm, n.hp + 1), push: Math.max(9, B.push ?? 0), heavy: true }, dir.clone().setY(0).normalize(), 1, 'thrust', { part: 'chest', p: at.clone() });
+        this.lodge(n, at.clone(), dir); n.onArrow?.(B, was);
+        g.fx.burst('spark', at, 26, 9, 0.5, 0.1, 1);
+        if (B.heavy) this.burst(at.clone(), n);
+      }, () => { this.filmed = null; this.hold = 0.4; }, { holy: glow });
+      return;
+    }
     g.deeds.shoot(this.from(), T.at, {
       speed, big, glow, stick: !n && !k,
       chase: n ? () => this.chest(n) : k ? () => k.p : null,
@@ -140,18 +155,23 @@ export class Archery {
     for (const k of this.marks) if (!k.gone && k.p.distanceTo(p) < 8) k.hit?.(new THREE.Vector3(0, 0, 1), k.p.clone(), HOLY);
   }
 
+  /** The archer, as the lens is told of him. */
+  sight() {
+    const m = this.g.m, me = { char: this.g.hero.char, pos: m.pos, scale: 1, get yaw() { return m.heading; }, set yaw(v) { m.heading = v; }, set turnTo(v) {}, set drawn(v) { me.k = v; }, k: 1 };
+    return me;
+  }
+
   /** The divine arrow: he says its mantra, and the world waits for it. */
   astra(T) {
-    const g = this.g, m = g.m, n = T.n, from = this.from(), me = { char: g.hero.char, pos: m.pos, scale: 1, get yaw() { return m.heading; }, set yaw(v) { m.heading = v; }, set turnTo(v) {}, set drawn(v) { me.k = v; }, k: 1 };
+    const g = this.g, n = T.n, me = this.sight();
     this.filmed = me;
     g.might.full = Math.max(0, g.might.full - 0.5);
-    const at = T.at.clone();
+    const at = T.at.clone(), last = n && n.hp <= HOLY.harm && g.finisher.takes(n, 'bow') ? n : null;
     bowshot(g, me, at, (dir, p) => {
       if (n && n.hp > 0) { g.combat.strike(n, HOLY, dir.clone().setY(0).normalize(), 1, 'thrust', { part: 'chest', p: p.clone() }); n.onArrow?.(HOLY); }
       T.mark?.hit?.(dir, p, HOLY);
       this.burst(p, n);
-    }, () => { this.filmed = null; this.hold = 0.4; }, { holy: true, big: 1.6, tall: Math.max(1, (n?.scale ?? 1) * 0.8), chase: n ? () => this.chest(n) : null, brisk: true });
-    void from;
+    }, () => { this.filmed = null; this.hold = 0.4; }, { holy: true, big: 1.6, tall: Math.max(1, (n?.scale ?? 1) * 0.8), chase: n ? () => this.chest(n) : null, brisk: true, last });
   }
 
   /** Before the physics of each frame. I: the controls. */

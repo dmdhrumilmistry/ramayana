@@ -192,9 +192,26 @@ class Wander {
       if (a) { m.place(V(a[0], a[1] + 0.3, a[2]), a[3]); g.cam.yaw = a[3] + Math.PI; } else this.goTo(this.places[0]);
     } else if (m.pos.y < -20) this.goTo(this.places[0]);
     this.group.visible = true;
+    this.sky(this.journal.sky ?? 'changing', true);
     this.who = this.cast().map((o) => ({ o, n: null }));
     this.score = null;
     this.status();
+  }
+
+  /** The weather wished for; 'changing' lets it come and go. */
+  sky(kind, now = false) {
+    this.wish = this.journal.sky = kind;
+    this.skyT = 70 + Math.random() * 110;
+    this.g.weather.set(kind === 'changing' ? 'clear' : kind, now);
+  }
+
+  /** Mostly fair, now and then a spell of cloud, and out of the cloud sometimes rain. */
+  turnOfSky(dt) {
+    if (this.wish !== 'changing' || (this.skyT -= dt) > 0) return;
+    const W = this.g.weather, x = Math.random(), was = W.kind;
+    const to = was === 'clear' ? 'cloudy' : was === 'cloudy' ? (x < 0.35 ? 'clear' : x < 0.6 ? 'drizzle' : x < 0.88 ? 'rain' : 'storm') : was === 'storm' ? 'rain' : x < 0.75 ? 'clear' : 'cloudy';
+    W.set(to);
+    this.skyT = to === 'clear' ? 190 + Math.random() * 200 : to === 'cloudy' ? 60 + Math.random() * 70 : 80 + Math.random() * 90;
   }
 
   /** The nearest way in to a place that is open ground. */
@@ -229,6 +246,7 @@ class Wander {
   update(dt) {
     const g = this.g, m = g.m, j = this.journal, t = performance.now() / 1000;
     this.tick -= dt; this.saveT -= dt;
+    this.turnOfSky(dt);
     if (this.saveT < 0) { this.saveT = 5; this.save(); }
     for (const l of [this.jewels, this.pearls]) for (const e of l) {
       const d = e.p.distanceTo(m.pos);

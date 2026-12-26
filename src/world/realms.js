@@ -46,7 +46,7 @@ export function buildRealms(k) {
   const at = {};
   k.region = 'far';
   const ground = (x, z) => heightAt(x, z);
-  const lamp = (x, y, z, s = 0.26) => { k.push(x, y, z); k.part('lamppost', 0, 0, 0, 1, 1, 1, { detail: true }); k.lamp(0, 3.3, 0, s); k.solidCyl(0, 0, 0, 0.14, 3.2); k.pop(); };
+  const lamp = (x, y, z, s = 0.26) => { k.push(x, y, z); k.part('lamppost', 0, 0, 0, 1, 1, 1, { detail: true }); k.lamp(0, 3.3, 0, s, true); k.solidCyl(0, 0, 0, 0.14, 3.2); k.pop(); };
 
   // ---- Lake Pampā: three leaf huts and a fire on its western bank ----
   const shore = Math.PI * 0.86, sx = PAMPA.x + Math.cos(shore) * 176, sz = PAMPA.z + Math.sin(shore) * 176;
@@ -68,6 +68,14 @@ export function buildRealms(k) {
   k.part('hearth', 0, 0, 0, 1, 1, 1, { tint: BRICK });
   k.pop();
   at.rishyamuka = V(R0.x, ry, R0.z);
+  // Where five of them have lived for years: huts of leaves under the trees, and stones to sit on.
+  for (const [dx, dz, yaw, s] of [[-15.5, -6, 1.25, 1], [-12, -15, 0.6, 0.9], [14.5, -13, -0.85, 1.05]]) {
+    const x = R0.x + dx, z = R0.z + dz;
+    k.site(x, z);
+    k.push(x, Math.min(ground(x + 2, z), ground(x - 2, z), ground(x, z + 2), ground(x, z - 2)) + 0.05, z, yaw);
+    k.part('hut', 0, 0, 0, s, s, s, { tint: THATCH });
+    k.pop();
+  }
 
   // ---- Kiṣkindhā ----
   const K = KISHKINDHA, gate = Math.PI / 2 - K.gate, Y = K.y;
@@ -99,7 +107,7 @@ export function buildRealms(k) {
     k.site(hx, hz);
     k.push(hx, Y + 3, hz, K.gate);
     k.part('throne', 0, 0, -6.4, 0.68);
-    for (const s of [-1, 1]) { k.part('jar', s * 4.4, 0, -8, 1); k.lamp(s * 5.6, 6.0, -6, 0.3); }
+    for (const s of [-1, 1]) { k.stand('jar', s * 4.4, 0, -8, 1); k.lamp(s * 5.6, 6.0, -6, 0.3); }
     at.kishkindhaSeat = { at: k.world(0, 1.13, -6.32), yaw: K.gate, floor: Y + 3 };
     k.pop();
     at.kishkindha = V(K.x, Y, K.z);
@@ -131,7 +139,7 @@ export function buildRealms(k) {
     k.site(A.x, A.z);
     k.push(A.x, y + 3, A.z);
     for (const s of [-1, 1]) k.part('throne', s * 1.15, 0, -6.6, 0.68);
-    for (const s of [-1, 1]) for (const z of [-8, 0, 8]) { k.part('jar', s * 13, 0, z, 0.9); k.lamp(s * 11.5, 6.4, z, 0.34); }
+    for (const s of [-1, 1]) for (const z of [-8, 0, 8]) { k.stand('jar', s * 13, 0, z, 0.9); k.lamp(s * 11.5, 6.4, z, 0.34); }
     k.part('chandelier', 0, 8.1, 2, 1, 1, 1, { soft: true });
     k.lamp(0, 6.9, 2, 0.4);
     at.halls.push(lit(k, [[-11.5, 5.4, -8], [11.5, 5.4, -8], [-11.5, 5.4, 8], [11.5, 5.4, 8], [-4.2, 4.4, -4], [4.2, 4.4, -4], [0, 6.0, 3]]));
@@ -170,7 +178,7 @@ export function buildRealms(k) {
     k.site(M.x, M.z - 26);
     k.push(M.x, y + 3, M.z - 26);
     k.part('throne', 0, 0, -6.6, 0.62);
-    for (const s of [-1, 1]) { k.part('jar', s * 5, 0, -8, 0.9); k.lamp(s * 6, 6, -6, 0.3); }
+    for (const s of [-1, 1]) { k.stand('jar', s * 5, 0, -8, 0.9); k.lamp(s * 6, 6, -6, 0.3); }
     at.halls.push(lit(k, [[-5.6, 5.2, -5], [5.6, 5.2, -5], [-9, 5.2, 6], [9, 5.2, 6], [0, 5.8, 0]]));
     at.mithilaSeat = { at: k.world(0, 1.04, -6.55), yaw: 0, floor: y + 3 };
     k.pop();
@@ -185,8 +193,8 @@ export function buildRealms(k) {
     at.caveRock = caveRock(k);
     k.pop();
     k.push(C.x, y, C.z - 9);
-    for (let i = 0; i < 7; i++) { const a = 0.5 + i * 0.9, r = 11.2; k.part('lamppost', Math.cos(a) * r, 0, Math.sin(a) * r * 0.86, 0.72, 0.72, 0.72); k.lamp(Math.cos(a) * r, 2.4, Math.sin(a) * r * 0.86, 0.22); }
-    for (const [x, z, s] of [[-7, -5, 1.4], [6.5, -6, 1.7], [8, 3.4, 1.2], [-8.4, 3, 1.1]]) k.part('jar', x, 0, z, s);
+    for (let i = 0; i < 7; i++) { const a = 0.5 + i * 0.9, r = 11.2; k.part('lamppost', Math.cos(a) * r, 0, Math.sin(a) * r * 0.86, 0.72, 0.72, 0.72); k.lamp(Math.cos(a) * r, 2.4, Math.sin(a) * r * 0.86, 0.22, true); }
+    for (const [x, z, s] of [[-7, -5, 1.4], [6.5, -6, 1.7], [8, 3.4, 1.2], [-8.4, 3, 1.1]]) k.stand('jar', x, 0, z, s);
     at.halls.push({ dark: true, at: k.world(0, 6, 9), half: V(20, 9, 23), glows: [...[0, 1, 2, 3, 4, 5, 6].map((i) => { const a = 0.5 + i * 0.9, p = k.world(Math.cos(a) * 11.2, 2.4, Math.sin(a) * 9.6); return { x: p.x, y: p.y, z: p.z, power: 15, ph: i * 4.1 }; }), (() => { const p = k.world(0, 5.2, 0); return { x: p.x, y: p.y, z: p.z, power: 34, ph: 2 }; })()] });
     k.pop();
     at.cave = V(C.x, y, C.z); at.caveMouth = V(C.x, y, C.z + 27);
@@ -201,7 +209,7 @@ export function cleared(x, z) {
   for (const p of LEVELS) if (Math.hypot(x - p.x, z - p.z) < p.r + 4) return true;
   if (z > -3700 && x < 1400) return false;
   const d = (p, r) => Math.hypot(x - p.x, z - p.z) < r;
-  return d(KISHKINDHA, KISHKINDHA.r + 6) || d(AYODHYA, AYODHYA.r + 14) || d(RISHYAMUKA, 15) || d(OSHADHI, 30) || Math.hypot(x - (PAMPA.x - 159), z - (PAMPA.z + 75)) < 20;
+  return d(KISHKINDHA, KISHKINDHA.r + 6) || d(AYODHYA, AYODHYA.r + 14) || d(RISHYAMUKA, 13) || [[-15.5, -6], [-12, -15], [14.5, -13]].some(([a, b]) => Math.hypot(x - RISHYAMUKA.x - a, z - RISHYAMUKA.z - b) < 6) || d(OSHADHI, 30) || Math.hypot(x - (PAMPA.x - 159), z - (PAMPA.z + 75)) < 20;
 }
 
 /**

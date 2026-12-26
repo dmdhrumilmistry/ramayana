@@ -214,7 +214,7 @@ export class Dialogue {
       // He speaks with himself: the lens comes round before him.
       const m = g.m, s = m.size, head = headOf(g.hero.char, m.pos, s), f = new THREE.Vector3(Math.sin(m.heading), 0, Math.cos(m.heading));
       if (m.mode !== 'ground' || !g.hero.char) return;
-      g.cam.cinematic = shoot(g, { head, size: s }, { head: head.clone().addScaledVector(f, 4 * s), size: s }, { n: 1 + this.shots++ % 4, how: this.how ?? '', alone: true, side: this.shots % 4 < 2 ? 1 : -1 });
+      g.cam.cinematic = shoot(g, { char: g.hero.char, head, size: s }, { head: head.clone().addScaledVector(f, 4 * s), size: s }, { n: 1 + this.shots++ % 4, how: this.how ?? '', alone: true, side: this.shots % 4 < 2 ? 1 : -1 });
       g.cam.cinematic.follow = { char: g.hero.char, pos: m.pos, k: s, was: head.clone() };
       return;
     }
@@ -245,7 +245,7 @@ export class Dialogue {
       };
       return;
     }
-    const him = { head: headOf(g.hero.char, hero, g.m.size), size: g.m.size }, them = { head: headOf(other.char, a, other.scale ?? 1), size: other.scale ?? 1 };
+    const him = { char: g.hero.char, head: headOf(g.hero.char, hero, g.m.size), size: g.m.size }, them = { char: other.char, head: headOf(other.char, a, other.scale ?? 1), size: other.scale ?? 1, yaw: seated(other) || other.beast ? other.yaw : undefined };
     const his = !who || who === this.g.self || !this.npcs[who];
     const text = this.line?.text ?? '';
     // The camera stays on one side of the two (the mace rides on his right).

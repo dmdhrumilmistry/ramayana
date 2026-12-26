@@ -94,10 +94,10 @@ export function palaceInside(k) {
   const beams = (xs, z0, z1) => { for (const x of xs) k.box('goldrough', PAL.none, x, CEIL - 0.45, (z0 + z1) / 2, 0.9, 0.9, z1 - z0, { bay: 1.6, under: true }); };
   const chandelier = (x, z, s = 1) => {
     const flames = [];
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.2832, l = [Math.cos(a) * 1.2 * s, -3.15 * s, Math.sin(a) * 1.2 * s]; flames.push({ at: new THREE.Vector3(...l), lamp: k.lamp(x + l[0], CEIL + l[1], z + l[2], 0.10 * s) }); }
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.2832, l = [Math.cos(a) * 1.2 * s, -3.15 * s, Math.sin(a) * 1.2 * s]; flames.push({ at: new THREE.Vector3(...l), lamp: k.lamp(x + l[0], CEIL + l[1], z + l[2], 0.10 * s, true) }); }
     k.hung.push({ at: spot(x, z, CEIL), s: new THREE.Vector3(s, s * 1.5, s), flames, glow: k.glow(x, CEIL - 4.4 * s, z, 34 * s) });
   };
-  const stand = (x, z, s = 0.72, light = 9) => k.stand('lamppost', x, FLOOR, z, s, s, s, { flame: 3.3 * s, lamp: k.lamp(x, FLOOR + 3.3 * s, z, 0.2), glow: k.glow(x, FLOOR + 3.6 * s, z, light) });
+  const stand = (x, z, s = 0.72, light = 9) => k.stand('lamppost', x, FLOOR, z, s, s, s, { flame: 3.3 * s, lamp: k.lamp(x, FLOOR + 3.3 * s, z, 0.2, true), glow: k.glow(x, FLOOR + 3.6 * s, z, light) });
   const rug = (x, z, w, d, tile = 'red', edge = 'gems') => {
     k.box(edge, PAL.none, x, FLOOR + 0.012, z, w, 0.024, d, { solid: false, bay: 4.6, topTile: 'goldrough' });
     k.floor(x, FLOOR + 0.03, z, w - 0.5, d - 0.5, tile, PAL.none, 2.3);

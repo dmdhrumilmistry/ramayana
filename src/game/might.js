@@ -129,7 +129,7 @@ export class Might {
   /** The last of them, or their captain, goes down: seen from close by, slowly. */
   finish(n) {
     const g = this.g;
-    if (this.feat || g.dialogue.active || g.cam.cinematic || n.gentle) return;
+    if (g.finisher.now || this.feat || g.dialogue.active || g.cam.cinematic || n.gentle) return;
     if (!(n.name || g.combat.foes().length === 0) || n.pos.distanceTo(g.m.pos) > 9 * g.m.size) return;
     this.hold(1.25, 0.2);
     this.shot('fall', new THREE.Vector3(n.pos.x, n.pos.y + 1.1 * n.scale, n.pos.z));

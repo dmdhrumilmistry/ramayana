@@ -165,7 +165,7 @@ export class Herd {
       jLegs: { value: R.legs ?? 4 }, jBig: { value: name === 'elephant' ? 1 : 0 },
     };
     const sheen = { peacock: 0.35, swan: 0.6, bird: 0.7, vulture: 0.62, elephant: 0.85 }[name] ?? 0.68;
-    const mat = paint(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: sheen, metalness: name === 'peacock' ? 0.35 : 0, side: name === 'peacock' || name === 'vulture' ? THREE.DoubleSide : THREE.FrontSide }), { surface: 'beast' });
+    const mat = paint(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: sheen, metalness: name === 'peacock' ? 0.35 : 0, side: name === 'peacock' || name === 'vulture' || name === 'garuda' ? THREE.DoubleSide : THREE.FrontSide }), { surface: 'beast' });
     const inner = mat.onBeforeCompile, key = mat.customProgramCacheKey;
     mat.onBeforeCompile = (sh) => {
       inner(sh);

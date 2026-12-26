@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Kit } from './kit.js';
 import { assets } from './assets.js';
 import { Collider } from './collide.js';
+import { buildLamps } from './lamps.js';
 import { groundRing, heightAt, landAt } from './terrain.js';
 import { plantTrees, scatterRocks } from './nature.js';
 import { mansion, torana, gopura, goldenWall, palace, pushpaka, groveTemple, guardianTemple, chhatri, PAL, seeded } from './architecture.js';
@@ -63,7 +64,7 @@ export function buildWorld(mats) {
         const x = Math.cos(a) * r + Math.cos(a + Math.PI / 2) * s * 10;
         const z = Math.sin(a) * r + Math.sin(a + Math.PI / 2) * s * 10;
         const y = heightAt(x, z);
-        kit.lamp(x, y + 3.3, z, 0.26);
+        kit.lamp(x, y + 3.3, z, 0.26, true);
         kit.site(x, z);
         kit.push(x, y - 0.05, z, 0);
         kit.part('lamppost', 0, 0, 0, 1, 1, 1, { detail: true });
@@ -229,7 +230,9 @@ export function buildWorld(mats) {
   // The low stone seat under the simshapa where Sītā waits.
   kit.site(places.sita.x, places.sita.z);
   kit.push(places.sita.x, places.sita.y, places.sita.z, places.sitaYaw);
-  kit.box('plinth', PAL.none, -0.04, 0.12, -0.70, 1.5, 0.56, 0.72, { topTile: 'marble', bay: 0.75 });
+  // A worn slab on two blocks.
+  for (const e of [-1, 1]) kit.box('ashlar', PAL.stone, -0.04 + e * 0.52, 0.06, -0.70, 0.34, 0.46, 0.54, { topTile: 'stone', bay: 1.2 });
+  kit.box('steps', PAL.stone, -0.04, 0.335, -0.70, 1.66, 0.13, 0.76, { topTile: 'stone', bay: 1.6 });
   kit.pop();
 
   // ---- Trees ----
@@ -322,6 +325,7 @@ export function buildWorld(mats) {
     }
   };
   woods(PAMPA.x, PAMPA.z, PAMPA.r, PAMPA.r + 130, 170, 900, (h, u) => (u < 0.4 ? 'ashoka' : u < 0.7 ? 'banyan' : 'palm'), true);
+  woods(RISHYAMUKA.x, RISHYAMUKA.z, 17, 58, 34, 400, (h, u) => (u < 0.45 ? 'ashoka' : u < 0.8 ? 'banyan' : 'pine'), true);
   woods(RISHYAMUKA.x, RISHYAMUKA.z, 18, 460, 420, 3000, (h, u) => (h > 150 && u < 0.6 ? 'pine' : u < 0.6 ? 'banyan' : 'ashoka'));
   woods(KISHKINDHA.x, KISHKINDHA.z, KISHKINDHA.r + 8, 420, 260, 2000, (h, u) => (u < 0.5 ? 'banyan' : u < 0.8 ? 'ashoka' : 'pine'));
   woods(AYODHYA.x, AYODHYA.z, AYODHYA.r + 20, 520, 280, 2200, (h, u) => (u < 0.5 ? 'banyan' : u < 0.85 ? 'ashoka' : 'palm'));
@@ -371,6 +375,8 @@ export function buildWorld(mats) {
       }
     }
   }
+  // Stones about the fire on Ṛṣyamūka, and a tumble of crags at the brow of it.
+  for (const [a, r, s] of [[0.5, 5.4, 0.62], [1.5, 6.4, 0.5], [2.35, 5.6, 0.7], [4.4, 6.6, 0.55], [0.2, 21, 3.2], [0.32, 24.5, 2.1], [0.05, 25, 4.4], [3.5, 23, 3.6], [3.7, 20.5, 1.7], [3.3, 27, 4.8]]) addRock(RISHYAMUKA.x + Math.cos(a) * r, RISHYAMUKA.z + Math.sin(a) * r, s);
   const boulders = scatterRocks(rocks, mats.rock, collider);
   group.add(boulders);
 
@@ -395,21 +401,11 @@ export function buildWorld(mats) {
   const setu = new Setu(mats, collider);
   group.add(setu.group);
 
-  // Lamps: one instanced mesh of glowing gems; they bloom at night.
-  const lampGeo = assets.parts.get('flame');
-  const m = new THREE.Matrix4(), lampCells = new Map(), lampMeshes = [];
-  for (const l of kit.lamps) { const key = `${Math.floor(l.x / 160)},${Math.floor(l.z / 160)}`; if (!lampCells.has(key)) lampCells.set(key, []); lampCells.get(key).push(l); }
-  for (const its of lampCells.values()) {
-    const lamps = new THREE.InstancedMesh(lampGeo, mats.lamp, its.length);
-    its.forEach((l, i) => { m.makeScale(l.s, l.s * 1.3, l.s); m.setPosition(l.x, l.y, l.z); lamps.setMatrixAt(i, m); l.mesh = lamps; l.i = i; });
-    lamps.computeBoundingSphere();
-    lampMeshes.push(lamps);
-    group.add(lamps);
-  }
+  const lamps = buildLamps(kit, collider, group);
 
   const detail = { bodies: kit.bodies, update: (cam, dist, shadows) => {
     kit.updateDetail(cam, dist, shadows);
-    for (const l of lampMeshes) l.visible = l.boundingSphere.distanceToPoint(cam) < 900;
+    lamps.update(cam);
     boulders.update(cam);
   } };
   return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, loose: kit.loose, hung: kit.hung, moats, pools, forest, bare, setu };

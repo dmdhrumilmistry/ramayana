@@ -6,7 +6,7 @@ import { Indoors } from './world/indoors.js';
 import { Loose } from './world/loose.js';
 import { FarShade } from './render/farshade.js';
 import { Clouds } from './render/clouds.js';
-import { U, lighting, setHour, setClock } from './render/look.js';
+import { U, lighting, setHour, setClock, gloom } from './render/look.js';
 import { makeSky, makeSurround } from './render/sky.js';
 import { pores, makeMaterials } from './render/paint.js';
 import { portraits } from './render/canopy.js';
@@ -44,6 +44,10 @@ import { Story, CHAPTERS, OPEN, CORE, peopleOf, indexOf } from './game/story.js'
 import { Deeds } from './game/deeds.js';
 import { Dialogue } from './game/dialogue.js';
 import { Contact } from './game/contact.js';
+import { Footing } from './fx/footing.js';
+import { Prints } from './fx/prints.js';
+import { Weather } from './world/weather.js';
+import { Finisher } from './game/finisher.js';
 import { Life } from './game/life.js';
 import { Folk } from './game/folk.js';
 import { loadCreatures } from './world/creatures.js';
@@ -62,6 +66,8 @@ const QUALITY = {
   low: { ratio: 1, shadow: 1024, wide: 1024, terrain: 0.5, samples: 0, mirror: 0, minScale: 0.5, trees: 64, detail: 70, cover: null },
 };
 const TIERS = ['low', 'medium', 'high'];
+/** How many drops hang in the air, and how many break on the ground. */
+const FALL = { high: { drops: 5200, splashes: 700 }, medium: { drops: 3000, splashes: 380 }, low: { drops: 1500, splashes: 160 } };
 const FLAMES = { low: 0.4, medium: 0.7, high: 1 };
 
 // 'auto' (the default) guesses a tier from what the device says about
@@ -221,12 +227,13 @@ async function boot() {
   const envSky = makeSky();
   envSky.material = sky.material;
   envScene.add(envSky, makeSurround());
-  g.refreshEnv = () => {
-    g.clouds.update(camera.position, true);
+  g.refreshEnv = (all = true) => {
+    if (all) g.clouds.update(camera.position, true);
+    g.envT = 0;
     g.env?.dispose();
     g.env = pmrem.fromScene(envScene, 0, 0.1, 20000);
     scene.environment = g.env.texture;
-    g.envHour = g.hour;
+    g.envHour = g.hour; g.envOver = gloom.k;
     (g.envSun ??= new THREE.Vector3()).copy(U.uSunDir.value);
   };
   scene.environmentIntensity = 0.3;
@@ -285,13 +292,18 @@ async function boot() {
   g.cast = new Cast(g, models);
   // Figures that only some places need are fetched when they are first wanted.
   const coming = {};
-  g.fetch = (list) => Promise.all(list.map((k) => (k in models ? null : (coming[k] ??= loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; })))));
+  g.fetch = (list) => Promise.all(list.map((k) => (models[k] ? null : (coming[k] ??= loadGLB(base + k + '.glb').then((m) => (models[k] = m), (e) => { console.warn(`No ${k} model:`, e?.message || e); models[k] = null; delete coming[k]; })))));
+  const lie = (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z));
+  g.footing = new Footing(scene, footing, lie);
   g.deeds = new Deeds(g);
   g.household = new Household(g);
-  g.combat = new Combat(g, new Blood(scene, g.fx, footing, (x, z, y) => (g.world.collider.floorAt(x, z, y + 0.3) > heightAt(x, z) + 0.05 ? UP : normalAt(x, z))));
+  g.combat = new Combat(g, new Blood(scene, g.fx, footing, lie));
   if (coarse) g.combat.blood.share = 0.5;
   g.might = new Might(g);
+  g.prints = new Prints(g);
+  g.weather = new Weather(g, FALL[qualityName]);
   g.film = new Scenes(g);
+  g.finisher = new Finisher(g);
   g.bow = new Archery(g);
   g.streaks = new Streaks(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
   g.trail = new Trail(scene, g.fx.mesh.layers.mask === 1 ? 0 : Math.log2(g.fx.mesh.layers.mask));
@@ -470,6 +482,7 @@ function setTier(name) {
   g.far.setSize(Qs.wide);
   g.life?.setTier(name);
   if (g.fire) g.fire.share = FLAMES[name] * (coarse ? 0.75 : 1);
+  g.weather?.tier(FALL[name]);
   g.waters?.setTier(name);
   g.folk?.setTier(name);
   post.setSamples(Qs.samples);
@@ -560,10 +573,11 @@ hud.onPause = (a, el) => {
   if (a === 'chapter') { const i = Number(el.dataset.i); if (mayPlay(i)) go(i); }
   if (a === 'prev' || a === 'next') { const i = (g.story.index < 0 ? OPEN : g.story.index) + (a === 'next' ? 1 : -1); if (mayPlay(i)) go(i); }
   if (a === 'roam' && mayRoam()) go('roam');
+  if (a === 'sky') { const k = ['changing', 'clear', 'cloudy', 'drizzle', 'rain', 'storm', 'snow']; g.wander.sky(k[(k.indexOf(g.wander.wish) + 1) % k.length]); hud.showPause(true, pauseState()); }
   if (a === 'hour') { setPaused(false); g.input.lockMouse(); g.story.now.wait?.(g, el.dataset.h); }
   if (a === 'title') location.reload();
 };
-const pauseState = () => ({ index: g.story.index, chapters: CHAPTERS, mayPlay, mayRoam: mayRoam(), blood: g.combat.blood.on, sweep: g.sweep, sound: g.audio.on, music: g.audio.musicOn, voice: g.audio.voice.on, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
+const pauseState = () => ({ sky: g.wander?.wish, index: g.story.index, chapters: CHAPTERS, mayPlay, mayRoam: mayRoam(), blood: g.combat.blood.on, sweep: g.sweep, sound: g.audio.on, music: g.audio.musicOn, voice: g.audio.voice.on, sens: g.input.sens, invertY: g.input.invertY, quality: qualitySetting === 'auto' ? `auto (${qualityName})` : qualitySetting });
 function setPaused(v) {
   if (v === paused) return;
   paused = v;
@@ -614,7 +628,7 @@ function tick(dt) {
   const real = dt;
   dt *= g.might.pace(real);
   if (g.combat.slow > 0) { g.combat.slow -= dt; dt *= 0.07; }
-  g.dt = dt;
+  g.dt = dt; g.real = real;
   g.fighting = !g.dialogue.active && (m.mode === 'ground' || m.mode === 'air') && g.combat.foes().some((n) => n.pos.distanceTo(m.pos) < 26 * m.size);
   I.fighting = g.fighting || g.bow.on; // the right button strikes
   cam.battle = g.fighting && !g.bow.on && g.combat.foes().length > 2;
@@ -698,8 +712,14 @@ function tick(dt) {
   if (g.clock != null) g.clock = (g.clock + (dt * 24) / (g.dayLength ?? 1200)) % 24;
   else if (g.hourRate) g.hour = g.hour + clamp(g.hourTarget - g.hour, -g.hourRate * dt, g.hourRate * dt);
   else g.hour = g.hourTarget;
+  g.weather.update(dt);
   applyLight();
-  if (Math.abs(g.hour - g.envHour) > 0.04 || (g.clock != null && U.uSunDir.value.angleTo(g.envSun) > 0.10)) g.refreshEnv();
+  // The sky's own light is dear to work out. After a leap in time it is done at once;
+  // while the sun is only moving, however fast, no oftener than about once a second.
+  g.envT = (g.envT ?? 9) + dt;
+  const lag = Math.max(Math.abs(g.hour - g.envHour) / 0.04, g.clock != null ? U.uSunDir.value.angleTo(g.envSun) / 0.10 : 0);
+  const sky = Math.abs(gloom.k - (g.envOver ?? 0));
+  if (lag > 12 || sky > 0.5) g.refreshEnv(true); else if ((lag > 1 || sky > 0.04) && g.envT > 0.9) g.refreshEnv();
 
   // Stealth.
   if (g.stealth && !g.dialogue.active) {
@@ -740,6 +760,7 @@ function tick(dt) {
   g.combat.update(dt);
   if (m.made) { g.might.began(m.made); m.made = null; }
   g.might.update(dt, real);
+  g.finisher.update(dt, real);
   if (ev.strike) A.play('whip', 0.5, ev.strike > 0.9 ? 0.55 : 0.75);
   if (ev.dodge) A.play('whip', 0.25, 1.5);
   if (ev.slam) { A.play('thud', 1, 0.55); cam.shake = 0.9; I.rumble(1, 160); }
@@ -749,7 +770,7 @@ function tick(dt) {
   if (ev.zip || ev.spring) A.play('whip', 0.3, 1.8);
   footfalls(A);
   around(dt);
-  A.mix({ sea: air.sea, grass: air.grass, night: U.uNight.value, speed: m.speed, flow: m.flow, fire: U.uFire.value,
+  A.mix({ rain: gloom.rain * (1 - g.weather.snow), open: g.weather.open, gale: (g.weather.gale - 1) * g.weather.open, sea: air.sea, grass: air.grass, night: U.uNight.value, speed: m.speed, flow: m.flow, fire: U.uFire.value,
     // Stillness, then the run, the swing and the fight: the drums follow him.
     drive: clamp(Math.max(m.speed / 42, m.flow * 1.1, g.cast.list.some((n) => n.behave === 'chase' && !n.dead) ? 0.85 : 0, g.seen ?? 0), 0, 1) * (g.stealth ? 0.35 : 1),
     quiet: g.talkingTo || m.locked ? 1 : 0 });
@@ -775,10 +796,14 @@ function tick(dt) {
   g.streaks.update(dt, g.camera.position);
   g.cast.update(dt, { player: m.pos, playerSize: m.size, talking: g.dialogue.active, lens: g.camera.position });
   g.household.update();
+  drench(dt);
+  for (const n of [...g.cast.list, ...g.folk.list]) if (n.char && n.behave !== 'idle' && g.prints.near(n.pos)) g.prints.walk(n.char, n.pos, n.root.scale.x || 1, n.yaw);
+  g.prints.update(dt, U.uTime.value);
   g.loose.update(dt, g);
   g.folk.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active, time: U.uTime.value });
   g.life.update(dt, { player: m.pos, playerSize: m.size, speed: m.speed, landed: ev.land || 0, talking: g.dialogue.active });
   g.contact.update(dt);
+  g.footing.update(g.camera.position, standing(), g.loose.all);
 
   g.waters.update(dt, { speed: m.speed });
 
@@ -787,7 +812,17 @@ function tick(dt) {
   g.opening.update(dt, I);
   cam.update(dt, I.takeLook(), I.zoom, m);
   I.zoom = 0;
-  g.flash = Math.max(0, g.flash - dt * 1.5);
+  g.flash = Math.max(0, g.flash - real * 2.2); // a flash is over in a blink, however slow the moment
+}
+
+/** All whose feet are on the ground, to darken it under them. */
+const stood = [];
+function standing() {
+  stood.length = 0;
+  const m = g.m;
+  if (g.hero.char.root.visible) stood.push({ bones: g.hero.char.bones, pos: m.pos, size: m.size });
+  for (const L of [g.cast.list, g.folk.list]) for (const n of L) if (n.root.visible && n.char.bones) stood.push({ bones: n.char.bones, pos: n.pos, size: n.scale });
+  return stood;
 }
 
 /** What he does to the water he is in: rings, wake, drops, and the sound. */
@@ -839,6 +874,7 @@ function idling(dt, talk) {
 function footfalls(A) {
   const m = g.m, c = g.hero.char, pace = hs0(m) / m.size;
   if (!c || m.mode !== 'ground' || c.ragdoll || pace < 0.5) return;
+  g.prints.walk(c, m.pos, m.size, m.heading);
   for (const l of c.body.legs) {
     const up = (l.at.y - m.pos.y) / m.size;
     if (up > 0.17) l.high = true;
@@ -966,7 +1002,7 @@ function poseHero(dt) {
     }
     P.hold = damp(P.hold, g.deeds.load ? smoothstep(0, 0.6, g.deeds.load.k) : 0, g.deeds.load && g.deeds.load.k < 1 ? 30 : 10, dt);
     P.kneel = g.deeds.kneel;
-    c.stowed = swim || talk || g.might.feat?.kind === 'roar' || g.deeds.kneel > 0 || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
+    c.stowed = swim || talk || (g.bound && g.story.id === 'fire') || g.might.feat?.kind === 'roar' || g.deeds.kneel > 0 || g.deeds.load || g.deeds.riders.length || m.mode === 'climb' || m.scaling || (g.maceClear < 0.5 && m.strike <= 0);
     hero.lift = damp(hero.lift ?? 0, 0, swim ? 0 : 9, dt);
     if (swim) {
       // Laid out, his back rides just under the surface: the clip moves the
@@ -1025,11 +1061,16 @@ function poseHero(dt) {
   g.hero.tail.update(dt, root, dirBack, m.size, anchor, m.anchor || zipTo ? 1 : 0);
 }
 
+/** Does the rain fall on what stands here? */
+const rained = (y, p) => U.uRain.value.y > 0.05 && !(U.uIndoors.value > 0 && g.indoors.has(p)) && g.weather.sees(p.x, y, p.z);
+
 /** Water leaves its mark: wet as high as it reached, and slow to dry. */
 const soaked = { amount: 0, line: 0 };
 function soak(c, dt) {
   const m = g.m, deep = m.waterY - m.pos.y;
-  if (deep > 0.05 * m.size) {
+  if (rained(m.pos.y + 1.8 * m.size, m.pos)) {
+    soaked.line = Math.max(soaked.line, 4 * m.size); soaked.amount = Math.min(1, soaked.amount + dt * (0.04 + 0.12 * U.uRain.value.y));
+  } else if (deep > 0.05 * m.size) {
     soaked.line = Math.max(soaked.amount > 0.03 ? soaked.line : 0, m.mode === 'swim' ? 4 * m.size : deep);
     soaked.amount = 1;
   } else soaked.amount = Math.max(0, soaked.amount - dt / (m.mode === 'fly' ? 12 : 30)); // the wind dries him sooner
@@ -1037,6 +1078,23 @@ function soak(c, dt) {
   for (const u of (soaked.mats ??= wearables(c))) { u.uWet.value = smoothstep(0, 0.7, soaked.amount); u.uWetTop.value = m.pos.y + soaked.line; }
 }
 const wearables = (c) => (c.onHurt ??= () => { soaked.mats = null; }, 1) && [...new Set(c.near.map((o) => o.material.userData.wet).filter(Boolean))];
+
+/** The others get wet too, those near enough for it to be seen. */
+let drenchT = 0;
+function drench(dt) {
+  if ((drenchT += dt) < 0.3) return;
+  const d = drenchT; drenchT = 0;
+  if (U.uRain.value.x < 0.01 && !drench.any) return;
+  drench.any = false;
+  for (const n of [...g.cast.list, ...g.folk.list]) {
+    const c = n.char; if (!c?.near) continue;
+    const was = n.soaked ?? 0;
+    n.soaked = clamp(was + (n.pos.distanceTo(g.camera.position) < 70 && rained(n.pos.y + 2.2 * (n.root.scale.x || 1), n.pos) ? d * 0.12 * (0.3 + U.uRain.value.y) : -d / 40), 0, 1);
+    if (n.soaked > 0) drench.any = true;
+    if (n.soaked === was && was === 0) continue;
+    for (const o of c.near) { const u = o.material.userData.wet; if (u) { u.uWet.value = smoothstep(0, 0.7, n.soaked); u.uWetTop.value = n.pos.y + 40; } }
+  }
+}
 
 /** The eye's opening: narrow in the sun, wide after dark. */
 const exposure = () => 0.60 + 0.17 * smoothstep(0.25, 0.6, g.hour) + 0.55 * U.uNight.value;

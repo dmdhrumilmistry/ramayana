@@ -68,6 +68,7 @@ export class Npc {
     this.pos.y = this.groundY(p.x, p.z, p.y + 2);
     this.yaw = yaw;
     this.vel.set(0, 0, 0);
+    if (this.behave === 'walkTo') { this.behave = 'idle'; this.goal = null; } // set down, he is no longer on his way
   }
 
   /** A boulder of the height he sits at. */
