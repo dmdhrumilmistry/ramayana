@@ -430,10 +430,10 @@ export function buildWorld(mats) {
   }
   const lamps = buildLamps(kit, collider, group);
 
-  const detail = { bodies: kit.bodies, update: (cam, dist, shadows) => {
+  const detail = { bodies: kit.bodies, update: (cam, dist, shadows, way) => {
     kit.updateDetail(cam, dist, shadows);
     lamps.update(cam);
-    bazaar.update(cam, Math.max(0.55, Math.min(1.2, dist / 120)));
+    bazaar.update(cam, Math.max(0.55, Math.min(1.2, dist / 120)), way);
     boulders.update(cam);
   } };
   return { detail, bazaar, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, loose: kit.loose, hung: kit.hung, moats, pools, forest, bare, setu };

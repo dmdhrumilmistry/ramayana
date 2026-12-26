@@ -129,7 +129,7 @@ export class Bazaar {
     const lit = lamplit(mats.sheet);
     for (const [name, L] of Object.entries(this.sets)) {
       const mesh = new THREE.InstancedMesh(dressed(assets.parts.get(name)), name === 'cart' || name === 'well' ? mats.sheet : lit, L.length), white = new THREE.Color(1, 1, 1);
-      mesh.name = name; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; mesh.visible = false;
+      mesh.name = name; mesh.receiveShadow = true; mesh.castShadow = !!FAR[name]; mesh.frustumCulled = false; mesh.count = 0; mesh.visible = false;
       mesh.setColorAt(0, white);
       this.group.add(mesh); this.sets[name] = { L, mesh, far: FAR[name] ?? 85 };
       for (const l of L) l.m = new THREE.Matrix4().makeRotationY(l.yaw).setPosition(l.x, l.y, l.z), (l.tint ??= white);
@@ -138,12 +138,19 @@ export class Bazaar {
   }
 
   /** Those near the lens are drawn, and no others. */
-  update(cam, k = 1) {
-    if (cam.distanceToSquared(this.at) < 36 && k === this.k) return;
-    this.at.copy(cam); this.k = k;
+  update(cam, k = 1, way = null) {
+    const e = way?.elements, fx = e ? -e[8] : 0, fz = e ? -e[10] : 0, fl = Math.hypot(fx, fz);
+    if (cam.distanceToSquared(this.at) < 9 && k === this.k && fx * this.fx + fz * this.fz > 0.985 * fl * Math.hypot(this.fx, this.fz)) return;
+    this.at.copy(cam); this.k = k; this.fx = fx; this.fz = fz;
+    // Looking steeply down or up, all round him; else only what lies ahead.
+    const ahead = fl > 0.5 ? 0.42 : -1;
     for (const { L, mesh, far } of Object.values(this.sets)) {
       let n = 0;
-      for (const l of L) if (Math.hypot(l.x - cam.x, l.y - cam.y, l.z - cam.z) < far * k) { mesh.setMatrixAt(n, l.m); mesh.setColorAt(n, l.tint); n++; }
+      for (const l of L) {
+        const dx = l.x - cam.x, dz = l.z - cam.z, d = Math.hypot(dx, l.y - cam.y, dz);
+        if (d > far * k || (d > 16 && dx * fx + dz * fz < ahead * fl * d)) continue;
+        mesh.setMatrixAt(n, l.m); mesh.setColorAt(n, l.tint); n++;
+      }
       mesh.count = n; mesh.visible = n > 0;
       if (n) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
     }

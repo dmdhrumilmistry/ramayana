@@ -71,9 +71,9 @@ def table(m, w, y0, y1, h, cloth=False):
 
 def pannier(m, x, y, z, r, h):
     """A shallow basket of straw with a corded rim."""
-    m.lathe([(r * 0.72, 0), (r * 0.90, h * 0.5), (r, h), (r * 0.93, h), (r * 0.80, h * 0.5)], x, y, z, STRAW, seg=12, laps=2, tile='straw')
-    a = np.linspace(0, 2 * PI, 13)
-    m.tube(np.stack([x + np.cos(a) * r, y + np.sin(a) * r, z + h + 0.006 * np.sin(a * 6)], 1), 0.016, STRAW, seg=5, tile='straw')
+    m.lathe([(r * 0.72, 0), (r * 0.90, h * 0.5), (r, h), (r * 0.93, h), (r * 0.80, h * 0.5)], x, y, z, STRAW, seg=11, laps=2, tile='straw')
+    a = np.linspace(0, 2 * PI, 12)
+    m.tube(np.stack([x + np.cos(a) * r, y + np.sin(a) * r, z + h + 0.006 * np.sin(a * 6)], 1), 0.016, STRAW, seg=4, tile='straw')
 
 
 def heap(m, x, y, z, r, tile, ball, seed):
@@ -83,7 +83,7 @@ def heap(m, x, y, z, r, tile, ball, seed):
         for i in range(n):
             a = i / n * 2 * PI + up
             q = rr * r
-            m.ball(x + np.cos(a) * q, y + np.sin(a) * q, z + ball * (0.4 + up), ball * g.uniform(.92, 1.08), of(tile), seg=6, rings=4, tile=tile)
+            m.ball(x + np.cos(a) * q, y + np.sin(a) * q, z + ball * (0.4 + up), ball * g.uniform(.92, 1.08), of(tile), seg=6, rings=3, tile=tile)
 
 
 def fruitstand(m):
@@ -95,12 +95,12 @@ def fruitstand(m):
     # A hand of bananas from the tie, and coconuts on the ground.
     for s in (-1, 1):
         m.tube([(s * 1.05, -1.02, 2.18), (s * 1.05, -1.02, 1.62)], 0.018, STRAW, seg=5, tile='straw')
-        for i in range(16):
-            a, z = i * 2.4, 1.95 - 0.022 * i
+        for i in range(13):
+            a, z = i * 2.4, 1.95 - 0.027 * i
             c, q = np.cos(a), np.sin(a)
-            t = np.linspace(0, 1, 5)
+            t = np.linspace(0, 1, 4)
             r = 0.02 + 0.125 * np.sin(t * PI * 0.62)
-            m.tube(np.stack([s * 1.05 + c * r, -1.02 + q * r, z - 0.03 + 0.15 * t ** 2], 1), [.008, .020, .022, .018, .006], of('turmeric'), seg=5, tile='turmeric')
+            m.tube(np.stack([s * 1.05 + c * r, -1.02 + q * r, z - 0.03 + 0.15 * t ** 2], 1), [.009, .022, .020, .006], of('turmeric'), seg=4, tile='turmeric')
     pannier(m, 1.28, -1.32, 0.0, 0.33, 0.22)
     heap(m, 1.28, -1.32, 0.14, 0.33, 'wood', .092, 9)
 
@@ -151,7 +151,7 @@ def clothstand(m):
 GHATA = [(0.0, 0.0), (0.10, 0.0), (0.19, 0.06), (0.235, 0.15), (0.22, 0.24), (0.14, 0.31), (0.095, 0.34), (0.105, 0.37), (0.135, 0.395), (0.125, 0.40), (0.085, 0.36), (0.07, 0.31)]
 
 
-def ghata(m, x, y, z, s, mat=CLAY, seg=14):
+def ghata(m, x, y, z, s, mat=CLAY, seg=11):
     m.lathe([(a * s, b * s) for a, b in GHATA], x, y, z, mat, seg=seg, laps=2, tile=mat.tile)
 
 

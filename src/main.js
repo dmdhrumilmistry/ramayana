@@ -1160,7 +1160,7 @@ function render(dt) {
   g.world.forest?.update(camera.position);
   g.cover?.update(camera.position); g.shrubs.update(camera.position);
   g.meadow?.update(camera.position);
-  g.world.detail.update(camera.position, Qs.detail, qualityName !== 'low');
+  g.world.detail.update(camera.position, Qs.detail, qualityName !== 'low', camera.matrixWorld);
   if (g.hero.char) g.hero.char.lod(camera.position.distanceTo(m.pos) / Math.max(1, m.size));
   // The light tier redraws the shadows every other frame.
   const sm = g.renderer.shadowMap;
