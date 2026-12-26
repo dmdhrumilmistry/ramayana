@@ -135,3 +135,93 @@ export const ayodhya = [
     [H, 'Tell her that he saw them.', 'tender namaste'],
   ],
 ];
+
+/** To a prince, whichever of them `me` is, before the war was ever fought. */
+export const toPrince = [
+  (n, me) => [
+    [n, 'You walk like someone who was taught to by a king. Forgive me. I stare at everybody.', 'warm open'],
+    [me, 'Stare as long as you like. I was admiring your street.', 'joy nod'],
+  ],
+  (n, me) => [
+    [n, 'My son wants a bow now. Since yesterday. He has shot the neighbour’s washing.', 'sad open'],
+    [me, 'Then he has begun as I did. Give him a target further from the washing.', 'joy open'],
+  ],
+  (n, me) => [
+    [n, 'May your road be shaded, and may somebody be glad at the end of it.', 'tender namaste'],
+    [me, 'And your house, and all who are in it.', 'tender namaste'],
+  ],
+];
+
+export const mithila = [
+  (n) => [
+    [n, 'King Janaka was ploughing, over there, when the blade turned up a child. She opened her eyes and looked at him as if he were late.', 'wonder point'],
+  ],
+  (n) => [
+    [n, 'We are farmers here, even the king. He says a crown is only a hat that you may not take off to plough.', 'joy open'],
+  ],
+];
+
+/** While Śiva’s bow is still whole. */
+export const mithilaBow = [
+  (n) => [
+    [n, 'You will have come for the bow. Everybody comes for the bow. It takes five thousand men to roll the case, and it has sent home every king who touched it.', 'warm sweep'],
+  ],
+  mithila[0],
+];
+
+/** At a stall, by what is sold there. The last word of a line of goods may be a gift. */
+export const stall = {
+  fruitstand: [
+    (n, me) => [
+      [n, 'Mangoes, wood-apples, bananas that were on the tree this morning! You look like one who knows a ripe one from across the street.', 'joy sweep'],
+      [me, 'I know one from across a river.', 'joy open'],
+      [n, 'Then take this, and tell me I am wrong about it. No, no. Put your hand down. It is a gift.', 'warm open'],
+    ],
+    (n, me) => [
+      [n, 'Back again! It was the bananas, was it not? It is always the bananas.', 'joy point'],
+      [me, 'I have no idea what you mean.', 'think'],
+      [n, 'Of course not. Here.', 'warm open'],
+    ],
+  ],
+  spices: [
+    (n, me) => [
+      [n, 'Turmeric for a wedding, chilli for a quarrel, sandal for a prayer. Which is it today?', 'warm sweep'],
+      [me, 'I am hoping for no more than two of them.', 'joy open'],
+    ],
+    (n, me) => [
+      [n, 'Do not breathe in so close to the red one. Ah. Well. Now you know.', 'sad open'],
+      [me, 'I have flown through smoke that was kinder.', 'pain'],
+    ],
+  ],
+  clothstand: [
+    (n, me) => [
+      [n, 'Feel that! Woven so fine you could draw the whole piece through a ring.', 'proud open'],
+      [me, 'And it would still come back your colour. It is beautiful work.', 'warm nod'],
+    ],
+    (n, me) => [
+      [n, 'Red is for brides, yellow for spring, and white for people who never sit down on anything.', 'joy open'],
+      [me, 'I had better have the red.', 'joy nod'],
+    ],
+  ],
+  potstand: [
+    (n, me) => [
+      [n, 'Knock on it with your knuckle. A good pot answers you. A cracked one only mutters.', 'warm point'],
+      [me, 'I know people like that.', 'think nod'],
+    ],
+    (n, me) => [
+      [n, 'Mind your elbows, please. And whatever that is that you carry on your shoulder.', 'fear open'],
+      [me, 'I shall go out the way I came in. Slowly.', 'warm heart'],
+    ],
+  ],
+  brassstand: [
+    (n, me) => [
+      [n, 'Every lamp here was cast in one pour. Fill it at dusk and it will still be awake when you are.', 'proud sweep'],
+      [me, 'Then nobody in your house has ever come home in the dark.', 'tender nod'],
+      [n, 'No. Not once.', 'tender'],
+    ],
+    (n, me) => [
+      [n, 'Ring the little bell. Go on. Everybody wants to, and only the children ever ask.', 'joy open'],
+      [me, 'I was working up to it.', 'joy nod'],
+    ],
+  ],
+};

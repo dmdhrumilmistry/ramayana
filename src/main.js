@@ -655,7 +655,7 @@ function tick(dt) {
     }
     if (near) {
       if (near.look) hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} ${near.looked ? 'Look again' : 'Look closer'}`);
-      else hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.o ? 'the ' + (near.o.kind === 'vanara' ? near.name : near.name.toLowerCase()) : near.name || 'them'}`);
+      else hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.o?.stall ? 'the ' + { fruitstand: 'fruit seller', spices: 'spice seller', clothstand: 'cloth seller', potstand: 'potter', brassstand: 'brazier' }[near.o.stall] : near.o ? 'the ' + (near.o.kind === 'vanara' ? near.name : near.name.toLowerCase()) : near.name || 'them'}`);
       if (I.pressed.act) {
         const script = (near.look ?? near.talk)(g);
         if (script) { I.pressed.act = false; g.talk(script, near.look ? {} : { [near.name]: near }); }

@@ -65,9 +65,9 @@ export class Bazaar {
   put(name, x, y, z, yaw, tint = null, solid = true) {
     (this.sets[name] ??= []).push({ x, y, z, yaw, tint });
     const c = Math.cos(yaw), s = Math.sin(yaw), at = (u, v) => [x + u * c + v * s, z - u * s + v * c];
-    if (BULK[name]) for (const [u, y0, v, w, h, d] of BULK[name]) { const [px, pz] = at(u, v); this.C.add(px, y + y0 + h / 2, pz, w / 2, h / 2, d / 2, yaw, 'carved'); }
-    else if (name === 'awning') for (const u of [-1.6, 1.6]) for (const [v, h] of [[1.1, 2.24], [-1.1, 2.62]]) { const [px, pz] = at(u, v); this.C.addCylinder(px, y + h / 2, pz, 0.05, h / 2, 'pole'); }
-    else if (solid) this.C.addMesh(solidOf(name, assets.parts.get(name)), x, y, z, 1, 1, 1, yaw, name === 'awningtop' ? 'eave' : 'carved');
+    if (BULK[name]) for (const [u, y0, v, w, h, d] of BULK[name]) { const [px, pz] = at(u, v); this.C.add(px, y + y0 + h / 2, pz, w / 2, h / 2, d / 2, yaw, 'stall'); }
+    else if (name === 'awning') for (const u of [-1.6, 1.6]) for (const [v, h] of [[1.1, 2.24], [-1.1, 2.62]]) { const [px, pz] = at(u, v); this.C.addCylinder(px, y + h / 2, pz, 0.05, h / 2, 'stall'); }
+    else if (solid) this.C.addMesh(solidOf(name, assets.parts.get(name)), x, y, z, 1, 1, 1, yaw, 'stall');
   }
 
   /** A stall facing `yaw`, if it fits. */

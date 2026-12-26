@@ -107,7 +107,7 @@ export class Folk {
     // Who keeps the stalls, and those who stop at them.
     for (const s of P.stalls ?? []) {
       const kind = s.place === 'kishkindha' ? 'vanara' : either(), buys = s.place === 'kishkindha' ? 'vanara' : either();
-      const k = add(kind, s.keeper.x, s.keeper.z, { yaw: s.yaw, place: s.place, stall: true, fitted: true }); k.at.y = s.y;
+      const k = add(kind, s.keeper.x, s.keeper.z, { yaw: s.yaw, place: s.place, stall: s.goods, fitted: true }); k.at.y = s.y;
       if (R() < 0.6) {
         const b = add(buys, s.buyer.x, s.buyer.z, { yaw: s.yaw + Math.PI, place: s.place }); b.at.y = s.y;
         k.mate = b; b.mate = k; b.fitted = true;
@@ -235,11 +235,14 @@ export class Folk {
   /** Something to say, one thing after another. */
   words(n) {
     const g = this.game, i = g.story.id, p = n.o?.place;
-    const set = p === 'ayodhya' || p === 'mithila' ? SAY.ayodhya : p === 'kishkindha' ? SAY.kishkindha : p === 'pampa' ? SAY.pampa : n.kind === 'vanara' ? (i === 'home' ? SAY.vanaraHome : SAY.vanara) : n.kind === 'sage' ? SAY.sage : g.hour > 0.7 ? SAY.night : n.kind === 'lady' ? SAY.lady : SAY.citizen;
+    const me = g.self ?? 'Hanumān', prince = me !== 'Hanumān', goods = n.o?.stall;
+    const set = goods ? SAY.stall[goods] : p === 'mithila' ? (i === 'bow' ? SAY.mithilaBow : SAY.mithila) : prince ? SAY.toPrince : p === 'ayodhya' ? SAY.ayodhya : p === 'kishkindha' ? SAY.kishkindha : p === 'pampa' ? SAY.pampa : n.kind === 'vanara' ? (i === 'home' ? SAY.vanaraHome : SAY.vanara) : n.kind === 'sage' ? SAY.sage : g.hour > 0.7 ? SAY.night : n.kind === 'lady' ? SAY.lady : SAY.citizen;
     this.said ??= new Map();
     const k = this.said.get(set) ?? 0;
     this.said.set(set, k + 1);
-    return set[k % set.length](n.name);
+    // Fruit puts heart into him.
+    if (goods === 'fruitstand' && g.combat.health < g.combat.max) { g.combat.health = Math.min(g.combat.max, g.combat.health + g.combat.max * 0.4); g.hud.setStrip('The fruit does you good.'); }
+    return set[k % set.length](n.name, me);
   }
 
   /** Is he in the picture? Nobody goes home by vanishing. */
