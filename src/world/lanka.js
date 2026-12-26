@@ -7,6 +7,7 @@ import { Kit } from './kit.js';
 import { assets } from './assets.js';
 import { Collider } from './collide.js';
 import { buildLamps } from './lamps.js';
+import { Bazaar } from './bazaar.js';
 import { groundRing, heightAt, landAt } from './terrain.js';
 import { plantTrees, scatterRocks } from './nature.js';
 import { mansion, torana, gopura, goldenWall, palace, pushpaka, groveTemple, guardianTemple, chhatri, PAL, seeded } from './architecture.js';
@@ -401,14 +402,41 @@ export function buildWorld(mats) {
   const setu = new Setu(mats, collider);
   group.add(setu.group);
 
+  // ---- The bazaars, where the streets leave room for them ----
+  const bazaar = new Bazaar(kit, collider);
+  {
+    const B = bazaar, off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    for (const a of AVENUES) { B.street(0, 0, a, 12.2, 216, 262, 7.4, 'city'); B.street(0, 0, a, 12.2, 290, 380, 8.2, 'city', 0.5); }
+    // The ring road, where the avenues cross it.
+    const near = (a) => !AVENUES.some((v) => off(a, v) * RING_ROAD > 15 && off(a, v) * RING_ROAD < 74);
+    B.ring(0, 0, 263.5, 190, 'city', { out: true, chance: 0.6, skip: near }); B.ring(0, 0, 282.5, 200, 'city', { chance: 0.6, skip: near });
+    for (const q of squares) B.ring(q.x, q.z, 7.4, 4, 'city', { from: -q.a, chance: 0.85 });
+    const K = KISHKINDHA, ka = Math.PI / 2 - K.gate;
+    B.ring(K.x, K.z, 54, 24, 'kishkindha', { chance: 0.7, skip: (a) => Math.min(off(a, ka), off(a, ka + Math.PI)) * 54 < 17 });
+    const A = AYODHYA;
+    for (let i = 0; i < 4; i++) B.street(A.x, A.z, i * Math.PI / 2, 12.2, 50, 172, 7.6, 'ayodhya', 0.6);
+    const M = MITHILA;
+    B.ring(M.x, M.z, 52, 20, 'mithila', { chance: 0.7, skip: (a) => Math.abs(Math.cos(a)) * 52 < 17 });
+    for (const e of [1, -1]) B.street(M.x, M.z, e * Math.PI / 2, 10.5, 34, 84, 7.4, 'mithila', 0.8);
+    // Wells and carts.
+    const some = (name, n, r, spots) => { for (const [x, z] of spots) { if (!n) break; if (B.single(name, x, z, r, undefined, name === 'cart' ? 2.6 : r)) n--; } };
+    const about = (c, r0, r1, n) => Array.from({ length: n }, () => { const a = R() * 6.2832, r = R.range(r0, r1); return [c.x + Math.cos(a) * r, c.z + Math.sin(a) * r]; });
+    some('well', 3, 1.5, about({ x: 0, z: 0 }, 268, 278, 40)); some('cart', 7, 1.2, about({ x: 0, z: 0 }, 266, 279, 60));
+    some('well', 1, 1.5, about(K, 34, 48, 30)); some('cart', 2, 1.2, about(K, 44, 60, 30));
+    some('well', 2, 1.5, about(A, 60, 150, 60)); some('cart', 5, 1.2, about(A, 40, 160, 90));
+    some('well', 1, 1.5, about(M, 30, 46, 30)); some('cart', 2, 1.2, about(M, 38, 56, 40));
+    bazaar.build(mats, group);
+    places.stalls = bazaar.stalls;
+  }
   const lamps = buildLamps(kit, collider, group);
 
   const detail = { bodies: kit.bodies, update: (cam, dist, shadows) => {
     kit.updateDetail(cam, dist, shadows);
     lamps.update(cam);
+    bazaar.update(cam, Math.max(0.55, Math.min(1.2, dist / 120)));
     boulders.update(cam);
   } };
-  return { detail, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, loose: kit.loose, hung: kit.hung, moats, pools, forest, bare, setu };
+  return { detail, bazaar, group, collider, anchors, roofs, places, lamps: kit.lamps, glows: kit.glows, loose: kit.loose, hung: kit.hung, moats, pools, forest, bare, setu };
 }
 
 /** Still water: rings for the moats, discs for the grove pools. */
