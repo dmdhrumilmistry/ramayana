@@ -286,6 +286,15 @@ seen from the air ahead of him.
   start away from whoever comes too fast; cows and elephants can be stroked.
   Each kind is drawn in one call and posed on the graphics card.
 
+## The bazaars
+
+`src/world/bazaar.js` sets up stalls, bullock carts and wells wherever the streets of Laṅkā,
+Ayodhyā, Mithilā and Kiṣkindhā leave room for them, so nothing has to be placed by hand.
+The models are in `scripts/blender/world/bazaar.py`. Each stall is lit at night by its own
+lamp, is solid, and will bear him on its awning; the pots, baskets and sacks beside it can
+be knocked over. Someone keeps it, and has something to say about what is sold there
+(`stall` in `src/game/smalltalk.js`). Fruit restores health.
+
 ## Weather
 
 `src/world/weather.js` makes the sky's weather: clear, cloudy, drizzle, rain, a

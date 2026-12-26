@@ -317,18 +317,24 @@ const ringTalk = [
 /** Four months of rain, seen from the mouth of a cave. */
 function monsoon(g, rama, lak, done) {
   const c = g.P.caveMouth, K = g.P.kishkindha, F = V(Math.sin(KISHKINDHA.gate), 0, Math.cos(KISHKINDHA.gate)), side = V(F.z, 0, -F.x);
-  const k0 = g.court(46, -16), k1 = g.court(-24, 6), sill = V(c.x - 0.3, c.y + 0.1, c.z - 3.4), sill2 = V(c.x + 1.1, c.y + 0.1, c.z - 4.6);
+  const k0 = g.court(46, -16), k1 = g.court(-24, 6), sill = V(c.x - 0.5, c.y + 0.1, c.z - 6.2), sill2 = V(c.x + 1.6, c.y + 0.1, c.z - 5.6);
+  // A small fire of whatever was dry, for the light more than the warmth.
+  const at = V(c.x + 0.45, c.y + 0.06, c.z - 5.5), hall = g.indoors.halls.find((h) => h.dark), glow = { x: at.x, y: at.y + 0.8, z: at.z - 0.7, power: 4.5, ph: 1, d: 0 };
+  const stones = g.deeds.put('hearth', at, { s: 0.6 }), fire = g.deeds.burn(at.clone().add(V(0, 0.2, 0)), 0.5);
+  hall?.glows.push(glow);
+  const out = () => { g.deeds.quench(fire); stones.visible = false; if (hall?.glows.includes(glow)) hall.glows.splice(hall.glows.indexOf(glow), 1); };
   g.absent = true;
-  rama?.place(sill, 0.5); lak?.place(sill2, -0.2);
+  rama?.place(sill, 1.75); lak?.place(sill2, -2.2);
   g.film.play([
     { t: 6, say: ['', 'For four months it rained. The rivers went over their banks, and then the roads were rivers too.'], start: () => { g.weather.set('storm', true); g.clock = 13; g.weather.nextBolt = 99; },
       each: (_, k) => { if (k > 0.35 && !g.struck) { g.struck = true; g.weather.strike(620, Math.atan2(k1.x - k0.x, k1.z - k0.z) + 0.25); } },
       cam: (k) => ({ pos: V(k0.x + side.x * 5 * k, k0.y + 9 + 3 * k, k0.z + side.z * 5 * k), look: V(k1.x, k1.y + 9.5, k1.z), fov: 56, solid: false }) },
     { t: 6.4, say: ['Rāma', 'Somewhere it is raining on Her too. And I do not even know in which country.'], start: () => { g.weather.set('rain', true); g.clock = 16.6; },
-      cam: (k) => ({ pos: V(sill.x + 1.0 - 0.5 * k, sill.y + 1.62, sill.z + 4.6 - 1.1 * k), look: V(sill.x + 0.35 - 0.25 * k, sill.y + 1.5, sill.z), fov: 36, blur: 0.5 }) },
+      // From inside, where it is dry, past the two of them and out at the rain.
+      cam: (k) => ({ pos: V(sill.x + 1.5 - 0.35 * k, sill.y + 1.55, sill.z - 3.9 + 0.8 * k), look: V(sill.x + 0.42, sill.y + 1.42, sill.z), fov: 44, blur: 0.2 }) },
     { t: 5.6, say: ['', 'Then one evening the clouds went away over the sea, and there was the whole washed world.'], start: () => { g.weather.set('rain', true); g.weather.set('clear'); g.weather.over = 0.34; g.weather.rain = 0.06; g.weather.bow = 1; g.clock = 16.9; },
       cam: (k) => ({ pos: V(K.x + 118, K.y + 46 + 10 * k, K.z + 60), look: V(K.x + 420, K.y + 88 + 16 * k, K.z + 60 + 24 * k), fov: 58 }) },
-  ], () => { g.struck = false; g.absent = false; done(); }, { who: [rama, lak].filter(Boolean) });
+  ], () => { out(); g.struck = false; g.absent = false; done(); }, { who: [rama, lak].filter(Boolean) });
 }
 
 const crownChapter = {

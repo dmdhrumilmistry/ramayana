@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { heightAt } from '../world/terrain.js';
 import { SIDDHASHRAMA, MITHILA, CHITRAKUTA, PANCHAVATI, AYODHYA } from '../world/layout.js';
 import { clamp, smoothstep, angleDelta } from '../core/math.js';
+import { U } from '../render/look.js';
 import { onGround, Waves } from './deeds.js';
 import { Beast } from './beast.js';
 import { bowshot } from './scenes.js';
@@ -672,12 +673,15 @@ const panchavatiChapter = {
         if (s.enter()) {
           // Out of one shape into the other, and at Sītā.
           const v = g.visitor, at = v?.pos.clone() ?? G(g, m.pos, 1, 3), sp = sita?.pos.clone() ?? V(P.x, P.y, P.z);
+          const to = sp.clone().sub(at).setY(0).normalize(), side = V(to.z, 0, -to.x), sun = U.uSunDir.value; if (side.x * sun.x + side.z * sun.z < 0) side.negate();
           let d = null;
           const turn = () => { if (d) return; if (v) g.cast.remove(v); d = g.cast.add('rakshasi', { at, yaw: Math.atan2(sp.x - at.x, sp.z - at.z), scale: 1.7, name: 'Śūrpaṇakhā', peace: true }); g.fury = d; for (let i = 0; i < 60; i++) { const a = Math.random() * 6.28; g.fx.spawn('smoke', at.x, at.y + Math.random() * 3, at.z, Math.cos(a) * 3, 1, Math.sin(a) * 3, 1.4, 0.9, 1); } g.audio.play('roar', 1, 1.1); g.cam.shake = 0.8; };
           const near = sp.clone().lerp(at, 0.24); near.y = P.y;
           lak?.place(sp.clone().add(V(2.4, 0, 1.6)), 1);
           g.film.play([
-            { t: 1.9, start: turn, each: () => { if (d) d.char.act.flash = 'roar'; }, cam: (k) => { const h = d ? head(d) : at; return { pos: h.clone().add(V((sp.x - at.x) * 0.16, 0.1, (sp.z - at.z) * 0.16 - 1.2)), look: h, fov: 44 }; } },
+            // The smile first; then what was under it, growing out of the smoke, seen from below and from the side the light is on.
+            { t: 1.3, start: () => { if (v) { v.behave = 'idle'; v.yaw = Math.atan2(to.x, to.z); v.char.act.flash = 'joy'; } }, cam: (k) => { const h = v ? head(v) : at.clone().setY(at.y + 1.6); return { pos: h.clone().addScaledVector(to, 1.5 - 0.35 * k).addScaledVector(side, 0.5), look: h, fov: 34 }; } },
+            { t: 2.6, start: turn, each: (_, k) => { if (!d) return; d.char.act.flash = 'roar'; d.root.scale.setScalar(1.7 * mix(0.56, 1, ease(clamp(k * 1.7, 0, 1)))); if (k < 0.55) for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28; g.fx.spawn('smoke', at.x + Math.cos(a) * 0.8, at.y + Math.random() * 2.4, at.z + Math.sin(a) * 0.8, Math.cos(a) * 1.4, 1.2, Math.sin(a) * 1.4, 1.1, 0.7, 1); } }, cam: (k) => ({ pos: at.clone().addScaledVector(to, 3.9 - 0.5 * k).addScaledVector(side, 1.5).add(V(0, 0.75, 0)), look: at.clone().add(V(0, mix(1.5, 2.45, ease(clamp(k * 1.7, 0, 1))), 0)), fov: 50 }) },
             { t: 1.5, start: () => { d?.walkTo(near, 8); if (sita) sita.char.act.flash = 'fear'; }, cam: (k) => ({ pos: sp.clone().add(V(-2.2, 1.7, -2.6)), look: at.clone().lerp(near, k).add(V(0, 1.8, 0)), fov: 52 }) },
             { t: 1.9, start: () => { g.flash = 0.9; g.audio.play('clang', 1, 1.3); g.audio.play('cry', 1, 1.5); g.cam.shake = 0.9; if (d) { d.behave = 'idle'; d.char.pain.hit('head', 'Left', V(at.x - sp.x, 0, at.z - sp.z).normalize(), 1.4); } }, say: ['Lakṣmaṇa', 'Now nobody will marry you by mistake.'], cam: (k) => ({ pos: (lak?.pos ?? sp).clone().add(V(1.6, 1.5, 2.2)), look: (lak ? head(lak) : sp).clone(), fov: 44 }) },
             { t: 2.2, start: () => { d?.walkTo(G(g, P, 30, 44), 10); }, say: ['Śūrpaṇakhā', 'Khara! Brother! Come and see what they have done to me!'], cam: (k) => ({ pos: V(P.x + 3, P.y + 1.8, P.z + 4), look: d?.pos.clone().add(V(0, 2, 0)) ?? at, fov: 46 }), end: () => { if (d) g.cast.remove(d); } },

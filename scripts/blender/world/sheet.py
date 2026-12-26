@@ -500,6 +500,12 @@ FLAT = {
 }
 for i, (k, fn) in enumerate(FLAT.items()):
     TILES[k] = (S + 128 + (i % 8) * 172, 3 * S + (i // 8) * 256, 172, 256, B * 0.336, B / 2, fn)
+# The last place is shared by three small ones, for the bazaar.
+SMALL = {
+    'clay': plain(Mat('#9c4f2c', 0.0, 0.85), 0.7, (30, 6)), 'straw': plain(Mat('#a98343', 0.0, 0.95), 2.2, (60, 9)), 'turmeric': plain(Mat('#e0a51c', 0.0, 0.7), 0.9, 14),
+}
+for i, (k, fn) in enumerate(SMALL.items()):
+    TILES[k] = (S + 128 + 7 * 172, 3 * S + 256 + i * 85, 172, 85, B * 0.336, B * 0.166, fn)
 
 
 # -- baking ---------------------------------------------------------------------------------------
