@@ -29,6 +29,7 @@ Whatever a scene would have done is still done if it is passed over.
 | The fire | the tail is lit | wrapped, oiled, lit, and he smiles | done |
 | The bridge | the crags | he heaves each one up out of the sand | done |
 | The northern gate | arrows from an empty sky | the brothers fall | done |
+| The Five Banyans | Śūrpaṇakhā | the smile, and then what was under it, growing out of the smoke | done |
 | Indrajit | the serpents | the arrows that turn to snakes, and Garuḍa coming down over the sea | done |
 | The herbs | the mountain | it comes up by its roots | done |
 | The last day | Brahmā's arrow | it burns on the string, flies, and Rāvaṇa falls | done |

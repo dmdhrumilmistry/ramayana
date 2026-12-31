@@ -101,8 +101,17 @@ export class Folk {
     }
     for (const q of P.squares) {
       pair(q.x + R.range(-5, 5), q.z + R.range(-5, 5), either(), either(), { place: 'city' });
-      const w = 7.5, y = 0, c = [[-w, -w], [w, -w], [w, w], [-w, w]].map(([u, v]) => new THREE.Vector3(q.x + u, y, q.z + v));
+      const w = 4.4, y = 0, c = [[-w, -w], [w, -w], [w, w], [-w, w]].map(([u, v]) => new THREE.Vector3(q.x + u, y, q.z + v));
       add(either(), c[0].x, c[0].z, { path: R() < 0.5 ? c : c.slice().reverse(), place: 'city' });
+    }
+    // Who keeps the stalls, and those who stop at them.
+    for (const s of P.stalls ?? []) {
+      const kind = s.place === 'kishkindha' ? 'vanara' : either(), buys = s.place === 'kishkindha' ? 'vanara' : either();
+      const k = add(kind, s.keeper.x, s.keeper.z, { yaw: s.yaw, place: s.place, stall: s.goods, fitted: true }); k.at.y = s.y;
+      if (R() < 0.6) {
+        const b = add(buys, s.buyer.x, s.buyer.z, { yaw: s.yaw + Math.PI, place: s.place }); b.at.y = s.y;
+        k.mate = b; b.mate = k; b.fitted = true;
+      }
     }
     // On Mahendra, about the place where the search party has sat down.
     const M = P.mahendra, sx = M.x - 30, sz = M.z + 70;
@@ -125,6 +134,13 @@ export class Folk {
     const H = P.hermitage;
     pair(H.x + 5, H.z + 3, 'sage', 'sage', { place: 'pampa' });
     add('sage', H.x - 4, H.z + 9, { place: 'pampa', path: [new THREE.Vector3(H.x - 4, 0, H.z + 9), new THREE.Vector3(H.x + 9, 0, H.z + 8)] });
+    // Mithilā: the road to Janaka's hall and the houses about it.
+    const J = P.mithila;
+    if (J) {
+      for (const [x, z] of [[5, 46], [-6, 60], [4, 74], [-5, -46], [6, -62], [30, 34], [-32, 30], [34, -28], [-30, -34]]) pair(J.x + x, J.z + z, either(), either(), { place: 'mithila' });
+      const W = (x, z) => new THREE.Vector3(J.x + x, heightAt(J.x + x, J.z + z), J.z + z);
+      for (const s of [3, -3]) { const q = W(s, 52); add(either(), q.x, q.z, { path: [W(s, 36), W(s, 80), W(s * 0.4, 80), W(s * 0.4, 36)], place: 'mithila' }); }
+    }
     // Ayodhyā: its avenues and the square about the hall.
     const A = P.ayodhya;
     for (let i = 0; i < 4; i++) {
@@ -148,7 +164,7 @@ export class Folk {
     // At night most of the city is indoors.
     if (o.place === 'city' && g.hour > 0.75 && o.seed % 5 < 2) return false;
     // Few stay out in the rain.
-    if ((o.place === 'city' || o.place === 'ayodhya') && g.weather.rain > 0.35 && o.seed % 5 < 3) return false;
+    if ((o.place === 'city' || o.place === 'ayodhya') && g.weather.rain > 0.35 && !o.stall && o.seed % 5 < 3) return false;
     return true;
   }
 
@@ -219,11 +235,14 @@ export class Folk {
   /** Something to say, one thing after another. */
   words(n) {
     const g = this.game, i = g.story.id, p = n.o?.place;
-    const set = p === 'ayodhya' ? SAY.ayodhya : p === 'kishkindha' ? SAY.kishkindha : p === 'pampa' ? SAY.pampa : n.kind === 'vanara' ? (i === 'home' ? SAY.vanaraHome : SAY.vanara) : n.kind === 'sage' ? SAY.sage : g.hour > 0.7 ? SAY.night : n.kind === 'lady' ? SAY.lady : SAY.citizen;
+    const me = g.self ?? 'Hanumān', prince = me !== 'Hanumān', goods = n.o?.stall;
+    const set = goods ? SAY.stall[goods] : p === 'mithila' ? (i === 'bow' ? SAY.mithilaBow : SAY.mithila) : prince ? SAY.toPrince : p === 'ayodhya' ? SAY.ayodhya : p === 'kishkindha' ? SAY.kishkindha : p === 'pampa' ? SAY.pampa : n.kind === 'vanara' ? (i === 'home' ? SAY.vanaraHome : SAY.vanara) : n.kind === 'sage' ? SAY.sage : g.hour > 0.7 ? SAY.night : n.kind === 'lady' ? SAY.lady : SAY.citizen;
     this.said ??= new Map();
     const k = this.said.get(set) ?? 0;
     this.said.set(set, k + 1);
-    return set[k % set.length](n.name);
+    // Fruit puts heart into him.
+    if (goods === 'fruitstand' && g.combat.health < g.combat.max) { g.combat.health = Math.min(g.combat.max, g.combat.health + g.combat.max * 0.4); g.hud.setStrip('The fruit does you good.'); }
+    return set[k % set.length](n.name, me);
   }
 
   /** Is he in the picture? Nobody goes home by vanishing. */

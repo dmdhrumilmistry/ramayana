@@ -943,6 +943,44 @@ export class Motor {
     if (into < -0.5 || I.held.dive) { this.vel.set(w.nx * 4, 0, w.nz * 4); this.setMode('air'); }
   }
 
+  /**
+   * How far above his feet the thing he has run into ends. For a wall that is
+   * its top. A stall has a shape: it is what stands just before
+   * him that counts, not its highest point; nought if he could not stand there.
+   */
+  riseOf({ box: b, nx, nz }) {
+    const all = b.cy + b.hy - this.pos.y;
+    if (b.tag !== 'stall') return all;
+    let top = 0;
+    for (const d of [0.06, 0.2, 0.45]) {
+      let y = Infinity;
+      // Something narrow, a pole, has nothing to either side.
+      for (const s of [-0.14, 0.14]) {
+        const x = this.pos.x - nx * (this.radius + d) + nz * s, z = this.pos.z - nz * (this.radius + d) - nx * s;
+        let f = this.collider.floorAt(x, z, this.pos.y + 1.3 * this.size) - this.pos.y;
+        if (f < 0.4) {
+          f = this.collider.floorAt(x, z, this.pos.y + all + 0.05) - this.pos.y;
+          // An awning is no wall: there is nothing under it.
+          const under = this.collider.raycast(x, this.pos.y + 0.4, z, 0, 1, 0, all);
+          if (under && under.ny < 0 && under.t > 0.5) f = 0;
+        }
+        if (f > 0.4 && this.collider.raycast(x, this.pos.y + f + 0.06, z, 0, 1, 0, this.height * 0.95)) f = 0;
+        y = Math.min(y, f);
+      }
+      top = Math.max(top, y);
+    }
+    return top;
+  }
+
+  /** A ledge at his very crown and a rail at his back: there is no climbing out of that, he stands. */
+  nook({ nx, nz }) {
+    const p = this.pos, over = this.collider.raycast(p.x, p.y + this.height * 0.8, p.z, 0, 1, 0, this.height * 0.2 + 0.5 * this.size);
+    if (!over?.box || over.ny > -0.5) return false;
+    const out = Math.min(3, Math.max(0.4, this.lipReach(over.box, nx, nz))) + this.radius;
+    for (const h of [0.35, 0.85]) if (this.collider.raycast(p.x, p.y + h * this.size, p.z, nx, 0, nz, out)) return true;
+    return false;
+  }
+
   /** Is there a ceiling close over his head that he cannot get round? */
   roofed(w) {
     const reach = 3.2 + 1.5 * this.size;
@@ -952,7 +990,7 @@ export class Motor {
       const over = this.collider.raycast(this.pos.x + w.nx * o, y, this.pos.z + w.nz * o, 0, 1, 0, far);
       if (!over?.box || over.ny > -0.7) return false;
       const b = over.box, out = this.lipReach(b, w.nx, w.nz);
-      if (b.hy > 2 || out >= reach) return true;
+      if ((b.hy > 2 && b.shape !== 3) || out >= reach) return true; // (a carved bay is tall, but its lintel is not)
       if (out <= o) return false;
       o = out; far = b.cy + b.hy + this.height * 1.05 - y;
     }
@@ -1256,6 +1294,11 @@ export class Motor {
                 ground = true;
                 continue;
               }
+              // What touches his back while he climbs, a rail or a pillar, is not the wall he is on.
+              if (this.mode === 'climb' && this.wall && !this.tree && c.nx * this.wall.nx + c.nz * this.wall.nz < -0.3) {
+                if (vn < 0) { v.x -= c.nx * vn; v.z -= c.nz * vn; }
+                continue;
+              }
               if (vn < 0) {
                 wallHit = { nx: c.nx, nz: c.nz, vn: -vn, box: c.box };
                 v.x -= c.nx * vn; v.z -= c.nz * vn;
@@ -1407,20 +1450,26 @@ export class Motor {
     if (wallHit && !wallHit.box.tree && (this.mode === 'air' || this.mode === 'ground') && !this.flying) {
       const into = I.wish ? -(I.wish.x * wallHit.nx + I.wish.z * wallHit.nz) : 0;
       const hv = Math.hypot(this.vel.x, this.vel.z) + wallHit.vn;
-      const rise = (wallHit.box.cy + wallHit.box.hy) - this.pos.y;
+      let rise = this.riseOf(wallHit);
+      // If the last hop at this spot fell short, there was more of it than met the eye.
+      if (rise > 0.6 * this.size && this.hopped && Math.hypot(this.hopped.x - this.pos.x, this.hopped.z - this.pos.z) < 0.7) rise = wallHit.box.cy + wallHit.box.hy - this.pos.y;
+      // Standing against it and still pushing is as good as running at it.
+      this.lean = into > 0.6 && !this.locked && this.mode === 'ground' ? (this.lean ?? 0) + dt : 0;
+      const keen = this.lean > 0.28;
       const tall = rise > 2.5 * Math.max(1, this.size);
       // No hopping up where there is something close overhead.
       const head = () => !ceiling && !this.collider.raycast(this.pos.x, this.pos.y + this.height * 0.8, this.pos.z, 0, 1, 0, rise + this.height * 0.3);
-      if (into > 0.5 && !tall && rise > 0.6 * this.size && (this.mode === 'air' ? this.vel.y > -14 : hv > 1.5) && head()) {
+      if (into > 0.5 && !tall && rise > 0.6 * this.size && (this.mode === 'air' ? this.vel.y > -14 : hv > 1.5 || keen) && head()) {
         // Vault: a low wall or a ledge within reach is hopped onto in one
         // bound, rather than slid against or climbed.
         const fwd = Math.max(4.5, Math.min(9, hv * 0.7));
+        this.hopped = { x: this.pos.x, z: this.pos.z };
         this.vel.set(-wallHit.nx * fwd, Math.sqrt(2 * G * (rise + 0.45)), -wallHit.nz * fwd);
         this.setMode('air');
         this.airTime = 0;
         this.shortHop = false;
         this.emit('mantle');
-      } else if (into > 0.6 && tall && (this.mode === 'air' || hv > 2)) {
+      } else if (into > 0.6 && tall && (this.mode === 'air' || hv > 2 || keen) && !this.nook(wallHit)) {
         this.climbV0 = clamp(0.9 * wallHit.vn + 0.55 * Math.max(0, this.vel.y), 7.8, 30);
         this.lip = null;
         this.setMode('climb');

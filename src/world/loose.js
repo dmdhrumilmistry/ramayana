@@ -18,6 +18,9 @@ const KIND = {
   vina: { kg: 7, mu: 0.45, bounce: 0.18, sound: ['bell', 0.8] },
   mridanga: { kg: 9, mu: 0.4, bounce: 0.3, sound: ['thud', 2.0] },
   lamppost: { kg: 64, mu: 0.5, bounce: 0.1, sound: ['clang', 0.7], low: 0.55 },
+  claypot: { kg: 11, round: 0.30, mu: 0.5, bounce: 0.12, sound: ['thud', 1.9], frail: 3.6 },
+  basketful: { kg: 9, round: 0.30, mu: 0.7, bounce: 0.06, sound: ['thud', 1.7] },
+  sack: { kg: 34, round: 0.31, mu: 0.8, bounce: 0.01, sound: ['thud', 1.2] },
   crownpot: { kg: 22, mu: 0.5, bounce: 0.1, sound: ['clang', 1.1] },
 };
 const G = 22, SUB = 2, R = 0.045;
@@ -25,7 +28,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 const _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 /** The sheet's material wants a painter's colour, baked shade and a room beside each corner. */
-function dressed(g) {
+export function dressed(g) {
   const n = g.attributes.position.count, ao = g.attributes.color, out = new THREE.BufferGeometry();
   const col = new Uint8Array(n * 4).fill(255);
   for (let i = 0; i < n; i++) col[i * 4 + 3] = ao.getX(i) * 255;

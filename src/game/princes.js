@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { heightAt } from '../world/terrain.js';
 import { SIDDHASHRAMA, MITHILA, CHITRAKUTA, PANCHAVATI, AYODHYA } from '../world/layout.js';
 import { clamp, smoothstep, angleDelta } from '../core/math.js';
+import { U } from '../render/look.js';
 import { onGround, Waves } from './deeds.js';
 import { Beast } from './beast.js';
 import { bowshot } from './scenes.js';
@@ -672,12 +673,15 @@ const panchavatiChapter = {
         if (s.enter()) {
           // Out of one shape into the other, and at Sītā.
           const v = g.visitor, at = v?.pos.clone() ?? G(g, m.pos, 1, 3), sp = sita?.pos.clone() ?? V(P.x, P.y, P.z);
+          const to = sp.clone().sub(at).setY(0).normalize(), side = V(to.z, 0, -to.x), sun = U.uSunDir.value; if (side.x * sun.x + side.z * sun.z < 0) side.negate();
           let d = null;
           const turn = () => { if (d) return; if (v) g.cast.remove(v); d = g.cast.add('rakshasi', { at, yaw: Math.atan2(sp.x - at.x, sp.z - at.z), scale: 1.7, name: 'Śūrpaṇakhā', peace: true }); g.fury = d; for (let i = 0; i < 60; i++) { const a = Math.random() * 6.28; g.fx.spawn('smoke', at.x, at.y + Math.random() * 3, at.z, Math.cos(a) * 3, 1, Math.sin(a) * 3, 1.4, 0.9, 1); } g.audio.play('roar', 1, 1.1); g.cam.shake = 0.8; };
           const near = sp.clone().lerp(at, 0.24); near.y = P.y;
           lak?.place(sp.clone().add(V(2.4, 0, 1.6)), 1);
           g.film.play([
-            { t: 1.9, start: turn, each: () => { if (d) d.char.act.flash = 'roar'; }, cam: (k) => { const h = d ? head(d) : at; return { pos: h.clone().add(V((sp.x - at.x) * 0.16, 0.1, (sp.z - at.z) * 0.16 - 1.2)), look: h, fov: 44 }; } },
+            // The smile first; then what was under it, growing out of the smoke, seen from below and from the side the light is on.
+            { t: 1.3, start: () => { if (v) { v.behave = 'idle'; v.yaw = Math.atan2(to.x, to.z); v.char.act.flash = 'joy'; } }, cam: (k) => { const h = v ? head(v) : at.clone().setY(at.y + 1.6); return { pos: h.clone().addScaledVector(to, 1.5 - 0.35 * k).addScaledVector(side, 0.5), look: h, fov: 34 }; } },
+            { t: 2.6, start: turn, each: (_, k) => { if (!d) return; d.char.act.flash = 'roar'; d.root.scale.setScalar(1.7 * mix(0.56, 1, ease(clamp(k * 1.7, 0, 1)))); if (k < 0.55) for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28; g.fx.spawn('smoke', at.x + Math.cos(a) * 0.8, at.y + Math.random() * 2.4, at.z + Math.sin(a) * 0.8, Math.cos(a) * 1.4, 1.2, Math.sin(a) * 1.4, 1.1, 0.7, 1); } }, cam: (k) => ({ pos: at.clone().addScaledVector(to, 3.9 - 0.5 * k).addScaledVector(side, 1.5).add(V(0, 0.75, 0)), look: at.clone().add(V(0, mix(1.5, 2.45, ease(clamp(k * 1.7, 0, 1))), 0)), fov: 50 }) },
             { t: 1.5, start: () => { d?.walkTo(near, 8); if (sita) sita.char.act.flash = 'fear'; }, cam: (k) => ({ pos: sp.clone().add(V(-2.2, 1.7, -2.6)), look: at.clone().lerp(near, k).add(V(0, 1.8, 0)), fov: 52 }) },
             { t: 1.9, start: () => { g.flash = 0.9; g.audio.play('clang', 1, 1.3); g.audio.play('cry', 1, 1.5); g.cam.shake = 0.9; if (d) { d.behave = 'idle'; d.char.pain.hit('head', 'Left', V(at.x - sp.x, 0, at.z - sp.z).normalize(), 1.4); } }, say: ['Lakṣmaṇa', 'Now nobody will marry you by mistake.'], cam: (k) => ({ pos: (lak?.pos ?? sp).clone().add(V(1.6, 1.5, 2.2)), look: (lak ? head(lak) : sp).clone(), fov: 44 }) },
             { t: 2.2, start: () => { d?.walkTo(G(g, P, 30, 44), 10); }, say: ['Śūrpaṇakhā', 'Khara! Brother! Come and see what they have done to me!'], cam: (k) => ({ pos: V(P.x + 3, P.y + 1.8, P.z + 4), look: d?.pos.clone().add(V(0, 2, 0)) ?? at, fov: 46 }), end: () => { if (d) g.cast.remove(d); } },
@@ -939,10 +943,12 @@ function theft(g, done) {
   if (!r || !s) { done(); return; }
   const car = g.deeds.put('chariot', V(P.x + 7, P.y, P.z + 8), { s: 1.2, yaw: 2.4 });
   const b = (g.bird = new Beast(g, 'vulture', { at: V(P.x - 60, P.y + 70, P.z + 60), scale: 3.2 })); b.beat = 1; b.pace = 0.42; b.lost = false;
+  const team = [-1, 1].map(() => new Beast(g, 'horse', { tint: '#4b4038', scale: 1.12 })); // the asses that draw it
   const c0 = V(P.x + 7, P.y, P.z + 8), up = V(P.x - 10, P.y + 34, P.z + 34), O = V(0, 0, 0);
   const aboard = (yaw) => {
     const at = (x, y, z) => V(x, y, z).multiplyScalar(1.2).applyAxisAngle(V(0, 1, 0), yaw).add(car.position);
     stow(r, at(0.28, 0.93, -0.3), yaw); stow(s, at(-0.34, 0.93, 0.15), yaw + Math.PI + 0.5); car.rotation.y = yaw;
+    for (const [i, h] of team.entries()) { h.pos.copy(at((i ? 1 : -1) * 0.52, -0.06 + 0.05 * Math.sin(performance.now() / 110 + i * 2), 2.65)); h.yaw = yaw; h.pitch = 0.04 * Math.sin(performance.now() / 110 + i * 2); h.speed = 9; }
   };
   const wind = (p, n = 3) => { for (let i = 0; i < n; i++) g.fx.spawn('dust', p.x + (Math.random() - 0.5) * 4, p.y + (Math.random() - 0.5) * 2, p.z + (Math.random() - 0.5) * 4, 0, -1, 0, 1, 1, 1); };
   const feathers = (p, n = 24) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 3 + Math.random() * 5; g.fx.spawn('smoke', p.x, p.y, p.z, Math.cos(a) * v, Math.random() * 3, Math.sin(a) * v, 2, 0.25, 1.4); } };
@@ -950,7 +956,7 @@ function theft(g, done) {
   g.film.play([
     { // The chariot goes up through the trees.
       t: 3.4, start: () => { g.audio.play('cry', 0.9, 1.7); g.audio.play('conch', 0.6, 0.6); }, say: ['Sītā', 'Rāma! Lakṣmaṇa! Trees, river, tell him! Tell him it was Rāvaṇa!'],
-      each: (_, k) => { car.position.lerpVectors(c0, up, ease(k)); aboard(mix(2.4, 0.2, k)); s.char.act.flash = 'fear'; wind(car.position); },
+      each: (_, k) => { const go = ease(clamp((k - 0.3) / 0.7, 0, 1)); car.position.set(mix(c0.x, up.x, go), mix(c0.y, up.y, ease(Math.min(1, k * 1.35))), mix(c0.z, up.z, go)); aboard(mix(2.4, 0.2, k)); s.char.act.flash = 'fear'; wind(car.position); },
       cam: (k) => ({ pos: k < 0.3 ? V(P.x - 1.5, P.y + 1.5, P.z + 1.5) : car.position.clone().add(V(6.5 - k * 2, 0.6 - k * 1.8, -8)), look: car.position.clone().add(V(0, 1.7, 0)), fov: 50, solid: false }),
     },
     { // Out of the sun.
@@ -967,11 +973,11 @@ function theft(g, done) {
     },
     { // The chariot breaks; and then the sword.
       t: 2.6, start: () => { shatter(g, car.position.clone().add(V(0, 1.5, 0)), '#c08a34', 26, 0.4); g.audio.play('strike', 1, 0.7); car.visible = false; g.cam.shake = 1; },
-      each: (_, k) => { const q = up.clone().add(V(0, 5, 8)); r.pos.copy(q); s.pos.copy(q).add(V(0.7, 0.5, 0.35)); r.yaw = -0.6; s.yaw = 2.2; if (k < 0.45) b.pos.lerpVectors(q.clone().add(V(-9, 5, 8)), q.clone().add(V(-1.4, 1.8, 1.6)), k / 0.45); else { if (!b.cut) { b.cut = true; g.flash = 0.9; g.audio.play('clang', 1, 0.8); g.audio.play('cry', 1, 1.3); feathers(b.pos, 60); g.combat.blood.spray(b.pos.clone(), V(-0.7, 0, 0.7), 0.8, 1.6); } b.beat = 0; b.pos.y -= g.dt * 9 * k; b.roll += g.dt * 1.2; } },
+      each: (_, k) => { for (const [i, h] of team.entries()) { h.pos.y -= g.dt * 26 * k; h.pos.z += g.dt * 6; h.pitch += g.dt * (0.7 + i * 0.5); h.roll += g.dt * (i ? 1 : -0.8); } const q = up.clone().add(V(0, 5, 8)); r.pos.copy(q); s.pos.copy(q).add(V(0.7, 0.5, 0.35)); r.yaw = -0.6; s.yaw = 2.2; if (k < 0.45) b.pos.lerpVectors(q.clone().add(V(-9, 5, 8)), q.clone().add(V(-1.4, 1.8, 1.6)), k / 0.45); else { if (!b.cut) { b.cut = true; g.flash = 0.9; g.audio.play('clang', 1, 0.8); g.audio.play('cry', 1, 1.3); feathers(b.pos, 60); g.combat.blood.spray(b.pos.clone(), V(-0.7, 0, 0.7), 0.8, 1.6); } b.beat = 0; b.pos.y -= g.dt * 9 * k; b.roll += g.dt * 1.2; } },
       cam: (k) => ({ pos: r.pos.clone().add(V(-4.4, 1.2, 5.2)), look: r.pos.clone().add(V(-0.6, 1.4, 0.8)), fov: 48, solid: false }),
     },
     { // He falls; she goes south.
-      t: 4.4, start: () => { b.pos.copy(up).add(V(-2, 0, 6)); }, say: ['', 'She took off her ornaments one by one, and let them fall, so that there should be a road.'],
+      t: 4.4, start: () => { for (const h of team) h.gone(); b.pos.copy(up).add(V(-2, 0, 6)); }, say: ['', 'She took off her ornaments one by one, and let them fall, so that there should be a road.'],
       each: (_, k, dt) => { const q = up.clone().add(V(-20 * k, 6 + 14 * k, 8 + 150 * k * k)); r.pos.copy(q); s.pos.copy(q).add(V(0.7, 0.5, 0.35)); r.yaw = -0.1; s.yaw = 2.6; const G0 = G(g, P, -34, 34); b.pos.lerp(G0.clone().add(V(0, 0.6, 0)), Math.min(1, dt * 1.5)); b.roll += (0.14 - b.roll) * dt * 2; if (Math.random() < dt * 9) g.fx.spawn('spark', q.x, q.y, q.z, 0, -3, 0, 2.6, 0.22, 0.4); },
       cam: (k) => ({ pos: up.clone().add(V(7 - k * 3, 9 + 7 * k, -5 + 10 * k)), look: b.pos.clone().lerp(r.pos, ease(clamp(k * 1.8 - 0.3, 0, 1))), fov: mix(52, 34, k), solid: false }),
       end: () => { b.gone(); b.lost = true; r.behave = s.behave = 'idle'; r.step = s.step = null; r.veiled = s.veiled = true; car.visible = false; },

@@ -55,12 +55,13 @@ export class Scenes {
     if (v.solid !== false) g.world.collider.resolveSphere(c.pos, 0.3, (this.hits ??= []));
   }
 
-  /** Nobody who has no part in it stands before the lens. */
+  /** Nobody who has no part in it stands before the lens; whom it looks at has. */
   unveil() {
     const g = this.g, c = this.now.lens, d = V(0, 0, 0).subVectors(c.look, c.pos), L = d.length() || 1; d.divideScalar(L);
     for (const n of g.cast.list) {
       const p = n.pos.clone().sub(c.pos), k = p.dot(d), off = Math.hypot(p.x - d.x * k, p.z - d.z * k);
-      n.veiled = !this.now.who.includes(n) && k > -0.5 && k < L * 0.96 && off < 0.6 * n.scale + 0.12 * k && Math.abs(p.y + 0.9 * n.scale - d.y * k) < 1.6 * n.scale;
+      const seen = Math.hypot(n.pos.x - c.look.x, n.pos.z - c.look.z) < 0.7 * n.scale;
+      n.veiled = !seen && !this.now.who.includes(n) && k > -0.5 && k < L * 0.96 && off < 0.6 * n.scale + 0.12 * k && Math.abs(p.y + 0.9 * n.scale - d.y * k) < 1.6 * n.scale;
     }
   }
   bare() { for (const n of this.g.cast.list) n.veiled = false; }

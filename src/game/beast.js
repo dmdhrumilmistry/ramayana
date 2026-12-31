@@ -55,6 +55,12 @@ export class Beast {
     S[2] = damp(S[2], this.neck + 0.03 * Math.sin(L[0] * 0.7), 5, dt); S[3] = damp(S[3], this.head + 0.05 * Math.sin(L[0] * 0.9), 5, dt);
     H[0] = damp(H[0], this.look, 4, dt); H[3] = this.lie;
     L[2] = damp(L[2], this.beat, 3, dt); L[3] = damp(L[3], this.fold, 3, dt);
+    this.put();
+  }
+
+  /** Draw it where it is now. */
+  put() {
+    const S = this.stride, H = this.hold, L = this.life;
     _q.setFromEuler(_e.set(this.pitch, this.yaw, this.roll, 'YXZ'));
     this.herd.begin();
     this.herd.put(_m.compose(this.pos, _q, _s.setScalar(this.scale)), this.tint, S, H, L);

@@ -96,7 +96,7 @@ export class Particles {
             if (vClear < .02) { gl_Position = vec4(2., 2., 2., 1.); return; }
           }
           // Nor may a petal or a spark at the very lens be a disc across the picture.
-          else if (k < 6.5) { vClear = smoothstep(size * 2. + .15, size * 7. + .9, length(mv.xyz)); if (vClear < .02) { gl_Position = vec4(2., 2., 2., 1.); return; } }
+          else if (k < 7.5) { vClear = smoothstep(size * 2. + .15, size * 7. + .9, length(mv.xyz)); if (vClear < .02) { gl_Position = vec4(2., 2., 2., 1.); return; } }
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
@@ -167,9 +167,11 @@ export class Particles {
             c = vec4(vec3(.20, .006, .008) * a * (1. - uNight * .55), a);
           } else if (k > 6.5) {
             // A drop of blood: dark, with one wet glint.
-            float a = smoothstep(1., .72, r) * smoothstep(1., .9, vAge);
-            float wet = smoothstep(.34, .1, length(q - vec2(-.25, .3)));
-            c = vec4((vec3(.24, .008, .010) + wet * .22) * a * (1. - uNight * .6), a);
+            // The heavy ones are no beads: torn, and thinner in places.
+            float torn = smoothstep(.025, .06, vSize), rough = n(q * 2.1 + vSeed * 23. + vAge * 2.) - .5;
+            float a = smoothstep(1., .72, r + rough * torn * 1.3) * smoothstep(1., .9, vAge) * mix(1., .82 + rough * .3, torn);
+            float wet = smoothstep(.34, .1, length(q - vec2(-.25, .3))) * mix(1., .35, torn);
+            c = vec4((vec3(mix(.24, .15, torn), .008, .010) + wet * .22) * a * (1. - uNight * .6), a);
           } else if (k > 5.5) {
             // Air in water: a bright rim, a dark heart, and a spot of sky.
             float rim = smoothstep(.55, .92, r) * smoothstep(1., .94, r), spot = smoothstep(.28, .1, length(q - vec2(-.35, .4)));

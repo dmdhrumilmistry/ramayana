@@ -88,7 +88,7 @@ class Model:
         if flip:
             F = F[:, ::-1]
         c = m.c if color is None else color
-        self.parts.append(dict(V=W, F=F, N=N, UV=UV, C=np.broadcast_to(c, (len(W), 3)).copy(), tile=tile or m.tile,
+        self.parts.append(dict(V=W, F=F, N=N, UV=UV, C=np.broadcast_to(c, (len(W), 3)).copy(), tile=tile or m.tile, base=float(np.mean(m.c)),
                                P=np.tile([m.tint, m.rough, m.metal, m.glow], (len(W), 1))))
         return self
 

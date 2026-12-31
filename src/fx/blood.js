@@ -96,7 +96,7 @@ export class Blood {
     for (let i = 0; i < n; i++) {
       const v = (1.2 + 5.5 * k) * (0.25 + Math.random()), w = 0.9 + 1.6 * k;
       const vx = dir.x * v + (Math.random() - 0.5) * w * 2, vy = 0.8 + dir.y * v + Math.random() * (1.5 + 2.4 * k), vz = dir.z * v + (Math.random() - 0.5) * w * 2;
-      this.fx.spawn('blood', p.x, p.y, p.z, vx, vy, vz, 0.55 + Math.random() * 0.45, (0.018 + 0.05 * Math.random() ** 2.5) * size, 0);
+      this.fx.spawn('blood', p.x, p.y, p.z, vx, vy, vz, 0.55 + Math.random() * 0.45, (0.018 + 0.05 * Math.random() ** 2.5) * Math.sqrt(size), 0);
       // Some of the drops are followed down to where they land.
       if (i % 5 === 0) this.fall(p, vx, vy, vz, (0.16 + 0.34 * Math.random() * (0.4 + k)) * size);
     }

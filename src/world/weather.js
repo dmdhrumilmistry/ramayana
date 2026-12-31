@@ -59,7 +59,7 @@ export class Weather {
     G.setAttribute('seed', new THREE.InstancedBufferAttribute(s, 4));
     G.instanceCount = n;
     const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, ...shape,
-      uniforms: { uTime: U.uTime, uTopMap: U.uTopMap, uTopAt: U.uTopAt, uRain: (this.now ??= { value: new THREE.Vector4() }), uSkyHorizon: U.uSkyHorizon, uSkyTop: U.uSkyTop, uFogColor: U.uFogColor, uFogDensity: U.uFogDensity, uNight: U.uNight, uBlow: { value: new THREE.Vector2() }, uSnow: { value: 0 }, uFell: { value: 0 }, uLand: { value: 0 } } });
+      uniforms: { uTime: U.uTime, uTopMap: U.uTopMap, uTopAt: U.uTopAt, uRain: (this.now ??= { value: new THREE.Vector4() }), uSkyHorizon: U.uSkyHorizon, uSkyTop: U.uSkyTop, uFogColor: U.uFogColor, uFogDensity: U.uFogDensity, uNight: U.uNight, uBlow: { value: new THREE.Vector2() }, uSnow: { value: 0 }, uFell: { value: 0 }, uShut: { value: 0 }, uLand: { value: 0 } } });
     const m = new THREE.Mesh(G, mat); m.frustumCulled = false; m.renderOrder = 7; m.layers.set(WATER);
     return m;
   }
@@ -67,7 +67,7 @@ export class Weather {
   streaks(n) {
     return this.base(n, {
       vertexShader: /* glsl */ `
-        attribute vec4 seed; uniform float uTime, uSnow, uFell; uniform vec2 uBlow, uTopAt; uniform vec4 uRain; uniform sampler2D uTopMap;
+        attribute vec4 seed; uniform float uTime, uSnow, uFell, uShut; uniform vec2 uBlow, uTopAt; uniform vec4 uRain; uniform sampler2D uTopMap;
         varying float vA; varying vec2 vUv;
         void main(){
           vUv = uv; vA = 0.;
@@ -87,10 +87,11 @@ export class Weather {
           vec3 to = p - cameraPosition; float far = length(to);
           vec3 dir = normalize(v), side = normalize(cross(dir, to));
           // It falls through the length of its streak while the eye is open.
-          float len = mix(speed * .042, .0, uSnow), wide = max(mix(.0038, .012 + seed.w * .016, uSnow), far * mix(.0030, .0030, uSnow));
+          // (From under a roof one sees it best, against the dark of the arch.)
+          float len = mix(speed * mix(.042, .062, uShut), .0, uSnow), wide = max(mix(.0038, .012 + seed.w * .016, uSnow), far * mix(.0030, .0030, uSnow));
           vec3 up = uSnow > .5 ? normalize(cross(side, to)) * wide : dir * len;
           p += side * position.x * wide * (uSnow > .5 ? 1. : 2.) + up * position.y;
-          vA = smoothstep(.5, 1.6, far) * smoothstep(10.5, 5., length(to.xz)) * mix(mix(.40, .17, smoothstep(1.5, 5., far)), .9, uSnow) * min(1., (uRain.y - seed.w) * 8.);
+          vA = smoothstep(.5, 1.6, far) * smoothstep(10.5, mix(5., 8.5, uShut), length(to.xz)) * mix(mix(.40, mix(.17, .55, uShut), smoothstep(1.5, 5., far)), .9, uSnow) * min(1., (uRain.y - seed.w) * 8.);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
         }`,
       fragmentShader: /* glsl */ `
@@ -192,6 +193,9 @@ export class Weather {
     const cx = Math.floor(at.x), cz = Math.floor(at.z), C = this.g.world.collider;
     U.uTopAt.value.set(cx + 0.5, cz + 0.5);
     if (cx !== this.cx || cz !== this.cz) { this.cx = cx; this.cz = cz; this.scan = 0; }
+    // After a cut the lens is somewhere else, and must know at once what is roofed.
+    if (Math.hypot(cx - (this.lx ?? 1e9), cz - (this.lz ?? 1e9)) > 6) budget = Math.max(budget, 1000);
+    this.lx = cx; this.lz = cz;
     let looked = 0;
     while (this.scan < this.order.length && budget > 0 && looked++ < 1400) {
       const [di, dj] = this.order[this.scan++], i = cx + di, j = cz + dj, k = (((j % N) + N) % N) * N + (((i % N) + N) % N);
@@ -266,7 +270,7 @@ export class Weather {
     if (!falling) return;
     this.fell = ((this.fell ?? 0) + dt) % 4000;
     const u = this.fall.material.uniforms, bx = 0.75 * this.gale, bz = -1.5 * this.gale;
-    u.uFell.value = this.fell; u.uSnow.value = this.snow; u.uBlow.value.set(bx, bz);
+    u.uFell.value = this.fell; u.uShut.value = 1 - this.open; u.uSnow.value = this.snow; u.uBlow.value.set(bx, bz);
     this.now.value.set(0, this.rain, 0, 0); // snow counts here; what the ground is told of is only water
     this.hits.material.uniforms.uSnow.value = this.snow;
     this.hits.visible = this.snow < 0.5;

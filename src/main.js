@@ -655,7 +655,7 @@ function tick(dt) {
     }
     if (near) {
       if (near.look) hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} ${near.looked ? 'Look again' : 'Look closer'}`);
-      else hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.o ? 'the ' + (near.o.kind === 'vanara' ? near.name : near.name.toLowerCase()) : near.name || 'them'}`);
+      else hud.setPrompt(`${coarse ? 'Mace button:' : '<kbd>F</kbd>'} Talk to ${near.o?.stall ? 'the ' + { fruitstand: 'fruit seller', spices: 'spice seller', clothstand: 'cloth seller', potstand: 'potter', brassstand: 'brazier' }[near.o.stall] : near.o ? 'the ' + (near.o.kind === 'vanara' ? near.name : near.name.toLowerCase()) : near.name || 'them'}`);
       if (I.pressed.act) {
         const script = (near.look ?? near.talk)(g);
         if (script) { I.pressed.act = false; g.talk(script, near.look ? {} : { [near.name]: near }); }
@@ -809,6 +809,10 @@ function tick(dt) {
 
   // Camera.
   g.film.update(dt);
+  if (g.film.on) { // a film moves its cars after the people were placed: whoever rides goes with them in the same moment
+    for (const n of g.cast.list) if (n.borne && !n.seat && !n.hung && n.root.visible) n.root.position.copy(n.pos), n.root.rotation.set(0, n.yaw, 0);
+    for (const b of g.deeds.beasts) b.put();
+  }
   g.opening.update(dt, I);
   cam.update(dt, I.takeLook(), I.zoom, m);
   I.zoom = 0;
@@ -1160,7 +1164,7 @@ function render(dt) {
   g.world.forest?.update(camera.position);
   g.cover?.update(camera.position); g.shrubs.update(camera.position);
   g.meadow?.update(camera.position);
-  g.world.detail.update(camera.position, Qs.detail, qualityName !== 'low');
+  g.world.detail.update(camera.position, Qs.detail, qualityName !== 'low', camera.matrixWorld);
   if (g.hero.char) g.hero.char.lod(camera.position.distanceTo(m.pos) / Math.max(1, m.size));
   // The light tier redraws the shadows every other frame.
   const sm = g.renderer.shadowMap;
