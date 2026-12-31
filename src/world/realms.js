@@ -15,7 +15,6 @@ import { rng, lerp } from '../core/math.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-const THATCH = new THREE.Color('#c9a765'), BRICK = new THREE.Color('#b4694a');
 
 /** An open hall and the lamps in it, about the kit's present place. */
 function lit(k, lamps) {
@@ -54,10 +53,10 @@ export function buildRealms(k) {
     const x = sx + dx, z = sz + dz;
     k.site(x, z);
     k.push(x, Math.min(ground(x + 2, z), ground(x - 2, z), ground(x, z + 2), ground(x, z - 2)) + 0.05, z, yaw);
-    k.part('hut', 0, 0, 0, 1, 1, 1, { tint: THATCH });
+    k.part('hut', 0, 0, 0, 1, 1, 1);
     k.pop();
   }
-  k.push(sx, ground(sx, sz), sz); k.part('hearth', 0, 0, 0, 1, 1, 1, { tint: BRICK }); k.pop();
+  k.push(sx, ground(sx, sz), sz); k.part('hearth', 0, 0, 0, 1, 1, 1); k.pop();
   at.hermitage = V(sx, ground(sx, sz), sz);
   at.pampa = V(PAMPA.x, 0, PAMPA.z);
 
@@ -65,7 +64,7 @@ export function buildRealms(k) {
   const R0 = RISHYAMUKA, ry = ground(R0.x, R0.z);
   k.site(R0.x, R0.z);
   k.push(R0.x, ry, R0.z);
-  k.part('hearth', 0, 0, 0, 1, 1, 1, { tint: BRICK });
+  k.part('hearth', 0, 0, 0, 1, 1, 1);
   k.pop();
   at.rishyamuka = V(R0.x, ry, R0.z);
   // Where five of them have lived for years: huts of leaves under the trees, and stones to sit on.
@@ -73,7 +72,7 @@ export function buildRealms(k) {
     const x = R0.x + dx, z = R0.z + dz;
     k.site(x, z);
     k.push(x, Math.min(ground(x + 2, z), ground(x - 2, z), ground(x, z + 2), ground(x, z - 2)) + 0.05, z, yaw);
-    k.part('hut', 0, 0, 0, s, s, s, { tint: THATCH });
+    k.part('hut', 0, 0, 0, s, s, s);
     k.pop();
   }
 
@@ -155,8 +154,8 @@ export function buildRealms(k) {
   }
   // ---- The hermitages of the first and last books: leaf huts round a fire ----
   const huts = (P, list, fire = null) => {
-    for (const [dx, dz, yaw, s = 1] of list) { k.site(P.x, P.z); k.push(P.x + dx, P.y + 0.02, P.z + dz, yaw, s); k.part('hut', 0, 0, 0, 1, 1, 1, { tint: THATCH }); k.pop(); }
-    if (fire) { k.push(P.x + fire[1], P.y, P.z + fire[2]); k.part(fire[0], 0, 0, 0, 1, 1, 1, { tint: BRICK }); k.pop(); }
+    for (const [dx, dz, yaw, s = 1] of list) { k.site(P.x, P.z); k.push(P.x + dx, P.y + 0.02, P.z + dz, yaw, s); k.part('hut', 0, 0, 0, 1, 1, 1); k.pop(); }
+    if (fire) { k.push(P.x + fire[1], P.y, P.z + fire[2]); k.part(fire[0], 0, 0, 0, 1, 1, 1); k.pop(); }
     return V(P.x, P.y, P.z);
   };
   at.siddhashrama = huts(SIDDHASHRAMA, [[-20, -8, 1.2], [-17, 9, 1.9], [-4, -22, 0.2], [14, -19, -0.6], [22, -4, -1.4]], ['altar', 0, 0]);

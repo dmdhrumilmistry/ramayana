@@ -943,10 +943,12 @@ function theft(g, done) {
   if (!r || !s) { done(); return; }
   const car = g.deeds.put('chariot', V(P.x + 7, P.y, P.z + 8), { s: 1.2, yaw: 2.4 });
   const b = (g.bird = new Beast(g, 'vulture', { at: V(P.x - 60, P.y + 70, P.z + 60), scale: 3.2 })); b.beat = 1; b.pace = 0.42; b.lost = false;
+  const team = [-1, 1].map(() => new Beast(g, 'horse', { tint: '#4b4038', scale: 1.12 })); // the asses that draw it
   const c0 = V(P.x + 7, P.y, P.z + 8), up = V(P.x - 10, P.y + 34, P.z + 34), O = V(0, 0, 0);
   const aboard = (yaw) => {
     const at = (x, y, z) => V(x, y, z).multiplyScalar(1.2).applyAxisAngle(V(0, 1, 0), yaw).add(car.position);
     stow(r, at(0.28, 0.93, -0.3), yaw); stow(s, at(-0.34, 0.93, 0.15), yaw + Math.PI + 0.5); car.rotation.y = yaw;
+    for (const [i, h] of team.entries()) { h.pos.copy(at((i ? 1 : -1) * 0.52, -0.06 + 0.05 * Math.sin(performance.now() / 110 + i * 2), 2.65)); h.yaw = yaw; h.pitch = 0.04 * Math.sin(performance.now() / 110 + i * 2); h.speed = 9; }
   };
   const wind = (p, n = 3) => { for (let i = 0; i < n; i++) g.fx.spawn('dust', p.x + (Math.random() - 0.5) * 4, p.y + (Math.random() - 0.5) * 2, p.z + (Math.random() - 0.5) * 4, 0, -1, 0, 1, 1, 1); };
   const feathers = (p, n = 24) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 3 + Math.random() * 5; g.fx.spawn('smoke', p.x, p.y, p.z, Math.cos(a) * v, Math.random() * 3, Math.sin(a) * v, 2, 0.25, 1.4); } };
@@ -954,7 +956,7 @@ function theft(g, done) {
   g.film.play([
     { // The chariot goes up through the trees.
       t: 3.4, start: () => { g.audio.play('cry', 0.9, 1.7); g.audio.play('conch', 0.6, 0.6); }, say: ['Sītā', 'Rāma! Lakṣmaṇa! Trees, river, tell him! Tell him it was Rāvaṇa!'],
-      each: (_, k) => { car.position.lerpVectors(c0, up, ease(k)); aboard(mix(2.4, 0.2, k)); s.char.act.flash = 'fear'; wind(car.position); },
+      each: (_, k) => { const go = ease(clamp((k - 0.3) / 0.7, 0, 1)); car.position.set(mix(c0.x, up.x, go), mix(c0.y, up.y, ease(Math.min(1, k * 1.35))), mix(c0.z, up.z, go)); aboard(mix(2.4, 0.2, k)); s.char.act.flash = 'fear'; wind(car.position); },
       cam: (k) => ({ pos: k < 0.3 ? V(P.x - 1.5, P.y + 1.5, P.z + 1.5) : car.position.clone().add(V(6.5 - k * 2, 0.6 - k * 1.8, -8)), look: car.position.clone().add(V(0, 1.7, 0)), fov: 50, solid: false }),
     },
     { // Out of the sun.
@@ -971,11 +973,11 @@ function theft(g, done) {
     },
     { // The chariot breaks; and then the sword.
       t: 2.6, start: () => { shatter(g, car.position.clone().add(V(0, 1.5, 0)), '#c08a34', 26, 0.4); g.audio.play('strike', 1, 0.7); car.visible = false; g.cam.shake = 1; },
-      each: (_, k) => { const q = up.clone().add(V(0, 5, 8)); r.pos.copy(q); s.pos.copy(q).add(V(0.7, 0.5, 0.35)); r.yaw = -0.6; s.yaw = 2.2; if (k < 0.45) b.pos.lerpVectors(q.clone().add(V(-9, 5, 8)), q.clone().add(V(-1.4, 1.8, 1.6)), k / 0.45); else { if (!b.cut) { b.cut = true; g.flash = 0.9; g.audio.play('clang', 1, 0.8); g.audio.play('cry', 1, 1.3); feathers(b.pos, 60); g.combat.blood.spray(b.pos.clone(), V(-0.7, 0, 0.7), 0.8, 1.6); } b.beat = 0; b.pos.y -= g.dt * 9 * k; b.roll += g.dt * 1.2; } },
+      each: (_, k) => { for (const [i, h] of team.entries()) { h.pos.y -= g.dt * 26 * k; h.pos.z += g.dt * 6; h.pitch += g.dt * (0.7 + i * 0.5); h.roll += g.dt * (i ? 1 : -0.8); } const q = up.clone().add(V(0, 5, 8)); r.pos.copy(q); s.pos.copy(q).add(V(0.7, 0.5, 0.35)); r.yaw = -0.6; s.yaw = 2.2; if (k < 0.45) b.pos.lerpVectors(q.clone().add(V(-9, 5, 8)), q.clone().add(V(-1.4, 1.8, 1.6)), k / 0.45); else { if (!b.cut) { b.cut = true; g.flash = 0.9; g.audio.play('clang', 1, 0.8); g.audio.play('cry', 1, 1.3); feathers(b.pos, 60); g.combat.blood.spray(b.pos.clone(), V(-0.7, 0, 0.7), 0.8, 1.6); } b.beat = 0; b.pos.y -= g.dt * 9 * k; b.roll += g.dt * 1.2; } },
       cam: (k) => ({ pos: r.pos.clone().add(V(-4.4, 1.2, 5.2)), look: r.pos.clone().add(V(-0.6, 1.4, 0.8)), fov: 48, solid: false }),
     },
     { // He falls; she goes south.
-      t: 4.4, start: () => { b.pos.copy(up).add(V(-2, 0, 6)); }, say: ['', 'She took off her ornaments one by one, and let them fall, so that there should be a road.'],
+      t: 4.4, start: () => { for (const h of team) h.gone(); b.pos.copy(up).add(V(-2, 0, 6)); }, say: ['', 'She took off her ornaments one by one, and let them fall, so that there should be a road.'],
       each: (_, k, dt) => { const q = up.clone().add(V(-20 * k, 6 + 14 * k, 8 + 150 * k * k)); r.pos.copy(q); s.pos.copy(q).add(V(0.7, 0.5, 0.35)); r.yaw = -0.1; s.yaw = 2.6; const G0 = G(g, P, -34, 34); b.pos.lerp(G0.clone().add(V(0, 0.6, 0)), Math.min(1, dt * 1.5)); b.roll += (0.14 - b.roll) * dt * 2; if (Math.random() < dt * 9) g.fx.spawn('spark', q.x, q.y, q.z, 0, -3, 0, 2.6, 0.22, 0.4); },
       cam: (k) => ({ pos: up.clone().add(V(7 - k * 3, 9 + 7 * k, -5 + 10 * k)), look: b.pos.clone().lerp(r.pos, ease(clamp(k * 1.8 - 0.3, 0, 1))), fov: mix(52, 34, k), solid: false }),
       end: () => { b.gone(); b.lost = true; r.behave = s.behave = 'idle'; r.step = s.step = null; r.veiled = s.veiled = true; car.visible = false; },

@@ -11,7 +11,9 @@ RED = Mat('#b0201c', 0, 0.7, 0.0, tile='red')
 STEEL = Mat('#c8ccd4', 0, 0.3, 1.0, tile='steel')
 PALE = Mat('#e8dcc0', 0, 0.8, 0.0, tile='white')
 THATCH = Mat('#b7934f', 0, 0.95, 0.0, tile='white')
-BRICK = Mat('#a5573a', 0, 0.9, 0.0, tile='white')
+WITHY = Mat('#9c7a48', 0, 0.9, 0.0, tile='straw')
+CLOTH = Mat('#f4f0e6', 1.0, 0.9, 0.0, tile='white')
+BRICK = Mat('#a5573a', 0, 0.92, 0.0, tile='clay')
 
 
 def bow(m):
@@ -56,34 +58,117 @@ def hut(m):
     for i in range(8):
         a = (i + 0.5) / 8 * 2 * PI
         m.tube([(np.cos(a) * R, np.sin(a) * R, -0.4), (np.cos(a) * R, np.sin(a) * R, 2.05)], 0.065, WOOD, seg=7, tile='wood')
-    # Withies woven between the posts, open at the front (-Y).
+    # Withies woven between the posts, open at the front (-Y): no two of one colour.
+    J = np.random.default_rng(11)
     for k in range(17):
         z = 0.08 + k * 0.112
-        a = np.linspace(-PI / 2 + 0.42, 1.5 * PI - 0.42, 49)
+        a = np.linspace(-PI / 2 + 0.42, 1.5 * PI - 0.42, 27)
         rr = R + 0.028 * np.cos(a * 8 + k * PI)
-        m.tube(np.stack([np.cos(a) * rr, np.sin(a) * rr, z + 0.012 * np.sin(a * 5 + k)], 1), 0.056, THATCH, seg=6, tile='white')
-    # Thatch in five shaggy courses.
-    for k in range(5):
-        r0, r1 = 2.75 - k * 0.52, 2.12 - k * 0.50
-        z0 = 1.62 + k * 0.42
-        n = 40
-        a = np.linspace(0, 2 * PI, n + 1)
-        shag = 0.05 * np.sin(a * 11 + k * 2) + 0.04 * np.sin(a * 17 + k)
-        rows = [np.stack([np.cos(a) * (r0 + shag), np.sin(a) * (r0 + shag), z0 - 0.09 + shag * 0.6], 1),
-                np.stack([np.cos(a) * (r0 + shag), np.sin(a) * (r0 + shag), z0 + 0.05 + shag * 0.6], 1),
-                np.stack([np.cos(a) * r1, np.sin(a) * r1, np.full(n + 1, z0 + 0.56)], 1),
-                np.stack([np.cos(a) * max(r1 - 0.4, 0.02), np.sin(a) * max(r1 - 0.4, 0.02), np.full(n + 1, z0 + 0.86)], 1)]
-        m.grid(np.stack(rows, 0), THATCH, tile='white')
-        under = np.stack([rows[0], np.stack([np.cos(a) * (r1 - 0.3 if r1 > 0.35 else 0.05), np.sin(a) * (r1 - 0.3 if r1 > 0.35 else 0.05), np.full(n + 1, z0 + 0.36)], 1)], 0)
-        m.grid(under[::-1], THATCH, tile='white')
-    m.lathe([(0.0, 3.6), (0.16, 3.72), (0.11, 4.0), (0.05, 4.22), (0.0, 4.26)], 0, 0, 0, THATCH, seg=12, tile='white')
+        m.tube(np.stack([np.cos(a) * rr, np.sin(a) * rr, z + 0.012 * np.sin(a * 5 + k)], 1), 0.056 * J.uniform(0.86, 1.06), WITHY, seg=5, tile='straw',
+               color=WITHY.c * J.uniform(0.72, 1.12))
+    # Under the thatch: a dark cone and the rafters it is tied to.
+    a = np.linspace(0, 2 * PI, 25)
+    cone = [np.stack([np.cos(a) * r, np.sin(a) * r, np.full(25, z)], 1) for r, z in ((2.52, 1.68), (1.3, 2.66), (0.05, 3.62))]
+    m.grid(np.stack(cone)[:, ::-1], WITHY, tile='straw', color=WITHY.c * 0.42)
+    m.grid(np.stack(cone), WITHY, tile='straw', color=WITHY.c * 0.55)
+    for i in range(12):
+        t = (i + 0.5) / 12 * 2 * PI
+        m.tube([(np.cos(t) * 2.5, np.sin(t) * 2.5, 1.66), (np.cos(t) * 0.1, np.sin(t) * 0.1, 3.56)], 0.032, WOOD, seg=5, tile='wood')
+    # Thatch: bundle upon bundle of grass, each course lying over the one below,
+    # ragged at the foot, some of them slipped, the lowest ones grey with rain.
+    n = 9
+    for k in range(n):
+        q = k / (n - 1)
+        r0, z0 = 2.74 - 2.36 * q, 1.60 + 1.86 * q
+        c = max(9, int(round(r0 * 15)))
+        for i in range(c):
+            t = (i + (k % 2) * 0.5 + J.uniform(-0.2, 0.2)) / c * 2 * PI
+            w = r0 * 2 * PI / c * J.uniform(0.62, 0.85)
+            L, lift, slip = 0.52 * J.uniform(0.9, 1.12), 0.05 + 0.05 * J.random(), J.uniform(-0.05, 0.09)
+            u, v = np.array([np.cos(t), np.sin(t), 0]), np.array([-np.sin(t), np.cos(t), 0])
+            d = np.array([np.cos(t) * -0.785, np.sin(t) * -0.785, 0.62])       # up the roof
+            o = np.array([np.cos(t) * 0.62, np.sin(t) * 0.62, 0.785])        # away from it
+            foot = u * (r0 + slip) + np.array([0, 0, z0 - slip * 0.8])
+            rows = []
+            for h, wide, up in ((0, 1.12, 0.25), (0.35, 1.0, 1.0), (1.0, 0.72, 0.1)):
+                rows.append(np.stack([foot + d * (h * L + (J.uniform(-0.05, 0.05) if h == 0 else 0)) + v * (e * w * wide) + o * (up * lift + (0.045 if e == 0 else 0)) for e in (-1, -0.5, 0, 0.5, 1)]))
+            grey = (1 - q) * J.uniform(0, 0.5)
+            col = (THATCH.c * (1 - grey) + np.array([0.20, 0.17, 0.13]) * grey) * J.uniform(0.62, 1.05)
+            m.grid(np.stack(rows), THATCH, tile='straw', color=col)
+    # Bound at the top, with the ends standing up.
+    m.lathe([(0.34, 3.42), (0.30, 3.62), (0.13, 3.76), (0.12, 3.84), (0.16, 3.95), (0.24, 4.2)], 0, 0, 0, THATCH, seg=12, laps=3, tile='straw')
+    for z in (3.77, 3.83):
+        m.tube([(np.cos(t) * 0.145, np.sin(t) * 0.145, z) for t in np.linspace(0, 2 * PI, 13)], 0.022, WOOD, seg=5, tile='wood')
+    for i in range(14):
+        t = i / 14 * 2 * PI + J.uniform(-0.1, 0.1)
+        m.tube([(np.cos(t) * 0.1, np.sin(t) * 0.1, 3.82), (np.cos(t) * 0.2, np.sin(t) * 0.2, 4.1), (np.cos(t) * J.uniform(0.24, 0.4), np.sin(t) * J.uniform(0.24, 0.4), J.uniform(4.2, 4.38))], [0.04, 0.03, 0.008], THATCH, seg=4, tile='straw')
+
+
+def cloth_of(J, L, H, sag):
+    """The torn cloth of a standard: rows down the hoist, columns along the fly."""
+    n, r = 13, 7
+    G = np.zeros((r, n, 3))
+    for i in range(r):
+        v = i / (r - 1)
+        end = L * J.uniform(0.7, 1.0)
+        x = np.linspace(0, 1, n)
+        G[i, :, 0] = x * end * (1 - 0.18 * sag)
+        G[i, :, 1] = (0.10 * np.sin(x * 7 + v * 1.3) + 0.05 * np.sin(x * 15 + v * 4)) * x ** 0.7
+        G[i, :, 2] = -H * (1 - v) - sag * x ** 1.5 * (0.75 + 0.25 * (1 - v)) + 0.02 * np.sin(x * 11 + i)
+    return G
+
+
+def standard(m):
+    """A battle standard still upright in the ground: 3.2 m of pole, and what is left of its cloth."""
+    J = np.random.default_rng(5)
+    m.tube([(0, 0, -0.5), (0.015, 0, 1.4), (0, 0, 3.15)], 0.028, WOOD, seg=8, tile='wood')
+    m.lathe([(0.0, 3.12), (0.045, 3.16), (0.05, 3.2), (0.03, 3.26), (0.055, 3.34), (0.0, 3.6)], 0, 0, 0, GOLD, seg=10, tile='goldrough')
+    G = cloth_of(J, 1.35, 0.95, 0.55) + np.array([0.02, 0, 3.02])
+    m.grid(G, CLOTH, tile='white')
+    m.grid(G[:, ::-1], CLOTH, tile='white')
+
+
+def fallen(m):
+    """A standard thrown down: the pole on the earth and the cloth in folds beside it."""
+    J = np.random.default_rng(9)
+    m.tube([(-1.7, 0, 0.03), (0, 0, 0.05), (1.5, 0, 0.035)], 0.028, WOOD, seg=8, tile='wood')
+    G = cloth_of(J, 1.2, 0.95, 0.0)
+    x, y = 1.35 + G[:, :, 2], -G[:, :, 0]
+    z = 0.035 + 0.075 * np.abs(np.sin(x * 9 + y * 4)) ** 1.5 * np.minimum(1, -y * 3 + 0.2) + 0.03 * np.sin(y * 12 + x) ** 2
+    P = np.stack([x + 0.10 * np.sin(y * 6), y, z], -1)
+    m.grid(P[:, ::-1], CLOTH, tile='white')
+    m.grid(P, CLOTH, tile='white')
+
+
+def brickwork(m, w, thick, z0, z1, J, long=0.24):
+    """A square ring of burnt brick, w across and `thick` deep, from z0 to z1, laid course upon course in mud."""
+    n = max(1, int(round((z1 - z0) / 0.06)))
+    h = (z1 - z0) / n
+    R = w / 2 - thick / 2
+    for sx, sy in ((0, 1), (0, -1), (1, 0), (-1, 0)):              # the mud between, a little back from the face
+        m.box(sx * R, sy * R, z0 - 0.02, thick - 0.016 if sx else w - 0.016, thick - 0.016 if sy else w - 0.016, z1 - z0 + 0.014, BRICK, tile='clay', color=MUD)
+    for c in range(n):
+        for side in range(4):
+            L = w - thick                                          # each side begins where the last one ended, so the corners bond
+            k = max(1, int(round(L / long)))
+            yaw = side * PI / 2
+            for i in range(k):
+                u = -w / 2 + (thick if c % 2 else 0) + (i + 0.5) * L / k
+                with m.at(yaw=yaw):
+                    with m.at(u + J.uniform(-.003, .003), -R + J.uniform(-.004, .004), z0 + c * h, yaw=J.uniform(-.015, .015)):
+                        m.box(0, 0, 0.002, L / k - 0.010, thick, h - 0.006 + (0.004 * J.random() if c == n - 1 else 0), BRICK, tile='clay', faces='fblrt', color=BRICK.c * J.uniform(0.5, 1.1))
+
+
+MUD = BRICK.c * 0.3
 
 
 def hearth(m):
     """A sacred fire laid in a square of bricks, 1.5 m across."""
-    for i, (w, h) in enumerate(((1.5, 0.12), (1.26, 0.24), (1.04, 0.36))):
-        for x, y, a, b in ((0, w / 2 - .06, w, .12), (0, -w / 2 + .06, w, .12), (w / 2 - .06, 0, .12, w - .24), (-w / 2 + .06, 0, .12, w - .24)):
-            m.box(x, y, -0.6, a, b, h + 0.6, BRICK, bevel=0.01, tile='white')
+    J = np.random.default_rng(3)
+    for w, h in ((1.5, 0.12), (1.26, 0.24), (1.04, 0.36)):
+        for x, y, a, b in ((0, w / 2 - .07, w, .1), (0, -w / 2 + .07, w, .1), (w / 2 - .07, 0, .1, w), (-w / 2 + .07, 0, .1, w)):
+            m.box(x, y, -0.6, a - 0.03, b - 0.03, h - 0.12 + 0.6, BRICK, tile='clay', color=MUD)
+        brickwork(m, w, 0.12, h - 0.12, h, J)
     m.box(0, 0, -0.6, 0.9, 0.9, 0.74, WOOD, tile='dark')
     for i in range(7):
         a = i * 0.9
@@ -128,11 +213,13 @@ def boat(m):
 def altar(m):
     """The fire altar of a great sacrifice: a falcon's square of five steps of
     brick, 5 m across, its rim painted with flour, a post at each corner."""
+    J = np.random.default_rng(4)
     for i in range(5):
         w, h = 5.0 - i * 0.62, 0.16 + i * 0.16
         for x, y, a, b in ((0, w / 2 - .155, w, .31), (0, -w / 2 + .155, w, .31), (w / 2 - .155, 0, .31, w - .62), (-w / 2 + .155, 0, .31, w - .62)):
-            m.box(x, y, -0.6, a, b, h + 0.6, BRICK, bevel=0.012, tile='white')
-            m.box(x, y, h - 0.004, a * 0.985 if a > b else a * 0.5, b * 0.985 if b > a else b * 0.5, 0.008, PALE, tile='white')
+            m.box(x, y, -0.6, a - 0.03, b - 0.03, h - 0.16 + 0.6, BRICK, tile='clay', color=MUD)
+            m.box(x, y, h - 0.001, a * 0.985 if a > b else a * 0.5, b * 0.985 if b > a else b * 0.5, 0.008, PALE, tile='white')
+        brickwork(m, w, 0.31, h - 0.16, h, J, long=0.42)
     m.box(0, 0, -0.6, 1.96, 1.96, 1.05, WOOD, tile='dark')
     for i in range(11):
         a = i * 0.75
@@ -278,4 +365,4 @@ def cave(m):
         m.lathe([(0.0, -l), (w * 0.25, -l * 0.7), (w * 0.6, -l * 0.3), (w * 1.3, 0.3)], p[0], p[1], p[2], ROCK, seg=8, tile='white')
 
 
-WAYSIDE = dict(bow=bow, arrow=arrow, hut=hut, hearth=hearth, boat=boat, altar=altar, chariot=chariot, sandals=sandals, bier=bier, cave=cave)
+WAYSIDE = dict(bow=bow, arrow=arrow, hut=hut, standard=standard, fallen=fallen, hearth=hearth, boat=boat, altar=altar, chariot=chariot, sandals=sandals, bier=bier, cave=cave)

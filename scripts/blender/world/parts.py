@@ -654,11 +654,13 @@ def to_object(name, m, mat, ao=True, reach=None):
         u = np.clip(u, 0, 1)
         UV.append(np.stack([(x + PAD + u[:, 0] * (w - 2 * PAD)) / SIZE, 1 - (y + PAD + (1 - u[:, 1]) * (h - 2 * PAD)) / SIZE], 1))
     UV = np.concatenate(UV)
+    # A piece darker than its tile says so in the shading, which is all that goes with a corner.
+    S = np.concatenate([np.clip(p['C'].mean(1) / max(p['base'], 1e-4), 0.02, 1.0) for p in m.parts])
     # Welding corners that agree in everything keeps the file small.
-    key = np.round(np.c_[V * 2e4, N * 200, UV * 8192]).astype(np.int64)
+    key = np.round(np.c_[V * 2e4, N * 200, UV * 8192, S * 100]).astype(np.int64)
     _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
     inv = inv.ravel()
-    V, N, UV, F = V[first], N[first], UV[first], inv[F]
+    V, N, UV, S, F = V[first], N[first], UV[first], S[first], inv[F]
     F = F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
     a = np.ones(len(V))
     if ao:
@@ -677,6 +679,7 @@ def to_object(name, m, mat, ao=True, reach=None):
                 if h[0] is not None:
                     hit += c * (1 - h[3] / R)
             a[i] = 1 - 0.85 * hit / tot
+    a *= S ** 1.4                                                    # the shader lets the shading take only part of the light
     me = bpy.data.meshes.new(name)
     me.from_pydata(V.tolist(), [], F.tolist())
     me.uv_layers.new(name='UVMap').data.foreach_set('uv', UV[F.ravel()].astype(np.float32).ravel())

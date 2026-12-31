@@ -809,6 +809,10 @@ function tick(dt) {
 
   // Camera.
   g.film.update(dt);
+  if (g.film.on) { // a film moves its cars after the people were placed: whoever rides goes with them in the same moment
+    for (const n of g.cast.list) if (n.borne && !n.seat && !n.hung && n.root.visible) n.root.position.copy(n.pos), n.root.rotation.set(0, n.yaw, 0);
+    for (const b of g.deeds.beasts) b.put();
+  }
   g.opening.update(dt, I);
   cam.update(dt, I.takeLook(), I.zoom, m);
   I.zoom = 0;

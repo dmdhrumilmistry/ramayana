@@ -232,10 +232,10 @@ export function weak(g, n, bone, { r = 0.3, hits = 2, name = '', then = null } =
   return k;
 }
 
-/** Many of one thing lying about: at(i) gives { p, r, s }. */
+/** Many of one thing lying about: at(i) gives { p, r, s, c }: place, turn, size, colour. */
 export function strew(g, part, n, at, from = 'parts') {
   const I = new THREE.InstancedMesh(assets[from].get(part), from === 'parts' ? assets.mats.sheet : g.mats.rock, n), M = new THREE.Matrix4(), q = new THREE.Quaternion(), S = V(1, 1, 1);
-  for (let i = 0; i < n; i++) { const o = at(i); I.setMatrixAt(i, M.compose(o.p, q.setFromEuler(o.r), S.setScalar(o.s))); }
+  for (let i = 0; i < n; i++) { const o = at(i); I.setMatrixAt(i, M.compose(o.p, q.setFromEuler(o.r), S.setScalar(o.s))); if (o.c) I.setColorAt(i, new THREE.Color(o.c)); }
   I.castShadow = I.receiveShadow = true; I.computeBoundingSphere(); g.deeds.group.add(I);
   return I;
 }
@@ -251,7 +251,9 @@ export function siege(g, F, { army = true } = {}) {
   const spot = (d0 = 12, d1 = 104, w = 62) => F(g, d0 + R() * (d1 - d0), (R() - 0.5) * 2 * w), E = (x, y, z) => new THREE.Euler(x, y, z, 'YXZ');
   strew(g, 'arrow', 90, () => { const p = spot(); p.y += 0.22; return { p, r: E(1.05 + R() * 0.45, R() * 6.28, 0), s: 1 }; });
   strew(g, 'spear', 16, (i) => { const p = spot(); p.y += i % 3 ? 0.45 : 0.06; return { p, r: i % 3 ? E(0.15 + R() * 0.4, R() * 6.28, 0) : E(Math.PI / 2, R() * 6.28, 0), s: 1.1 }; });
-  strew(g, 'pennant', 9, () => { const p = spot(20, 110, 70); p.y -= 0.3; return { p, r: E((R() - 0.5) * 0.4, R() * 6.28, (R() - 0.5) * 0.3), s: 1 + R() * 0.4 }; });
+const hues = ['#8f1f1a', '#c98a1e', '#7a2432', '#b8541c', '#d8c9a4'], dye = () => hues[Math.floor(R() * hues.length)];
+  strew(g, 'standard', 6, () => { const p = spot(20, 104, 66); return { p, r: E((R() - 0.5) * 0.5, R() * 6.28, (R() - 0.5) * 0.5), s: 0.95 + R() * 0.25, c: dye() }; });
+  strew(g, 'fallen', 7, () => { const p = spot(16, 104, 60), y = R() * 6.28, d = 1.2, f = (x, z) => g.m.groundAt(p.x + x, p.z + z, p.y + 2); return { p, r: E(Math.atan2(f(-Math.sin(y) * d, -Math.cos(y) * d) - f(Math.sin(y) * d, Math.cos(y) * d), 2 * d), y, Math.atan2(f(Math.cos(y) * d, -Math.sin(y) * d) - f(-Math.cos(y) * d, Math.sin(y) * d), 2 * d)), s: 1, c: dye() }; });
   for (let i = 0; i < 3; i++) strew(g, 'rock' + i, 9, () => { const p = spot(); return { p, r: E(R(), R() * 6.28, R()), s: 0.25 + R() * 0.55 }; }, 'nature');
   for (const [d, e, y, r] of [[30, -34, 0.6, 1.15], [58, 40, 2.2, -0.9]]) { const o = g.deeds.put('chariot', F(g, d, e), { s: 1.3, yaw: y }); o.rotation.set(0.15, y, r); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o, true), c = b.getCenter(V(0, 0, 0)); o.position.y += Math.min(onGround(g, c.x, c.z).y, onGround(g, b.min.x, c.z).y, onGround(g, b.max.x, c.z).y) - 0.22 - b.min.y; }
   const smoke = [[24, -48], [44, 54], [92, -58], [16, 22]].map(([d, e]) => { const p = F(g, d, e); g.deeds.burn(p.clone().add(V(0, 0.15, 0)), 1.5); return p; });
