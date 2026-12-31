@@ -972,6 +972,15 @@ export class Motor {
     return top;
   }
 
+  /** A ledge at his very crown and a rail at his back: there is no climbing out of that, he stands. */
+  nook({ nx, nz }) {
+    const p = this.pos, over = this.collider.raycast(p.x, p.y + this.height * 0.8, p.z, 0, 1, 0, this.height * 0.2 + 0.5 * this.size);
+    if (!over?.box || over.ny > -0.5) return false;
+    const out = Math.min(3, Math.max(0.4, this.lipReach(over.box, nx, nz))) + this.radius;
+    for (const h of [0.35, 0.85]) if (this.collider.raycast(p.x, p.y + h * this.size, p.z, nx, 0, nz, out)) return true;
+    return false;
+  }
+
   /** Is there a ceiling close over his head that he cannot get round? */
   roofed(w) {
     const reach = 3.2 + 1.5 * this.size;
@@ -981,7 +990,7 @@ export class Motor {
       const over = this.collider.raycast(this.pos.x + w.nx * o, y, this.pos.z + w.nz * o, 0, 1, 0, far);
       if (!over?.box || over.ny > -0.7) return false;
       const b = over.box, out = this.lipReach(b, w.nx, w.nz);
-      if (b.hy > 2 || out >= reach) return true;
+      if ((b.hy > 2 && b.shape !== 3) || out >= reach) return true; // (a carved bay is tall, but its lintel is not)
       if (out <= o) return false;
       o = out; far = b.cy + b.hy + this.height * 1.05 - y;
     }
@@ -1285,6 +1294,11 @@ export class Motor {
                 ground = true;
                 continue;
               }
+              // What touches his back while he climbs, a rail or a pillar, is not the wall he is on.
+              if (this.mode === 'climb' && this.wall && !this.tree && c.nx * this.wall.nx + c.nz * this.wall.nz < -0.3) {
+                if (vn < 0) { v.x -= c.nx * vn; v.z -= c.nz * vn; }
+                continue;
+              }
               if (vn < 0) {
                 wallHit = { nx: c.nx, nz: c.nz, vn: -vn, box: c.box };
                 v.x -= c.nx * vn; v.z -= c.nz * vn;
@@ -1455,7 +1469,7 @@ export class Motor {
         this.airTime = 0;
         this.shortHop = false;
         this.emit('mantle');
-      } else if (into > 0.6 && tall && (this.mode === 'air' || hv > 2 || keen)) {
+      } else if (into > 0.6 && tall && (this.mode === 'air' || hv > 2 || keen) && !this.nook(wallHit)) {
         this.climbV0 = clamp(0.9 * wallHit.vn + 0.55 * Math.max(0, this.vel.y), 7.8, 30);
         this.lip = null;
         this.setMode('climb');

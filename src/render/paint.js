@@ -557,7 +557,8 @@ const FRAG_LIGHT_END = /* glsl */ `
         float s1 = pow(max(1. - a * a, 0.), 42.), s2 = pow(max(1. - b * b, 0.), 11.);
         float face = smoothstep(-.15, .45, dot(N, uKeyDir)) * smoothstep(.02, .35, lit);
         reflectedLight.directSpecular *= .15;
-        reflectedLight.directSpecular += uHairSun * face * (mix(vec3(.030), diffuseColor.rgb / (tone + .02) * .030, .55) * 1.9 * s1 * mane + (diffuseColor.rgb * .75 + .012 * mane) * s2 * (.45 + .55 * mane));
+        reflectedLight.directSpecular += uHairSun * face * (mix(vec3(.030), diffuseColor.rgb / (tone + .02) * .030, .55) * 1.9 * s1 * mane + (diffuseColor.rgb * .75 + .012 * mane) * s2 * (.45 + .55 * mane) * (1. - .8 * smoothstep(.12, .45, tone)));
+        reflectedLight.directDiffuse *= 1. - .30 * smoothstep(.25, .6, tone); // white hair is white, not a lamp
       }
     }
     #endif
